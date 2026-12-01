@@ -49,9 +49,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // 只保留真机架构：x86/x86_64 仅模拟器需要，却让每个 APK 多带约 2MB 的 libtaglib.so
+        // 只保留 64 位真机架构：x86/x86_64 仅模拟器需要，armeabi-v7a 在 Android 8+
+        // 的实际设备中占比极低，两者合计让 APK 多背约 4MB 原生库
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -106,6 +107,12 @@ android {
         dex {
             useLegacyPackaging = false
         }
+        resources {
+            // BouncyCastle 的 jar 里塞了后量子密码（picnic/lowmc）的测试向量，
+            // 共 1.16MB 的 .bin.properties，本项目只用 X25519，这些表永远读不到。
+            // 注意 R8 的 shrinker 不认 .bin.properties 后缀，必须在这里显式排除
+            excludes += listOf("org/bouncycastle/pqc/**")
+        }
     }
     testOptions {
         unitTests {
@@ -135,7 +142,8 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
+    // @Preview 注解只在 IDE 预览期需要，跟着 debug 变体走即可，release 不该背它的代码
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
 
     // Network
