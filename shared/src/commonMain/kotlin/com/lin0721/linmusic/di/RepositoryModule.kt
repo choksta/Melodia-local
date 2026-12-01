@@ -11,6 +11,7 @@ import com.lin0721.linmusic.core.auth.SyncProfileAfterLoginUseCase
 import com.lin0721.linmusic.core.cache.OfflineFallback
 import com.lin0721.linmusic.core.deeplink.LinkPreviewResolver
 import com.lin0721.linmusic.core.deeplink.SongLinkRequests
+import com.lin0721.linmusic.core.dislike.DislikeCache
 import com.lin0721.linmusic.core.offline.OfflinePlayability
 import com.lin0721.linmusic.core.player.data.PlaybackApi
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
@@ -26,6 +27,7 @@ import com.lin0721.linmusic.feature.podcast.ui.PodcastPlayerController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import com.lin0721.linmusic.feature.music.data.MusicRepository
 import com.lin0721.linmusic.feature.music.data.MusicRepositoryImpl
 import com.lin0721.linmusic.feature.home.data.HomeRepository
@@ -102,6 +104,20 @@ val repositoryModule = module {
     singleOf(::AuthRepositoryImpl) { bind<AuthRepository>() }
 
     // 首页数据仓储（feature/home）
+    single(createdAtStart = true) {
+        DislikeCache(
+            homeApi = get(),
+            userPreferences = get(),
+            onlineStateProvider = getOrNull(),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        )
+    }
+    single {
+        com.lin0721.linmusic.feature.home.data.DailyStyleRecentPreferences(
+            dataStore = getOrNull(org.koin.core.qualifier.named(com.lin0721.linmusic.core.preferences.PreferencesStores.STYLE_COVER)),
+            userPreferences = get()
+        )
+    }
     singleOf(::HomeRepositoryImpl) { bind<HomeRepository>() }
     singleOf(::MusicRepositoryImpl) { bind<MusicRepository>() }
     // 曲风封面地址缓存（偏好与全部曲风共用），随进程存活
@@ -118,12 +134,29 @@ val repositoryModule = module {
     single(createdAtStart = true) {
         val api = get<PlaybackApi>()
         val onlineState = getOrNull<com.lin0721.linmusic.core.network.OnlineStateProvider>()
+        val settingsPreferences = get<SettingsPreferences>()
         SongQualityCache(
-            enabledFlow = get<SettingsPreferences>().showSongMaxQuality,
+            enabledFlow = settingsPreferences.showSongMaxQuality,
             fetcher = { ids -> fetchSongMaxQuality(api, ids) },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
             dataStore = getOrNull(org.koin.core.qualifier.named(com.lin0721.linmusic.core.preferences.PreferencesStores.SONG_QUALITY)),
-            isOnline = { onlineState?.isOnline() ?: true }
+            isOnline = { onlineState?.isOnline() ?: true },
+            platformFetcher = { platform, ids ->
+                val enabled = if (platform == com.lin0721.linmusic.core.source.MusicPlatform.KUGOU) {
+                    settingsPreferences.kugouPlatformEnabled.first()
+                } else {
+                    true
+                }
+                val router = getOrNull<com.lin0721.linmusic.core.player.PlatformPlaybackRouter>()
+                if (enabled && router != null && router.supports(platform)) {
+                    router.getQualityLevels(ids)
+                        .getOrNull()
+                        ?.mapValues { (_, quality) -> quality.neteaseCode }
+                        .orEmpty()
+                } else {
+                    emptyMap()
+                }
+            }
         )
     }
 
@@ -181,8 +214,19 @@ val repositoryModule = module {
     single { CommentRepositoryImpl(get()) }
     single<CommentRepository> { QQAwareCommentRepository(get<CommentRepositoryImpl>(), QQCommentApi()) }
 
-    // 歌曲红心数据仓储（core/songlike 共享能力）
-    single { SongLikeRepositoryImpl(get(), getOrNull()) }
+    // 歌曲红心数据仓储（core/songlike 共享能力，统一合并网易红心 + 酷狗云端红心 + 本机外部红心）
+    single {
+        SongLikeRepositoryImpl(
+            apiService = get(),
+            externalLikes = getOrNull(),
+            kugouLikeService = getOrNull(),
+            userPreferences = getOrNull(),
+            resolveTrackByLegacyId = { legacyId ->
+                getOrNull<PlaybackController>()?.queue?.value?.firstOrNull { it.songId == legacyId }?.external
+            },
+            isKugouEnabled = { getOrNull<SettingsPreferences>()?.kugouPlatformEnabled?.first() ?: true }
+        )
+    }
     single<SongLikeRepository> { get<SongLikeRepositoryImpl>() }
 
     // 外部平台歌曲的本机红心，队列查找延迟取播放器，避免与播放器互相依赖
@@ -235,7 +279,10 @@ val repositoryModule = module {
             userPreferences = get(),
             authRepository = get(),
             playbackControllerProvider = { getOrNull<PlaybackController>() },
-            metadataCache = getOrNull()
+            metadataCache = getOrNull(),
+            platformSessionRegistry = getOrNull(),
+            isKugouEnabled = { getOrNull<SettingsPreferences>()?.kugouPlatformEnabled?.first() ?: true },
+            ensureKugouModeSynced = { getOrNull<com.lin0721.linmusic.core.kugou.KugouConfig>()?.ensureModeSynced() }
         )
     }
     single {
@@ -244,7 +291,8 @@ val repositoryModule = module {
             authRepository = get(),
             metadataCache = getOrNull(),
             playbackControllerProvider = { getOrNull<PlaybackController>() },
-            sessionMonitorProvider = { getOrNull<SessionMonitor>() }
+            sessionMonitorProvider = { getOrNull<SessionMonitor>() },
+            platformSessionRegistry = getOrNull()
         )
     }
 

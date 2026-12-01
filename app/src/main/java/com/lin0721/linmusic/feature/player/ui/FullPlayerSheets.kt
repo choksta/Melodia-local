@@ -5,10 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.lin0721.linmusic.core.model.PlaybackQuality
 import com.lin0721.linmusic.feature.listentogether.ui.ListenTogetherPlayerEntry
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlayMode
+import com.lin0721.linmusic.core.player.PlaySource
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectItem
@@ -30,22 +30,32 @@ fun FullPlayerSheets(
     currentQueueIndex: Int,
     playMode: PlayMode,
     playContext: String?,
+    playSource: PlaySource? = null,
+    onSourceClick: (() -> Unit)? = null,
     isPlaying: Boolean,
     title: String,
     artist: String,
     coverUrl: String,
     sleepTimerRemaining: Long,
     activeQuality: String,
+    defaultDownloadQuality: String = "lossless",
+    askDownloadQuality: Boolean = true,
     showMiniLyric: Boolean = true,
     isPodcast: Boolean = false,
+    playbackSpeed: Float = 1.0f,
+    showSpeedSheet: Boolean = false,
+    onSpeedClick: (() -> Unit)? = null,
+    onSpeedSelected: (Float) -> Unit = {},
+    onSpeedDismiss: () -> Unit = {},
     personalFmMode: PersonalFmMode = PersonalFmMode.DEFAULT,
     showPersonalFmModeSheet: Boolean = false,
-    qualityDetail: PlaybackQuality? = null,
+    qualityDetail: PlaybackQualityDisplay? = null,
     onQualityDetailDismiss: () -> Unit = {},
     onToggleMiniLyric: (Boolean) -> Unit = {},
     onPlayAtIndex: (Int) -> Unit,
     onRemoveSong: (Long) -> Boolean,
     onMoveQueueItem: (from: Int, to: Int) -> Unit,
+    onReverseQueue: (() -> Unit)? = null,
     onToggleShuffle: () -> Unit,
     onClearQueue: () -> Unit,
     onDisableRoaming: () -> Unit,
@@ -67,6 +77,7 @@ fun FullPlayerSheets(
     onShareClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onAudioEffectClick: () -> Unit,
+    onDefaultDownloadClick: (() -> Unit)? = null,
     onSaveCollection: (Long, List<PlaylistCollectItem>) -> Unit,
     onSaveNewCollection: (String, Long) -> Unit,
     onCollectDismiss: () -> Unit,
@@ -82,11 +93,14 @@ fun FullPlayerSheets(
             currentIndex = currentQueueIndex,
             playMode = playMode,
             playContext = playContext,
+            playSource = playSource,
+            onSourceClick = onSourceClick,
             isPlaying = isPlaying,
             sleepTimerRemaining = sleepTimerRemaining,
             onPlayAtIndex = onPlayAtIndex,
             onRemoveSong = onRemoveSong,
             onMoveItem = onMoveQueueItem,
+            onReverseQueue = onReverseQueue,
             onToggleShuffle = onToggleShuffle,
             onClearQueue = onClearQueue,
             onDisableRoaming = onDisableRoaming,
@@ -117,8 +131,13 @@ fun FullPlayerSheets(
             sleepTimerRemaining = sleepTimerRemaining,
             currentQuality = activeQuality,
             isLocalOnly = songState.isLocalOnly,
+            isExternal = songState.isExternal,
             songId = currentSongId,
             isPodcast = isPodcast,
+            playbackSpeed = playbackSpeed,
+            onSpeedClick = onSpeedClick,
+            defaultDownloadQuality = defaultDownloadQuality,
+            askDownloadQuality = askDownloadQuality,
             showMiniLyric = showMiniLyric,
             onToggleMiniLyric = onToggleMiniLyric,
             onToggleLike = onToggleLike,
@@ -134,6 +153,7 @@ fun FullPlayerSheets(
             onShareClick = onShareClick,
             onDownloadClick = onDownloadClick,
             onAudioEffectClick = onAudioEffectClick,
+            onDefaultDownloadClick = onDefaultDownloadClick,
             onDismiss = onMoreOptionsDismiss,
             onListenTogetherClick = { listenTogetherRequested = true },
             isPersonalFm = playContext == PlaybackController.CONTEXT_PERSONAL_FM,
@@ -179,8 +199,16 @@ fun FullPlayerSheets(
 
     if (qualityDetail != null) {
         PlaybackQualityDetailSheet(
-            quality = qualityDetail,
+            display = qualityDetail,
             onDismiss = onQualityDetailDismiss
+        )
+    }
+
+    if (showSpeedSheet) {
+        PodcastSpeedPickerSheet(
+            currentSpeed = playbackSpeed,
+            onSpeedSelected = onSpeedSelected,
+            onDismiss = onSpeedDismiss
         )
     }
 }

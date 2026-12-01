@@ -75,6 +75,7 @@ import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.player.NowPlaying
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.domain.LyricLine
+import com.lin0721.linmusic.core.ui.font.LocalMelodiaFonts
 import com.lin0721.linmusic.core.plugin.HostAction
 import com.lin0721.linmusic.core.plugin.LYRICS_SETTINGS
 import com.lin0721.linmusic.core.plugin.LayoutAction
@@ -85,6 +86,8 @@ import com.lin0721.linmusic.core.plugin.LocalPlayerLayouts
 import com.lin0721.linmusic.core.plugin.PlayerLayoutArea
 import com.lin0721.linmusic.core.plugin.PlayerLayoutSpec
 import com.lin0721.linmusic.core.plugin.PlayerLayoutView
+import com.lin0721.linmusic.core.plugin.layoutShape
+import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.nowplaying.rememberLayoutCoverColors
 import com.lin0721.linmusic.desktop.ui.player.PlayerBarParts
 import com.lin0721.linmusic.desktop.ui.player.rememberPlaybackParts
@@ -553,6 +556,7 @@ private fun LyricsRow(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         horizontalAlignment = alignment.horizontal
     ) {
+        val lyricFont = LocalMelodiaFonts.current.lyrics
         if (active && line.words.isNotEmpty()) {
             KaraokeText(
                 line = line,
@@ -572,6 +576,7 @@ private fun LyricsRow(
                 fontSize = fontSize,
                 lineHeight = fontSize * 1.3f,
                 fontWeight = FontWeight.ExtraBold,
+                fontFamily = lyricFont,
                 textAlign = alignment.textAlign,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -582,6 +587,7 @@ private fun LyricsRow(
                 color = color.copy(alpha = color.alpha * 0.8f),
                 fontSize = settings.secondaryFontSize,
                 lineHeight = settings.secondaryFontSize * 1.35f,
+                fontFamily = lyricFont,
                 textAlign = alignment.textAlign,
                 modifier = Modifier.fillMaxWidth().padding(top = settings.secondarySpacing.dp)
             )
@@ -607,6 +613,7 @@ private fun BackgroundVocal(
     val activeColor = LocalImmersiveColors.current.content.copy(alpha = 0.82f)
     val fontSize = settings.backgroundFontSize
     Column(Modifier.fillMaxWidth(0.9f).padding(top = 8.dp), horizontalAlignment = alignment.horizontal) {
+        val lyricFont = LocalMelodiaFonts.current.lyrics
         if (active && line.words.isNotEmpty()) {
             KaraokeText(
                 line = line,
@@ -627,6 +634,7 @@ private fun BackgroundVocal(
                 fontSize = fontSize,
                 lineHeight = fontSize * 1.4f,
                 fontWeight = FontWeight.Bold,
+                fontFamily = lyricFont,
                 textAlign = alignment.textAlign,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -639,6 +647,7 @@ private fun BackgroundVocal(
                 text = it,
                 color = tint,
                 fontSize = secondarySize,
+                fontFamily = lyricFont,
                 textAlign = alignment.textAlign,
                 modifier = Modifier.fillMaxWidth().padding(top = spacing)
             )
@@ -687,6 +696,18 @@ private fun PluginLyricsContent(
         CompositionLocalProvider(LocalLayoutCoverColors provides coverColors, LocalLayoutEnvironment provides environment) {
             PlayerLayoutView(root, Modifier.fillMaxSize(), binding::prepare) { node, modifier ->
                 when (node.type) {
+                    LayoutNodeType.COVER -> BoxWithConstraints(modifier) {
+                        val size = node.maxSize?.let { minOf(maxWidth, it.dp) } ?: maxWidth
+                        Cover(
+                            track.artworkUri,
+                            size,
+                            shape = node.layoutShape(),
+                            requestSize = DesktopDimens.NowPlayingMaxWidth,
+                            onClick = track.artworkUri?.takeIf { it.isNotBlank() }?.let { url ->
+                                { bounds -> navigator.openCoverPreview(url, track.title, bounds) }
+                            }
+                        )
+                    }
                     LayoutNodeType.LYRICS_VIEW -> lyricsArea(modifier)
                     LayoutNodeType.COLLAPSE_BUTTON -> Box(modifier) { HeaderButton(MelodiaIcons.CloseFullscreen, "收起", onClose) }
                     LayoutNodeType.ACTIONS -> Row(modifier, verticalAlignment = Alignment.CenterVertically) {

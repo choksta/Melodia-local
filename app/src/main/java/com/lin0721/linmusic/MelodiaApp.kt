@@ -1,5 +1,6 @@
 package com.lin0721.linmusic
 
+import com.lin0721.linmusic.feature.localmusic.ui.rememberLocalLikeTarget
 import com.lin0721.linmusic.core.plugin.PluginContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -34,6 +35,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -80,9 +82,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.core.ui.components.CollectPromptEffect
+import com.lin0721.linmusic.core.ui.components.CoverPreviewOverlay
+import com.lin0721.linmusic.core.ui.components.CoverPreviewState
+import com.lin0721.linmusic.core.ui.components.KugouLoginBottomSheet
+import com.lin0721.linmusic.core.ui.components.LocalCoverPreview
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectSheet
 import com.lin0721.linmusic.core.ui.components.LoginBottomSheet
+import com.lin0721.linmusic.core.ui.components.AccountSwitchConfirmDialog
+import com.lin0721.linmusic.core.ui.components.AddAccountPlatformSheet
 import com.lin0721.linmusic.core.ui.components.ProfileSidebar
+import com.lin0721.linmusic.core.ui.components.rememberAccountSwitchController
 import com.lin0721.linmusic.core.ui.components.WebViewLoginScreen
 import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.deeplink.ClipboardLinkFloatingCard
@@ -92,6 +101,8 @@ import com.lin0721.linmusic.core.deeplink.SongLinkRequests
 import com.lin0721.linmusic.core.deeplink.SongLinkTarget
 import com.lin0721.linmusic.core.deeplink.enqueueLinkTrackNext
 import com.lin0721.linmusic.core.deeplink.playLinkTrack
+import com.lin0721.linmusic.core.kugou.KugouClientMode
+import com.lin0721.linmusic.core.kugou.KugouConfig
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
@@ -130,12 +141,12 @@ import kotlinx.coroutines.flow.first
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import com.lin0721.linmusic.core.auth.AccountEvents
-import com.lin0721.linmusic.core.auth.AccountSwitcher
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.feature.message.ui.PrivateConversationPreviewStore
 import com.lin0721.linmusic.core.auth.AccountSwitchReason
 import com.lin0721.linmusic.core.auth.SessionMonitor
 import com.lin0721.linmusic.core.player.PlaybackController
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.lanlink.PlaybackTarget
 import com.lin0721.linmusic.core.lanlink.LanLinkAndroidClient
 import com.lin0721.linmusic.core.lanlink.RoutingPlaybackController
@@ -252,11 +263,18 @@ fun MelodiaApp() {
         }
     }
     val sidebarMessageEnabled by settingsPreferences.sidebarMessageEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val browsePlatform by viewModel.browsePlatform.collectAsStateWithLifecycle()
+    val isKugouEnabled by viewModel.isKugouEnabled.collectAsStateWithLifecycle()
+    val kugouAccount by viewModel.kugouAccount.collectAsStateWithLifecycle()
+    val platformCapabilities = com.lin0721.linmusic.core.platform.PlatformCapabilities.of(browsePlatform)
     // 播放队列和状态走 RoutingPlaybackController，系统播放器特有属性（ffmpeg 提示、首选输出设备）保留 PlayerManager
     val playerManager: PlayerManager = koinInject()
     val routingController: RoutingPlaybackController = koinInject()
     val activeTarget by routingController.activeTarget.collectAsStateWithLifecycle()
+    val dlnaCastManager: com.lin0721.linmusic.core.dlna.DlnaCastManager = koinInject()
+    val dlnaTarget by dlnaCastManager.target.collectAsStateWithLifecycle()
     val remoteDeviceName = (activeTarget as? PlaybackTarget.Remote)?.peer?.deviceName
+        ?: (dlnaTarget as? com.lin0721.linmusic.core.dlna.DlnaCastManager.CastTarget.Dlna)?.device?.friendlyName
     var showMiniDeviceSheet by remember { mutableStateOf(false) }
     val lanLinkClient: LanLinkAndroidClient = koinInject()
     val lanLinkEnabled by lanLinkClient.enabled.collectAsStateWithLifecycle()
@@ -305,19 +323,22 @@ fun MelodiaApp() {
     // mini 栏＋按钮触发的"收藏到歌单"弹层，非 null 时显示
     var miniCollectSongId by remember { mutableStateOf<Long?>(null) }
     val podcastState by viewModel.podcastState.collectAsStateWithLifecycle()
+    val localLike = rememberLocalLikeTarget(currentQueueItem?.localUri?.takeIf { !podcastState.isPodcast })
     val miniPlayerLikeMode = when {
         !podcastState.isPodcast -> MiniPlayerLikeMode.Collect
         podcastState.canSubscribe -> MiniPlayerLikeMode.Subscribe
         else -> MiniPlayerLikeMode.Hidden
     }
-    val isMiniPlayerLiked = if (podcastState.isPodcast) {
-        podcastState.subscribed
-    } else {
-        currentTrack?.mediaId?.toLongOrNull()?.let { it in likedSongIds } ?: false
+    val isMiniPlayerLiked = when {
+        podcastState.isPodcast -> podcastState.subscribed
+        localLike != null -> localLike.isLiked
+        else -> currentTrack?.mediaId?.toLongOrNull()?.let { it in likedSongIds } ?: false
     }
     val onMiniPlayerLikeClick: () -> Unit = {
         if (podcastState.isPodcast) {
             viewModel.toggleSubscribe()
+        } else if (localLike != null) {
+            localLike.toggle()
         } else {
             currentTrack?.mediaId?.toLongOrNull()?.let { songId ->
                 if (isMiniPlayerLiked) {
@@ -336,6 +357,7 @@ fun MelodiaApp() {
 
     val playerSheet = rememberMelodiaPlayerSheetState()
     val navigation = rememberMelodiaNavigationState()
+    val coverPreviewState = remember { CoverPreviewState() }
     val pluginContent: PluginContent = koinInject()
     LaunchedEffect(navigation) { pluginContent.opens.collect { navigation.openPlaylist(it.id, false) } }
     val sidebar = rememberMelodiaSidebarState(SidebarWidth)
@@ -392,12 +414,20 @@ fun MelodiaApp() {
     // 侧边栏「添加帐号」打开的登录
     var sidebarLoginAddAccount by remember { mutableStateOf(false) }
     val userPreferences: UserPreferences = koinInject()
-    val accountSwitcher: AccountSwitcher = koinInject()
     val conversationPreviewStore: PrivateConversationPreviewStore = koinInject()
-    val accounts by userPreferences.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allAccounts by userPreferences.allAccounts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val currentAccountId by userPreferences.currentAccountId.collectAsStateWithLifecycle(initialValue = null)
+    val accountSwitchController = rememberAccountSwitchController()
+    var showAddAccountPicker by remember { mutableStateOf(false) }
+    var kugouLoginAddAccount by remember { mutableStateOf(false) }
     val conversationPreview by conversationPreviewStore.state.collectAsStateWithLifecycle()
-    val accountScope = rememberCoroutineScope()
     val sessionMonitor: SessionMonitor = koinInject()
+    val kugouConfig: KugouConfig = koinInject()
+    val kugouClientMode by settingsPreferences.kugouClientMode.collectAsStateWithLifecycle<KugouClientMode?>(initialValue = null)
+    LaunchedEffect(kugouClientMode) {
+        kugouClientMode?.let(kugouConfig::updateMode)
+    }
+    var showKugouLoginSheet by remember { mutableStateOf(false) }
     LaunchedEffect(sessionMonitor) {
         sessionMonitor.watch {}
     }
@@ -410,6 +440,19 @@ fun MelodiaApp() {
                 ToastManager.showToast("登录已过期，请重新登录")
                 sidebarLoginAddAccount = false
                 showSidebarLoginSheet = true
+            }
+        }
+    }
+    LaunchedEffect(sessionMonitor) {
+        sessionMonitor.platformExpiredNotices.collect { notice ->
+            if (notice.platform == MusicPlatform.KUGOU) {
+                val nextAccount = notice.nextAccount
+                if (nextAccount != null) {
+                    ToastManager.showToast("酷狗账号登录已过期，已切换至 ${nextAccount.nickname.ifBlank { nextAccount.effectivePlatformUid }}")
+                } else {
+                    ToastManager.showToast("酷狗账号登录已过期，请重新登录")
+                    showKugouLoginSheet = true
+                }
             }
         }
     }
@@ -881,12 +924,13 @@ fun MelodiaApp() {
     )
 
     // 面板停靠左侧时左边缘被面板占住，边缘拉出侧边栏会和面板内的拖动手势冲突
-    val isEdgeSwipeBlocked = usePanel && isPanelAtStart && isPanelShown
+    val isEdgeSwipeBlocked = (usePanel && isPanelAtStart && isPanelShown) || coverPreviewState.current != null
     val isSidebarScrimVisible by remember(sidebar) { derivedStateOf { sidebar.progress > 0f } }
     // 主页任意位置右滑拉出侧栏；横向列表滚到最左后的继续右滑由 homeHandoffConnection 接管
     val isHomeSwipeEnabled = navigation.currentScreen == Screen.Home &&
         !playerSheet.isOpen && !showRecognition &&
-        !isLoginScreenVisible && !showSidebarWebLogin && !(usePanel && isPanelShown)
+        !isLoginScreenVisible && !showSidebarWebLogin && !(usePanel && isPanelShown) &&
+        coverPreviewState.current == null
     SideEffect { sidebar.isHomeHandoffEnabled = isHomeSwipeEnabled }
     val isDrawerDraggable = sidebar.isOpen || isHomeSwipeEnabled ||
         (sidebar.isTouchStartingAtEdge && !isEdgeSwipeBlocked)
@@ -894,7 +938,8 @@ fun MelodiaApp() {
     CompositionLocalProvider(
         LocalMelodiaWindowSizeClass provides windowSizeClass,
         LocalMelodiaOrientationClass provides orientationClass,
-        LocalMelodiaPlayerPanelAtStart provides isPanelAtStart
+        LocalMelodiaPlayerPanelAtStart provides isPanelAtStart,
+        LocalCoverPreview provides coverPreviewState
     ) {
     Box(
         modifier = Modifier
@@ -936,10 +981,21 @@ fun MelodiaApp() {
                     alpha = 0.5f + (0.5f * sidebar.progress)
                 }
         ) {
+            val isLocalMode = browsePlatform == com.lin0721.linmusic.core.source.MusicPlatform.LOCAL
+            val kugouActive = isKugouEnabled && kugouAccount != null
+            val isKugouBrowseMode = isKugouEnabled && browsePlatform == com.lin0721.linmusic.core.source.MusicPlatform.KUGOU
             ProfileSidebar(
                 userProfile = userProfile,
-                accounts = accounts,
-                showMessageSection = sidebarMessageEnabled,
+                allAccounts = allAccounts,
+                currentAccountId = currentAccountId,
+                // 无活跃网易账号即可切回网易游客
+                showGuestEntry = userProfile == null,
+                showMessageSection = !isLocalMode && sidebarMessageEnabled && platformCapabilities.supportsPrivateMessage,
+                showListenDataEntry = browsePlatform == com.lin0721.linmusic.core.source.MusicPlatform.NETEASE,
+                canOpenRecentPlay = !isLocalMode && (userProfile != null || (isKugouBrowseMode && kugouActive)),
+                canOpenCloud = !isLocalMode && (userProfile != null || kugouActive),
+                isLocalMode = isLocalMode,
+                onSelectLocal = accountSwitchController::requestLocal,
                 privateUnreadCount = privateUnreadCount,
                 conversationPreview = conversationPreview,
                 onDismissUnread = { privateUnreadMonitor.markAllRead() },
@@ -948,22 +1004,15 @@ fun MelodiaApp() {
                     sidebarLoginAddAccount = false
                     showSidebarLoginSheet = true
                 },
-                onAddAccount = {
-                    sidebarLoginAddAccount = true
-                    showSidebarLoginSheet = true
-                },
-                onSwitchAccount = { uid ->
-                    accountScope.launch {
-                        val target = accounts.firstOrNull { it.uid == uid }
-                        if (accountSwitcher.switchTo(uid) && target != null) {
-                            ToastManager.showToast("已切换至 ${target.nickname}")
-                        }
-                    }
-                },
+                onAddAccount = { showAddAccountPicker = true },
+                onSelectAccount = accountSwitchController::requestAccount,
+                onSelectGuest = accountSwitchController::requestGuest,
                 onDismiss = { sidebar.close() },
                 // 先收起侧栏再跳转，侧栏动画与页面切换动画叠加会明显掉帧
                 onNavigateToProfile = { uid -> sidebar.closeThen { navigation.openProfile(uid) } },
-                onNavigateToRecentPlay = { sidebar.closeThen { navigation.openRecentPlay() } },
+                onNavigateToRecentPlay = {
+                    sidebar.closeThen { navigation.openRecentPlay() }
+                },
                 onNavigateToListenData = { sidebar.closeThen { navigation.openListenData() } },
                 onNavigateToCloud = { sidebar.closeThen { navigation.openCloud() } },
                 onNavigateToDownloads = { sidebar.closeThen { navigation.openDownloads() } },
@@ -1012,7 +1061,7 @@ fun MelodiaApp() {
                 CompositionLocalProvider(
                     LocalBottomOverlayInset provides bottomOverlayHeight,
                     LocalMiniPlayerSuppressor provides miniPlayerSuppressor,
-                    LocalGlobalOverlayOpen provides (playerSheet.isOpen || sidebar.isOpen)
+                    LocalGlobalOverlayOpen provides (playerSheet.isOpen || sidebar.isOpen || coverPreviewState.current != null)
                 ) {
                     Box(
                         modifier = Modifier
@@ -1049,6 +1098,8 @@ fun MelodiaApp() {
                                     onLoginScreenVisibilityChanged = { isLoginScreenVisible = it },
                                     onNavigateToPlaylist = { id, isAlbum -> navigation.openPlaylist(id, isAlbum) },
                                     onNavigateToArtist = { id -> navigation.openArtist(id) },
+                                    onNavigateToPlaylistEntity = { entityId, isAlbum -> navigation.openPlaylistEntity(entityId, isAlbum) },
+                                    onNavigateToArtistEntity = { entityId -> navigation.openArtistEntity(entityId) },
                                     onNavigateToRadio = { id -> navigation.openRadio(id) },
                                     onNavigateToPlaylistCategory = { category -> navigation.openPlaylistCategory(category) },
                                     onNavigateToProfile = { uid -> navigation.openProfile(uid) },
@@ -1118,6 +1169,8 @@ fun MelodiaApp() {
                             bottomBarLayout = bottomBarLayout,
                             bottomBarIconOnly = bottomBarIconOnly,
                             bottomBarGradient = bottomBarGradient,
+                            isLocalMode = browsePlatform == MusicPlatform.LOCAL,
+                            onOpenSidebar = { sidebar.open() },
                             activeTab = navigation.activeTab,
                             onOverlayHeightChanged = { bottomOverlayHeight = it }
                         )
@@ -1217,9 +1270,25 @@ fun MelodiaApp() {
                             isPanelFullscreen = false
                             navigation.openPlaylist(albumId, isAlbum = true)
                         },
+                        onKugouArtistClick = { entityId ->
+                            isPanelFullscreen = false
+                            navigation.openArtistEntity(entityId)
+                        },
+                        onKugouAlbumClick = { entityId ->
+                            isPanelFullscreen = false
+                            navigation.openPlaylistEntity(entityId, isAlbum = true)
+                        },
                         onPlaylistClick = { playlistId ->
                             isPanelFullscreen = false
                             navigation.openPlaylist(playlistId, isAlbum = false)
+                        },
+                        onPlaylistEntityClick = { entityId, isAlbum ->
+                            isPanelFullscreen = false
+                            navigation.openPlaylistEntity(entityId, isAlbum = isAlbum)
+                        },
+                        onRadioClick = { radioId ->
+                            isPanelFullscreen = false
+                            navigation.openRadio(radioId)
                         },
                         onNavigateToProfile = { uid ->
                             isPanelFullscreen = false
@@ -1272,9 +1341,33 @@ fun MelodiaApp() {
                 }
                 playerSheet.animateTo(false, 0f)
             },
+            onKugouArtistClick = { entityId ->
+                navigation.navigateFromPlayer(currentTrack?.mediaId) {
+                    navigation.openArtistEntity(entityId)
+                }
+                playerSheet.animateTo(false, 0f)
+            },
+            onKugouAlbumClick = { entityId ->
+                navigation.navigateFromPlayer(currentTrack?.mediaId) {
+                    navigation.openPlaylistEntity(entityId, isAlbum = true)
+                }
+                playerSheet.animateTo(false, 0f)
+            },
             onPlaylistClick = { playlistId ->
                 navigation.navigateFromPlayer(currentTrack?.mediaId) {
                     navigation.openPlaylist(playlistId, isAlbum = false)
+                }
+                playerSheet.animateTo(false, 0f)
+            },
+            onPlaylistEntityClick = { entityId, isAlbum ->
+                navigation.navigateFromPlayer(currentTrack?.mediaId) {
+                    navigation.openPlaylistEntity(entityId, isAlbum = isAlbum)
+                }
+                playerSheet.animateTo(false, 0f)
+            },
+            onRadioClick = { radioId ->
+                navigation.navigateFromPlayer(currentTrack?.mediaId) {
+                    navigation.openRadio(radioId)
                 }
                 playerSheet.animateTo(false, 0f)
             },
@@ -1362,6 +1455,40 @@ fun MelodiaApp() {
             )
         }
 
+        AccountSwitchConfirmDialog(accountSwitchController)
+
+        if (showAddAccountPicker) {
+            AddAccountPlatformSheet(
+                showKugou = isKugouEnabled,
+                onDismiss = { showAddAccountPicker = false },
+                onPick = { platform ->
+                    showAddAccountPicker = false
+                    if (platform == MusicPlatform.KUGOU) {
+                        kugouLoginAddAccount = allAccounts.any { it.platform == MusicPlatform.KUGOU }
+                        showKugouLoginSheet = true
+                    } else {
+                        sidebarLoginAddAccount = allAccounts.any { it.platform == MusicPlatform.NETEASE }
+                        showSidebarLoginSheet = true
+                    }
+                }
+            )
+        }
+
+        if (showKugouLoginSheet) {
+            KugouLoginBottomSheet(
+                addAccount = kugouLoginAddAccount,
+                onDismiss = {
+                    showKugouLoginSheet = false
+                    kugouLoginAddAccount = false
+                },
+                onLoginSuccess = { account ->
+                    showKugouLoginSheet = false
+                    kugouLoginAddAccount = false
+                    ToastManager.showToast("已登录酷狗：${account.nickname.ifBlank { account.effectivePlatformUid }}")
+                }
+            )
+        }
+
         AnimatedVisibility(
             visible = showSidebarWebLogin,
             enter = slideInVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeIn(uiTween(ScreenSlideDurationMs)),
@@ -1429,8 +1556,14 @@ fun MelodiaApp() {
                 )
         )
 
+        // 全屏封面灯箱预览，位于播放浮层之上、Toast 之下
+        CoverPreviewOverlay(
+            state = coverPreviewState,
+            modifier = Modifier.zIndex(5f)
+        )
+
         // 5. 全局自定义 Toast 提示
-        MelodiaToastHost(toastMessage = toastMessage)
+        MelodiaToastHost(toastMessage = toastMessage, modifier = Modifier.zIndex(10f))
 
         // 6. 全局更新弹窗，由更新横幅或设置页手动检查打开
         val updateChecker: UpdateChecker = koinInject()
@@ -1576,17 +1709,18 @@ private fun FfmpegInstallPromptDialog(
                 }
                 Text(
                     text = actionText,
-                    color = if (isDownloading) MelodiaColors.TextTertiary else MelodiaColors.AccentText,
+                    color = if (isDownloading) MelodiaColors.TextTertiary else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
             }
         },
         dismissButton = {
             MelodiaTextButton(onClick = onCancel) {
-                Text("取消", color = MelodiaColors.TextPrimary)
+                Text("取消", color = MaterialTheme.colorScheme.onSurface)
             }
         },
-        containerColor = MelodiaColors.Surface
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium
     )
 }
 

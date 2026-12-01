@@ -163,8 +163,7 @@ internal fun Workspace(
                     onResizeEnd = pane::endDockDrag,
                     lanLink = deps.lanLink,
                     remoteCoordinator = deps.remoteCoordinator,
-                    onToggleDevices = { state.toggleOverlay(DockOverlay.Devices) },
-                    devicesOpen = state.isOverlayOpen(DockOverlay.Devices)
+                    dlnaCastManager = deps.dlnaCastManager
                 )
             }
         }
@@ -193,7 +192,8 @@ internal fun Workspace(
                     .width(pane.dockWidthPref.coerceIn(DesktopDimens.NowPlayingMinWidth, DesktopDimens.NowPlayingMaxWidth))
                     .fillMaxHeight(),
                 lanLink = deps.lanLink,
-                remoteCoordinator = deps.remoteCoordinator
+                remoteCoordinator = deps.remoteCoordinator,
+                dlnaCastManager = deps.dlnaCastManager
             )
         }
     }
