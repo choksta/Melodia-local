@@ -163,6 +163,8 @@ class SettingsViewModel(
 
     val autoPlayOnStartup = settingsPreferences.autoPlayOnStartup.asState(false)
 
+    val previousRestartsTrack = settingsPreferences.previousRestartsTrack.asState(true)
+
     val crossfadeEnabled = settingsPreferences.crossfadeEnabled.asState(false)
 
     val pauseOnHeadsetDisconnect = settingsPreferences.pauseOnHeadsetDisconnect.asState(true)
@@ -494,6 +496,8 @@ class SettingsViewModel(
     fun updateResumeAfterExternalInterruption(enabled: Boolean) = launchSave { settingsPreferences.saveResumeAfterExternalInterruption(enabled) }
 
     fun updateAutoPlayOnStartup(enabled: Boolean) = launchSave { settingsPreferences.saveAutoPlayOnStartup(enabled) }
+
+    fun updatePreviousRestartsTrack(enabled: Boolean) = launchSave { settingsPreferences.savePreviousRestartsTrack(enabled) }
 
     fun updateCrossfadeEnabled(enabled: Boolean) = launchSave { settingsPreferences.saveCrossfadeEnabled(enabled) }
 
@@ -958,6 +962,7 @@ class SettingsViewModel(
     val allAccounts = userPreferences.allAccounts.asState(emptyList())
     val currentAccountId = userPreferences.currentAccountId.asState(null)
     val currentPlatform = userPreferences.currentPlatform.asState(MusicPlatform.NETEASE)
+    val isLocalMode = userPreferences.currentPlatform.map { it == MusicPlatform.LOCAL }.asState(false)
     val activeNeteaseAccount = userPreferences.activeAccountOf(MusicPlatform.NETEASE).asState(null)
     val kugouPlatformEnabled = settingsPreferences.kugouPlatformEnabled.asState(true)
     val kugouClientMode = settingsPreferences.kugouClientMode.asState(KugouClientMode.LITE)

@@ -136,6 +136,7 @@ import androidx.compose.ui.text.style.TextOverflow
 
 internal enum class SettingsCategory(val label: String) {
     Account("多平台账号"),
+    LocalScan("扫描设置"),
     Playback("播放"),
     Source("音源与换源"),
     Storage("存储与下载"),
@@ -442,6 +443,7 @@ internal fun settingsEntries(
     val quality by common.wifiQuality.collectAsState()
     val downloadFallbackHighestQuality by common.downloadFallbackHighestQuality.collectAsState()
     val autoPlayOnStartup by common.autoPlayOnStartup.collectAsState()
+    val previousRestartsTrack by common.previousRestartsTrack.collectAsState()
     val searchAggregationEnabled by common.searchAggregationEnabled.collectAsState()
     val searchDefaultKeywordEnabled by common.searchDefaultKeywordEnabled.collectAsState()
     val hotSearchEnabled by common.hotSearchEnabled.collectAsState()
@@ -489,6 +491,7 @@ internal fun settingsEntries(
     val downloadScanning by downloadScanner.scanning.collectAsState()
     val localData by localLibrary.data.collectAsState()
     val localScan by localLibrary.scanState.collectAsState()
+    val localLoadFailed by localLibrary.loadFailed.collectAsState()
     val defaultPlaylistPrivate by common.defaultPlaylistPrivate.collectAsState()
     val cardLayout by common.fullPlayerCardLayout.collectAsState()
     val playerButtonLayout by common.playerButtonLayout.collectAsState()
@@ -631,6 +634,15 @@ internal fun settingsEntries(
                 keywords = listOf("启动", "自动播放", "恢复", "淡入")
             ) {
                 SettingSwitch(autoPlayOnStartup, onChange = common::updateAutoPlayOnStartup)
+            }
+        )
+        add(
+            rowEntry(
+                "previousRestartsTrack", SettingsCategory.Playback, "上一首先回到本曲开头",
+                subtitle = "播放超过 3 秒时，点上一首先从头播放本曲，再点一次才切到上一首",
+                keywords = listOf("上一首", "从头", "重播", "开头")
+            ) {
+                SettingSwitch(previousRestartsTrack, onChange = common::updatePreviousRestartsTrack)
             }
         )
         add(
@@ -970,7 +982,7 @@ internal fun settingsEntries(
                 SettingSwitch(defaultPlaylistPrivate, onChange = common::updateDefaultPlaylistPrivate)
             }
         )
-        addAll(localMusicEntries(localLibrary, localData.filter, localScan, scope))
+        addAll(localMusicEntries(localLibrary, localData.filter, localScan, localLoadFailed, scope))
 
         add(
             SettingsEntry(
@@ -1511,11 +1523,13 @@ private fun localMusicEntries(
     repository: LocalLibraryRepository,
     filter: LocalScanFilter,
     scan: LocalScanState,
+    loadFailed: Boolean,
     scope: CoroutineScope
 ): List<SettingsEntry> {
-    val scanSubtitle = when (scan) {
-        is LocalScanState.Scanning -> "正在扫描 ${scan.done}/${scan.total}"
-        LocalScanState.Idle -> "启动时会自动扫描本地歌单绑定的文件夹"
+    val scanSubtitle = when {
+        loadFailed -> "本地曲库加载失败，请查看日志"
+        scan is LocalScanState.Scanning -> "正在扫描 ${scan.done}/${scan.total}"
+        else -> "启动时会自动扫描本地歌单绑定的文件夹"
     }
     val excludedSubtitle = if (filter.excludedFolders.isEmpty()) "扫描文件夹时跳过这些子文件夹" else "已排除 ${filter.excludedFolders.size} 个文件夹"
     return listOf(

@@ -81,11 +81,13 @@ private fun resolveInitialFolderUri(uriString: String?): Uri {
 @Composable
 fun PlaybackSettingsView(viewModel: SettingsViewModel) {
     val autoPlayNext by viewModel.autoPlayNext.collectAsStateWithLifecycle()
+    val localMode by viewModel.isLocalMode.collectAsStateWithLifecycle()
     val playWithOtherApps by viewModel.playWithOtherApps.collectAsStateWithLifecycle()
     val audioOffload by viewModel.audioOffload.collectAsStateWithLifecycle()
     val exclusiveOutput by viewModel.exclusiveOutput.collectAsStateWithLifecycle()
     val resumeAfterExternalInterruption by viewModel.resumeAfterExternalInterruption.collectAsStateWithLifecycle()
     val autoPlayOnStartup by viewModel.autoPlayOnStartup.collectAsStateWithLifecycle()
+    val previousRestartsTrack by viewModel.previousRestartsTrack.collectAsStateWithLifecycle()
     val crossfadeEnabled by viewModel.crossfadeEnabled.collectAsStateWithLifecycle()
     val pauseOnHeadsetDisconnect by viewModel.pauseOnHeadsetDisconnect.collectAsStateWithLifecycle()
     val crossfadeDurationMs by viewModel.crossfadeDurationMs.collectAsStateWithLifecycle()
@@ -136,13 +138,15 @@ fun PlaybackSettingsView(viewModel: SettingsViewModel) {
                     subtitle = playerButtonsSummary,
                     onClick = { showPlayerButtonsSheet = true }
                 )
-                HorizontalDivider(color = MelodiaColors.Divider)
-                SettingsSwitchRow(
-                    title = "自动播放推荐新歌",
-                    subtitle = "当前曲目播放完毕后自动接入相似推荐",
-                    checked = autoPlayNext,
-                    onCheckedChange = { viewModel.updateAutoPlayNext(it) }
-                )
+                if (SettingsPlatformFilter.isItemVisible(SettingsSubMenu.PLAYBACK, "自动播放推荐新歌", localMode)) {
+                    HorizontalDivider(color = MelodiaColors.Divider)
+                    SettingsSwitchRow(
+                        title = "自动播放推荐新歌",
+                        subtitle = "当前曲目播放完毕后自动接入相似推荐",
+                        checked = autoPlayNext,
+                        onCheckedChange = { viewModel.updateAutoPlayNext(it) }
+                    )
+                }
                 HorizontalDivider(color = MelodiaColors.Divider)
                 SettingsSwitchRow(
                     title = "与其他应用同时播放",
@@ -184,6 +188,13 @@ fun PlaybackSettingsView(viewModel: SettingsViewModel) {
                     subtitle = "打开应用时自动恢复上次播放的歌曲并淡入音量",
                     checked = autoPlayOnStartup,
                     onCheckedChange = { viewModel.updateAutoPlayOnStartup(it) }
+                )
+                HorizontalDivider(color = MelodiaColors.Divider)
+                SettingsSwitchRow(
+                    title = "上一首先回到本曲开头",
+                    subtitle = "播放超过 3 秒时，点上一首先从头播放本曲，再点一次才切到上一首",
+                    checked = previousRestartsTrack,
+                    onCheckedChange = { viewModel.updatePreviousRestartsTrack(it) }
                 )
                 HorizontalDivider(color = MelodiaColors.Divider)
                 SettingsSwitchRow(

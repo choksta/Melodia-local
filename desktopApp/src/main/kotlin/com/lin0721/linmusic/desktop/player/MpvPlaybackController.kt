@@ -236,6 +236,7 @@ class MpvPlaybackController(
     @Volatile private var crossfadeEnabled = false
     private var crossfadeSettingMs = CrossfadePolicy.DEFAULT_DURATION_MS
     @Volatile private var smartCrossfadeEnabled = false
+    @Volatile private var previousRestartsTrack = true
     private val pcmDecoder = MpvPcmDecoder()
     private val edgeAnalyzer = MpvEdgeAnalyzer(pcmDecoder)
 
@@ -281,6 +282,7 @@ class MpvPlaybackController(
         }
         scope.launch { settingsPreferences.crossfadeDurationMs.collect { crossfadeSettingMs = it } }
         scope.launch { settingsPreferences.smartCrossfadeEnabled.collect { smartCrossfadeEnabled = it } }
+        scope.launch { settingsPreferences.previousRestartsTrack.collect { previousRestartsTrack = it } }
         scope.launch {
             settingsPreferences.exclusiveOutput.collect { enabled ->
                 exclusiveEnabled = enabled
@@ -558,7 +560,7 @@ class MpvPlaybackController(
 
     override fun skipToPrevious() {
         if (personalFm.isPersonalFm) return
-        if (_currentPosition.value > RESTART_THRESHOLD_MS) seekTo(0) else playPrevious()
+        if (previousRestartsTrack && _currentPosition.value > RESTART_THRESHOLD_MS) seekTo(0) else playPrevious()
     }
 
     override fun playAtIndex(index: Int) {
@@ -1314,7 +1316,9 @@ class MpvPlaybackController(
                 item = item,
                 playContext = playContext,
                 findOffline = ::lookupOfflineNetease,
-                fetchPlaybackInfo = { songId -> repository.getSongPlaybackInfo(songId).first() },
+                fetchPlaybackInfo = { songId ->
+                    repository.getSongPlaybackInfo(songId, qualityOverride = null, expectedDurationMs = item.durationMs).first()
+                },
                 canApply = {
                     shouldApplyRestoredLevel(
                         restoredSongId = item.songId,
@@ -1419,7 +1423,11 @@ class MpvPlaybackController(
             OfflineNeteaseMatch(null, maxQualityLevel)
         }
         val level = offline.preferredLevel ?: settingsPreferences.wifiQuality.first()
-        return repository.getSongPlaybackInfo(songId, qualityOverride = maxQualityLevel).first().fold(
+        return repository.getSongPlaybackInfo(
+            songId = songId,
+            qualityOverride = maxQualityLevel,
+            expectedDurationMs = item.durationMs
+        ).first().fold(
             onSuccess = { info ->
                 // 网易返回的有效响度优先于自测，覆盖已缓存的值
                 if (loudnessEnabled) info.loudness?.let { loudnessMeter.remember(songId, it, LoudnessSource.NETEASE) }

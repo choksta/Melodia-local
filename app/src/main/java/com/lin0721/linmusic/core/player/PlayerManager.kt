@@ -137,6 +137,8 @@ class PlayerManager(
 
     companion object {
         const val CONTEXT_INTELLIGENCE = PlaybackController.CONTEXT_INTELLIGENCE
+        private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
+        private const val BUFFERING_STALL_WARN_MS = 10_000L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -323,6 +325,7 @@ class PlayerManager(
     @Volatile private var crossfadeDurationMs = CrossfadePolicy.DEFAULT_DURATION_MS
     @Volatile private var smartCrossfadeEnabled = false
     @Volatile private var loudnessEnabled = false
+    @Volatile private var previousRestartsTrack = true
 
     // 已提前触发自动交叉淡化的歌曲，防止随后到达的 ENDED 再推进一次队列
     private var autoCrossfadeTriggeredSongId: Long = -1L
@@ -347,6 +350,9 @@ class PlayerManager(
     private var pendingStartOffset: Pair<Long, Long>? = null
 
     private var prefetchJob: Job? = null
+    private var bufferingStallJob: Job? = null
+    private var bufferingStartElapsedMs: Long = 0L
+    private var bufferingStallWarned = false
     private var prefetchedNextUrl: PrefetchedUrl? = null
     private var prefetchTriggeredForSongId: Long = -1L
     private var prefetchTriggeredAtElapsedMs: Long = 0L
@@ -525,6 +531,9 @@ class PlayerManager(
         }
         scope.launch {
             settingsPreferences.smartCrossfadeEnabled.collect { smartCrossfadeEnabled = it }
+        }
+        scope.launch {
+            settingsPreferences.previousRestartsTrack.collect { previousRestartsTrack = it }
         }
         scope.launch {
             settingsPreferences.loudnessNormalizationEnabled.collect { enabled ->
@@ -900,8 +909,7 @@ class PlayerManager(
 
     override fun playPrevious() {
         if (personalFm.isPersonalFm || playbackQueue.isEmpty) return
-        val position = controllerHolder.currentPosition
-        if (position > 3000) {
+        if (previousRestartsTrack && controllerHolder.currentPosition > PREVIOUS_RESTART_THRESHOLD_MS) {
             seekTo(0)
             return
         }
@@ -1609,7 +1617,11 @@ class PlayerManager(
                 null
             }
 
-            repository.getSongPlaybackInfo(item.songId, qualityOverride = qualityOverride).collect { result ->
+            repository.getSongPlaybackInfo(
+                songId = item.songId,
+                qualityOverride = qualityOverride,
+                expectedDurationMs = item.durationMs
+            ).collect { result ->
                 result.onSuccess { info ->
                     val mediaItem = item.toMediaItem(info.url, playbackQueue.playContext.value)
                     setDeclaredQualityLevel(mediaItem.mediaId, info.level)
@@ -1997,7 +2009,11 @@ class PlayerManager(
             }
             // 下一首已下载时跳过网络预取
             if (localRecordOf(nextItem) != null) return@launch
-            repository.getSongPlaybackInfo(nextItem.songId).collect { result ->
+            repository.getSongPlaybackInfo(
+                songId = nextItem.songId,
+                qualityOverride = null,
+                expectedDurationMs = nextItem.durationMs
+            ).collect { result ->
                 result.onSuccess { info ->
                     // 退回试听的结果不缓存，真正切歌时重新取链并提示
                     if (info.trialFallback) return@onSuccess
@@ -2359,6 +2375,7 @@ class PlayerManager(
         sleepTimer.cancel()
         activePlayJob?.cancel()
         prefetchJob?.cancel()
+        bufferingStallJob?.cancel()
         roaming.cancel()
         personalFm.cancel()
     }
@@ -2680,6 +2697,7 @@ class PlayerManager(
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (isDlnaCasting) return
         AppLogger.i(TAG, "播放状态变化: ${playbackStateName(playbackState)}")
+        trackBufferingStall(playbackState)
         if (playbackState == Player.STATE_READY) {
             progress.updateDurationFromController()
             playbackQueue.nextItemByMode()?.let { coverPreloader.preload(it.coverUrl) }
@@ -2804,6 +2822,54 @@ class PlayerManager(
         fetchUrlAndPlay(index, position, playWhenReady = _playWhenReady.value)
         return true
     }
+
+    // 正式版只落 W 级日志，缓冲卡住不报错时靠这里留痕
+    private fun trackBufferingStall(playbackState: Int) {
+        if (playbackState == Player.STATE_BUFFERING) {
+            if (bufferingStallJob?.isActive == true) return
+            bufferingStartElapsedMs = SystemClock.elapsedRealtime()
+            bufferingStallWarned = false
+            bufferingStallJob = scope.launch {
+                delay(BUFFERING_STALL_WARN_MS)
+                if (controllerHolder.playbackState != Player.STATE_BUFFERING) return@launch
+                bufferingStallWarned = true
+                AppLogger.w(
+                    TAG,
+                    "缓冲超过 ${BUFFERING_STALL_WARN_MS}ms 仍未恢复 songId=${_currentTrack.value?.mediaId} " +
+                        "positionMs=${controllerHolder.currentPositionOrNull} playWhenReady=${controllerHolder.playWhenReady} " +
+                        "network=${currentNetworkLabel()}"
+                )
+            }
+            return
+        }
+        bufferingStallJob?.cancel()
+        bufferingStallJob = null
+        if (bufferingStallWarned) {
+            bufferingStallWarned = false
+            val stalledMs = SystemClock.elapsedRealtime() - bufferingStartElapsedMs
+            AppLogger.w(
+                TAG,
+                "缓冲结束 state=${playbackStateName(playbackState)} 耗时=${stalledMs}ms " +
+                    "songId=${_currentTrack.value?.mediaId} network=${currentNetworkLabel()}"
+            )
+        }
+    }
+
+    private fun currentNetworkLabel(): String = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return "unknown"
+        val network = cm.activeNetwork ?: return "none"
+        val caps = cm.getNetworkCapabilities(network) ?: return "none"
+        val transport = when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            else -> "other"
+        }
+        val vpn = if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) "+vpn" else ""
+        val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        "$transport$vpn validated=$validated"
+    }.getOrDefault("unknown")
 
     private fun playbackStateName(state: Int) = when (state) {
         Player.STATE_IDLE -> "IDLE"

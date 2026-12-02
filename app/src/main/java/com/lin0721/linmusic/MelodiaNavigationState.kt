@@ -75,13 +75,9 @@ sealed class Screen {
     @Serializable
     data object LocalAlbums : Screen()
     @Serializable
-    data object LocalFolders : Screen()
-    @Serializable
     data class LocalArtist(val name: String) : Screen()
     @Serializable
     data class LocalAlbum(val key: String) : Screen()
-    @Serializable
-    data class LocalFolder(val path: String) : Screen()
     @Serializable
     data object LocalPlaylists : Screen()
     @Serializable
@@ -133,7 +129,9 @@ class MelodiaNavigationState(
     initialLocalMusicIds: List<Long> = emptyList(),
     initialDownloadsIds: List<Long> = emptyList(),
     initialCloudIds: List<Long> = emptyList(),
-    initialMyProfileIds: List<Long> = emptyList()
+    initialMyProfileIds: List<Long> = emptyList(),
+    initialLocalPlaylistsStack: List<Screen> = listOf(Screen.LocalPlaylists),
+    initialLocalPlaylistsIds: List<Long> = emptyList()
 ) {
 
     private var nextEntryId = initialNextEntryId
@@ -159,9 +157,11 @@ class MelodiaNavigationState(
         .apply { addAll(buildEntries(initialCloudStack, initialCloudIds)) }
     private val myProfileStack = mutableStateListOf<NavEntry>()
         .apply { addAll(buildEntries(initialMyProfileStack, initialMyProfileIds)) }
+    private val localPlaylistsStack = mutableStateListOf<NavEntry>()
+        .apply { addAll(buildEntries(initialLocalPlaylistsStack, initialLocalPlaylistsIds)) }
 
     private val allStacks: List<List<NavEntry>>
-        get() = listOf(homeStack, searchStack, libraryStack, localMusicStack, downloadsStack, cloudStack, myProfileStack)
+        get() = listOf(homeStack, searchStack, libraryStack, localMusicStack, localPlaylistsStack, downloadsStack, cloudStack, myProfileStack)
 
     init {
         // 恢复的 id 可能大于计数器，避免之后分配出重复 id
@@ -180,7 +180,7 @@ class MelodiaNavigationState(
 
     private fun isTopLevelTab(screen: Screen): Boolean = when (screen) {
         Screen.Home, Screen.Search, Screen.Library,
-        Screen.LocalMusic, Screen.Downloads, Screen.Cloud, Screen.MyProfile -> true
+        Screen.LocalMusic, Screen.LocalPlaylists, Screen.Downloads, Screen.Cloud, Screen.MyProfile -> true
         else -> false
     }
 
@@ -188,6 +188,7 @@ class MelodiaNavigationState(
         Screen.Search -> searchStack
         Screen.Library -> libraryStack
         Screen.LocalMusic -> localMusicStack
+        Screen.LocalPlaylists -> localPlaylistsStack
         Screen.Downloads -> downloadsStack
         Screen.Cloud -> cloudStack
         Screen.MyProfile -> myProfileStack
@@ -472,6 +473,8 @@ class MelodiaNavigationState(
         downloadsIds = downloadsStack.map { it.id },
         cloudIds = cloudStack.map { it.id },
         myProfileIds = myProfileStack.map { it.id },
+        localPlaylistsStack = localPlaylistsStack.map { it.screen },
+        localPlaylistsIds = localPlaylistsStack.map { it.id },
         activeTabScreen = activeTab
     )
 }
@@ -496,6 +499,8 @@ internal data class NavigationSnapshot(
     val downloadsIds: List<Long> = emptyList(),
     val cloudIds: List<Long> = emptyList(),
     val myProfileIds: List<Long> = emptyList(),
+    val localPlaylistsStack: List<Screen> = listOf(Screen.LocalPlaylists),
+    val localPlaylistsIds: List<Long> = emptyList(),
     val activeTabScreen: Screen? = null
 )
 
@@ -506,6 +511,7 @@ private fun tabIndex(tab: Screen): Int = when (tab) {
     Screen.Downloads -> 4
     Screen.Cloud -> 5
     Screen.MyProfile -> 6
+    Screen.LocalPlaylists -> 7
     else -> 0
 }
 
@@ -516,6 +522,7 @@ private fun tabFromIndex(index: Int): Screen = when (index) {
     4 -> Screen.Downloads
     5 -> Screen.Cloud
     6 -> Screen.MyProfile
+    7 -> Screen.LocalPlaylists
     else -> Screen.Home
 }
 
@@ -548,7 +555,9 @@ private val MelodiaNavigationStateSaver: Saver<MelodiaNavigationState, String> =
                 initialLocalMusicIds = snapshot.localMusicIds,
                 initialDownloadsIds = snapshot.downloadsIds,
                 initialCloudIds = snapshot.cloudIds,
-                initialMyProfileIds = snapshot.myProfileIds
+                initialMyProfileIds = snapshot.myProfileIds,
+                initialLocalPlaylistsStack = snapshot.localPlaylistsStack.ifEmpty { listOf(Screen.LocalPlaylists) },
+                initialLocalPlaylistsIds = snapshot.localPlaylistsIds
             )
         }
     }

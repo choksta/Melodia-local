@@ -50,9 +50,13 @@ class PlaybackRepositoryImpl(
 ) : PlaybackRepository {
 
     override fun getSongPlaybackInfo(songId: Long): Flow<Result<SongPlaybackInfo>> =
-        getSongPlaybackInfo(songId, qualityOverride = null)
+        getSongPlaybackInfo(songId, qualityOverride = null, expectedDurationMs = 0L)
 
-    override fun getSongPlaybackInfo(songId: Long, qualityOverride: String?): Flow<Result<SongPlaybackInfo>> = apiFlow(
+    override fun getSongPlaybackInfo(
+        songId: Long,
+        qualityOverride: String?,
+        expectedDurationMs: Long
+    ): Flow<Result<SongPlaybackInfo>> = apiFlow(
         request = {
             val quality = qualityOverride?.takeIf { it.isNotBlank() } ?: if (networkStateProvider.isWifiConnected()) {
                 settingsPreferences.wifiQuality.first()
@@ -74,7 +78,7 @@ class PlaybackRepositoryImpl(
             val loudness = LoudnessPolicy.fromNetease(item.gain, item.peak)
             SongPlaybackInfo(
                 url = item.url.orEmpty(),
-                isFreeTrial = item.isTrialAudio,
+                isFreeTrial = item.isTrialAudio(expectedDurationMs),
                 level = item.level?.takeIf { it.isNotBlank() },
                 loudness = loudness
             )
