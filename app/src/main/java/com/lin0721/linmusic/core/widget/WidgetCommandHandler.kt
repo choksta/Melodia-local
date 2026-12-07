@@ -44,7 +44,9 @@ class WidgetCommandHandler(
 
     suspend fun togglePlay() = onCurrentTrack { controller.togglePlayPause() }
 
-    suspend fun playPrevious() = onCurrentTrack { controller.playPrevious() }
+    // 小组件是应用外入口：点上一首就是切歌，不走「先回本曲开头」，
+    // 否则播放超过 3 秒时按下去只会原地重播，看起来像没响应
+    suspend fun playPrevious() = onCurrentTrack { controller.skipToPrevious() }
 
     suspend fun playNext() = onCurrentTrack { controller.playNext() }
 

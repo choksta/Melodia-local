@@ -1290,7 +1290,11 @@ class MelodiaPlaybackService : MediaSessionService() {
                     if (isLocalPlayer) {
                         externalInterruptionResumeController.onTrackTransition(null)
                     }
-                    routingPlaybackController.playPrevious()
+                    // 状态栏 / 播控中心 / 耳机线控的「上一首」是明确的切歌意图，必须用 skipToPrevious：
+                    // playPrevious 受「上一首先回到本曲开头」设置影响，播放超过 3 秒时会原地 seekTo(0)，
+                    // 在外部控制器上看起来就像「点了没反应，只是重播了一遍当前曲」。
+                    // 应用内的上一首按钮仍走 playPrevious，保留回开头的习惯。
+                    routingPlaybackController.skipToPrevious()
                     return SessionResult.RESULT_SUCCESS
                 }
                 Player.COMMAND_PLAY_PAUSE -> {

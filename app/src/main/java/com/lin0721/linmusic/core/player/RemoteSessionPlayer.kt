@@ -298,7 +298,8 @@ class RemoteSessionPlayer(
             Player.COMMAND_SEEK_TO_PREVIOUS,
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
                 if (routingPlaybackController.playContext.value != PlaybackController.CONTEXT_PERSONAL_FM) {
-                    routingPlaybackController.playPrevious()
+                    // 远程控制器的上一首同样是明确切歌意图
+                    routingPlaybackController.skipToPrevious()
                 }
             }
 

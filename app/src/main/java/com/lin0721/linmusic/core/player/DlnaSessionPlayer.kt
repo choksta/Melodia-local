@@ -299,7 +299,8 @@ class DlnaSessionPlayer(
             Player.COMMAND_SEEK_TO_PREVIOUS,
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
                 if (playerManager.playContext.value != PlaybackController.CONTEXT_PERSONAL_FM) {
-                    playerManager.playPrevious()
+                    // 投屏控制器的上一首同样是明确切歌意图
+                    playerManager.skipToPrevious()
                 }
             }
 
