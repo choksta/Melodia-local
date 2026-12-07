@@ -17,6 +17,9 @@ data class GithubReleaseDto(
 
 @Serializable
 data class GithubReleaseAssetDto(
+    // 用于拼 API 下载端点：国内直连 browser_download_url 常被阻断，
+    // 而 api.github.com/repos/../releases/assets/{id} 实测稳定（302 到 CDN）
+    val id: Long = 0L,
     val name: String = "",
     @SerialName("browser_download_url") val browserDownloadUrl: String = "",
     // 字节数，用于展示下载体积与做进度百分比兜底

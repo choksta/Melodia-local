@@ -34,6 +34,9 @@ class UpdateRepository(
                         changelog = stripMarkers(dto.body),
                         releasePageUrl = dto.htmlUrl.ifBlank { releasesUrl + "/tag/" + dto.tagName },
                         apkUrl = apkAsset?.browserDownloadUrl?.ifBlank { null },
+                        apkAssetApiUrl = apkAsset?.id
+                            ?.takeIf { it > 0L }
+                            ?.let { "https://api.github.com/repos/$owner/$repo/releases/assets/$it" },
                         apkSizeBytes = apkAsset?.size ?: 0L,
                         apkFileName = apkAsset?.name?.ifBlank { null }
                     )

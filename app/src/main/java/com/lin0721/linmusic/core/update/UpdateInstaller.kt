@@ -43,13 +43,15 @@ object UpdateInstaller {
     // 国内可用的 GitHub 加速镜像。这里的顺序只是兜底，真正用哪个由 rankSources 探测决定：
     // 镜像会挂（ghfast.top 在 2026-11 已完全无响应），硬编码的「优先级」过不了多久就会过期，
     // 届时下载会先卡满一个连接超时才换源，用户看到的就是进度条一直不动。
+    // 2026-12 手机实测：仅 gh-proxy.org 可用（1.4s 拿到首包）；
+    // ghproxy.net / ghfast.top / hub.gitmirror.com / gh.llkk.cc / github.moeyy.xyz 全部无响应。
+    // 镜像随时会挂，所以它只是加速手段，真正的兜底是下面 candidateUrls 里的 API 端点
     private val MIRROR_PREFIXES = listOf(
-        "https://gh-proxy.org/",
-        "https://ghproxy.net/"
+        "https://gh-proxy.org/"
     )
 
     // 探测超时：每个源并发发一个 1 字节 Range 请求，这么久没回应就当作不可用
-    private const val PROBE_TIMEOUT_MS = 4_000L
+    private const val PROBE_TIMEOUT_MS = 8_000L
 
     // 下载走独立的客户端：读超时放宽，避免大包在慢网下被 30s 掐断
     private val client: OkHttpClient by lazy {
@@ -206,6 +208,9 @@ object UpdateInstaller {
      * 换源不降低安全性：APK 有签名，镜像返回的包被改过系统会拒绝安装。
      */
     private fun candidateUrls(url: String): List<String> {
+        // GitHub API 的 asset 端点走 api.github.com（国内可达）再 302 到 CDN，
+        // 镜像只代理 github.com/releases/download 这种路径，套上去反而不生效
+        if (url.contains("api.github.com/")) return listOf(url)
         if (!url.contains("github.com/") && !url.contains("githubusercontent.com/")) return listOf(url)
         return MIRROR_PREFIXES.map { it + url } + url
     }
@@ -237,10 +242,10 @@ object UpdateInstaller {
         }
 
         if (results.isEmpty()) {
-            // 一个源都没探测通：只留原链接再试一次。
-            // 镜像是为了**加速**，连探测都过不了就没必要再陪它们各耗一次连接超时
-            // （三个源串行超时要干等一分钟），原链接至少是最可信的那条路。
-            return listOf(url)
+            // 探测全部超时 ≠ 源都不可用：可能只是首包慢于探测窗口。
+            // 这里必须保留全部候选逐个试——原来只留原链接，而国内直连 github.com
+            // 基本拿不到数据，等于直接把「有可用镜像」的情况也判死了。
+            return candidates
         }
         val ranked = results.sortedBy { it.second }.map { it.first }
         return ranked + candidates.filterNot { it in ranked }
@@ -255,6 +260,7 @@ object UpdateInstaller {
                     Request.Builder()
                         .url(url)
                         .header("Range", "bytes=0-0")
+                        .header("Accept", "application/octet-stream")
                         .build()
                 ).execute().use { response ->
                     if (response.isSuccessful) System.currentTimeMillis() - begin else null

@@ -90,7 +90,9 @@ fun UpdateDialog(
     }
 
     fun startDownload() {
-        val url = info.apkUrl ?: return
+        // 优先走 API 端点：browser_download_url 在国内经常连不上首包，
+        // 而 api.github.com/.../releases/assets/{id} 实测 1.9s 就能拿到数据
+        val url = info.apkAssetApiUrl ?: info.apkUrl ?: return
         if (!UpdateInstaller.canInstallPackages(context)) {
             UpdateInstaller.openInstallPermissionSettings(context)
             ToastManager.showToast("请允许「安装未知应用」后重试")
