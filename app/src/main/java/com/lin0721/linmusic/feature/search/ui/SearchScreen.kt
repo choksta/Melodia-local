@@ -31,6 +31,7 @@ import com.lin0721.linmusic.LocalGlobalOverlayOpen
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.platform.toDeterministicLegacyId
 import com.lin0721.linmusic.core.playlistexternal.toPlaylistTrack
+import com.lin0721.linmusic.core.share.SongShareLink
 import com.lin0721.linmusic.core.source.ExternalTrack
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.components.ArtistPickerEntry
@@ -213,20 +214,21 @@ fun SearchScreen(
                             focusManager.clearFocus()
                             viewModel.playSongHit(track)
                         },
-                        onOpenLinkTarget = { target, cachedTrack ->
+                        onOpenLinkTarget = { target, cachedPreview ->
                             focusManager.clearFocus()
                             when (target) {
-                                is com.lin0721.linmusic.core.deeplink.SongLinkTarget.Song ->
-                                    viewModel.playLinkSong(target.id, cachedTrack)
+                                is com.lin0721.linmusic.core.deeplink.SongLinkTarget.Song,
+                                is com.lin0721.linmusic.core.deeplink.SongLinkTarget.ExternalSong ->
+                                    viewModel.playLinkTarget(target, cachedPreview)
                                 is com.lin0721.linmusic.core.deeplink.SongLinkTarget.Playlist ->
                                     onPlaylistClick(target.id, target.isAlbum)
                                 is com.lin0721.linmusic.core.deeplink.SongLinkTarget.Artist ->
                                     onArtistClick(target.id)
                             }
                         },
-                        onEnqueueLinkNext = { songId, cachedTrack ->
+                        onEnqueueLinkNext = { target, cachedPreview ->
                             focusManager.clearFocus()
-                            viewModel.enqueueLinkSongNext(songId, cachedTrack)
+                            viewModel.enqueueLinkTargetNext(target, cachedPreview)
                         },
                         onArtistClick = onArtistClick,
                         onAlbumClick = { id -> onPlaylistClick(id, true) },
@@ -314,7 +316,7 @@ fun SearchScreen(
             )
         }
 
-        var shareTarget by remember { mutableStateOf<Pair<Track, Boolean>?>(null) }
+        var shareTarget by remember { mutableStateOf<Triple<Track, Boolean, String?>?>(null) }
 
         optionsTrack?.let { track ->
             val unified = unifiedTracks[track.id]
@@ -347,7 +349,12 @@ fun SearchScreen(
                 },
                 showArtistOption = if (unified != null) artistEntityIds.isNotEmpty() else track.ar.any { it.id > 0L },
                 showAlbumOption = if (unified != null) albumEntityIds.isNotEmpty() else track.al.id > 0L,
-                onShareClick = { shareTarget = it to (it.id > 0L) },
+                onShareClick = { clicked ->
+                    val isNetease = clicked.id > 0L && (unified == null || unified.platform == MusicPlatform.NETEASE)
+                    val link = unified?.let(SongShareLink::from)
+                        ?: clicked.id.takeIf { isNetease }?.let(SongShareLink::netease)
+                    shareTarget = Triple(clicked, isNetease, link)
+                },
                 artistEntityIds = artistEntityIds,
                 albumEntityIds = albumEntityIds,
                 onArtistEntityClick = onArtistEntityClick,
@@ -373,7 +380,9 @@ fun SearchScreen(
                 showLikeOption = false,
                 showArtistOption = false,
                 showAlbumOption = false,
-                onShareClick = { shareTarget = it to false },
+                onShareClick = { clicked ->
+                    shareTarget = Triple(clicked, false, SongShareLink.from(external))
+                },
                 extraOptions = {
                     OptionRow(
                         icon = MelodiaIcons.Search,
@@ -387,10 +396,11 @@ fun SearchScreen(
             )
         }
 
-        shareTarget?.let { (track, isNetease) ->
+        shareTarget?.let { (track, isNetease, songLink) ->
             com.lin0721.linmusic.feature.player.share.TrackShareCardSheet(
                 track = track,
                 isNetease = isNetease,
+                songLink = songLink,
                 onDismiss = { shareTarget = null },
                 onNavigateToPrivateChat = onNavigateToPrivateChat
             )

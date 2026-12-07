@@ -55,6 +55,7 @@ import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformSearchRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformSearchRouter
 import com.lin0721.linmusic.core.platform.repository.QQPlatformCommentRepository
+import com.lin0721.linmusic.core.librarystore.RecentStore
 import com.lin0721.linmusic.core.player.KugouPlaybackProvider
 import com.lin0721.linmusic.core.player.PlatformPlaybackRouter
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
@@ -109,7 +110,11 @@ val kugouModule = module {
                     "privilege hash=$hash album=${item?.albumId} mix=${item?.mixSongId} albumAudio=${item?.albumAudioId} 失败=${result.exceptionOrNull()?.message}"
                 )
                 item?.let {
-                    KugouHashLookup(albumId = it.albumId, mixSongId = it.mixSongId.takeIf { id -> id > 0L } ?: it.albumAudioId)
+                    KugouHashLookup(
+                        albumId = it.albumId,
+                        mixSongId = it.mixSongId.takeIf { id -> id > 0L } ?: it.albumAudioId,
+                        albumName = it.albumName.takeIf { name -> name.isNotBlank() }
+                    )
                 }
             },
             authorsOfAlbum = { albumId ->
@@ -118,7 +123,11 @@ val kugouModule = module {
             },
             audioMetaOfMix = { mixSongId ->
                 album.getAudioMeta(mixSongId).getOrNull()?.let { meta ->
-                    KugouAudioMeta(albumId = meta.albumId, authors = meta.authors.map { KugouArtistLink(id = it.id, name = it.name) })
+                    KugouAudioMeta(
+                        albumId = meta.albumId,
+                        authors = meta.authors.map { KugouArtistLink(id = it.id, name = it.name) },
+                        albumName = meta.albumName.takeIf { it.isNotBlank() }
+                    )
                 }
             }
         )
@@ -140,7 +149,8 @@ val kugouModule = module {
                 get<KugouPlaybackProvider>()
             ),
             playbackPreferences = getOrNull(),
-            userPreferences = getOrNull()
+            userPreferences = getOrNull(),
+            recentStoreProvider = { getOrNull<RecentStore>() }
         )
     }
     single { NeteaseAuthProvider(get(), get()) }

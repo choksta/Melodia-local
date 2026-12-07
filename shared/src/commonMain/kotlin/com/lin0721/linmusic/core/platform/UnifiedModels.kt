@@ -12,6 +12,7 @@ data class KugouTrackMeta(
     val mixSongId: Long? = null,
     val albumAudioId: Long? = null,
     val albumId: String? = null,
+    val albumName: String? = null,
     val playlistFileId: Long? = null,
     val playlistAddTimeMs: Long? = null,
     val isCloudTrack: Boolean = false,
@@ -54,7 +55,7 @@ enum class UnifiedAudioQuality(
 
     fun toKugouCode(): String = kugouCode
 
-    // 与现有 DOWNLOAD_QUALITY_LEVELS 排序衔接（注意旧版列表不含 dolby，返回 -1）
+    // 与现有 DOWNLOAD_QUALITY_LEVELS 排序衔接
     fun toLegacyQualityRank(): Int = qualityRank(neteaseCode)
 
     companion object {

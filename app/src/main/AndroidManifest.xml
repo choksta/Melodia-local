@@ -83,6 +83,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- 快捷设置识曲磁贴长按进入听歌识曲界面 -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
             <!-- 网易云单曲链接：站内点击、浏览器打开都落到应用里 -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -108,6 +115,58 @@
                 <data android:host="playlist" />
                 <data android:host="album" />
                 <data android:host="artist" />
+            </intent-filter>
+
+            <!-- Melodia 自定义协议：二维码中转页直达单曲 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="melodia"
+                    android:host="song" />
+            </intent-filter>
+
+            <!-- Melodia 分享中转页 App Links -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="https"
+                    android:host="rinchao0721.github.io"
+                    android:pathPrefix="/Melodia/share" />
+            </intent-filter>
+
+            <!-- QQ 音乐单曲链接 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="y.qq.com" />
+                <data android:pathPrefix="/n/ryqq/songDetail" />
+            </intent-filter>
+
+            <!-- 酷狗音乐单曲链接 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="www.kugou.com" />
+                <data android:path="/song" />
+                <data android:path="/song/" />
             </intent-filter>
 
             <!-- 别的应用把分享链接发过来 -->
@@ -198,6 +257,45 @@
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
             </intent-filter>
+        </receiver>
+
+        <!-- 桌面小组件 -->
+        <receiver
+            android:name=".core.widget.PlaybackWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_playback_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_playback_info" />
+        </receiver>
+
+        <receiver
+            android:name=".core.widget.LyricWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_lyric_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lyric_info" />
+        </receiver>
+
+        <!-- 登录网易云后才启用 -->
+        <receiver
+            android:name=".core.widget.DailyWidgetReceiver"
+            android:enabled="false"
+            android:exported="false"
+            android:label="@string/widget_daily_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_info" />
         </receiver>
 
         <provider

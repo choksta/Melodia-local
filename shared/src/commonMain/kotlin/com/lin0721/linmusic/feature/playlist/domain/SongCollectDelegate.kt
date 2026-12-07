@@ -1,6 +1,8 @@
 package com.lin0721.linmusic.feature.playlist.domain
 
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.librarystore.LibraryListStore
+import com.lin0721.linmusic.core.librarystore.PlaylistContentStore
 import com.lin0721.linmusic.core.model.isLikedSongsPlaylist
 import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
@@ -11,6 +13,7 @@ import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRouter
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserPlaylist
+import com.lin0721.linmusic.core.platform.toDisplayTrack
 import com.lin0721.linmusic.core.platform.toLegacyExternalTrackOrNull
 import com.lin0721.linmusic.core.platform.toUnified
 import com.lin0721.linmusic.core.player.QueueItem
@@ -61,7 +64,9 @@ class SongCollectDelegate(
     private val platformLibraryRouter: PlatformLibraryRouter? = null,
     private val platformPlaylistRouter: PlatformPlaylistRouter? = null,
     private val settingsPreferences: SettingsPreferences? = null,
-    private val playlistMutationBus: PlaylistMutationBus? = null
+    private val playlistMutationBus: PlaylistMutationBus? = null,
+    private val playlistContentStore: PlaylistContentStore? = null,
+    private val libraryListStore: LibraryListStore? = null
 ) {
 
     companion object {
@@ -523,6 +528,22 @@ class SongCollectDelegate(
 
     // 优先使用已缓存的自建歌单列表，避免重复网络请求；失败返回 null 并已 toast
     private suspend fun ownPlaylists(uid: Long, songId: Long, onToast: suspend (String) -> Unit): List<UserPlaylist>? {
+        if (libraryListStore != null) {
+            val accountId = AccountId.netease(uid)
+            val cached = libraryListStore.observeUserPlaylists(accountId).value.data
+            if (cached != null) {
+                return cached.filter { !it.isCollected }.map { it.toNeteaseUserPlaylist(uid) }
+            }
+            _state.update { it.copy(songId = songId, isLoading = true, collectItems = emptyList()) }
+            val result = libraryListStore.refreshUserPlaylists(accountId, force = false)
+            val fetched = result.getOrNull()?.filter { !it.isCollected }?.map { it.toNeteaseUserPlaylist(uid) }
+            if (fetched == null) {
+                _state.update { it.copy(isLoading = false) }
+                result.exceptionOrNull()?.let { onToast(it.toUserMessage(resourceProvider)) }
+                return null
+            }
+            return fetched
+        }
         userPlaylistsCache[uid]?.let { return it }
         _state.update { it.copy(songId = songId, isLoading = true, collectItems = emptyList()) }
         val result = userPlaylistRepository.getUserPlaylists(uid).firstOrNull()
@@ -536,7 +557,30 @@ class SongCollectDelegate(
         return fetched
     }
 
+    private fun UnifiedUserPlaylist.toNeteaseUserPlaylist(uid: Long): UserPlaylist = UserPlaylist(
+        id = id.neteaseIdOrNull() ?: 0L,
+        name = name,
+        coverImgUrl = coverUrl,
+        playCount = playCount,
+        trackCount = trackCount,
+        userId = uid,
+        updateTime = updateTimeMs,
+        top = isTop,
+        specialType = if (isLikedPlaylist) UserPlaylist.SPECIAL_TYPE_LIKED else 0,
+        trackUpdateTime = trackUpdateTimeMs
+    )
+
     private suspend fun ownKugouPlaylists(accountId: AccountId, songId: Long): List<UnifiedUserPlaylist> {
+        if (libraryListStore != null) {
+            val cached = libraryListStore.observeUserPlaylists(accountId).value.data
+            if (cached != null) {
+                return cached.filter { !it.isCollected }
+            }
+            return libraryListStore.refreshUserPlaylists(accountId, force = false)
+                .getOrNull()
+                ?.filter { !it.isCollected }
+                .orEmpty()
+        }
         val router = platformLibraryRouter ?: return emptyList()
         kugouPlaylistsCache[accountId.canonical]?.let { return it }
         val fetched = router.getUserPlaylists(accountId).firstOrNull()?.getOrNull()
@@ -666,6 +710,7 @@ class SongCollectDelegate(
                         router.removeTracksFromPlaylist(targetPlaylistId, listOf(track)).firstOrNull()
                     }
                     res?.onSuccess {
+                        playlistContentStore?.markPlaylistDirty(targetPlaylistId)
                         val cached = kugouAccountId?.let { kugouPlaylistTrackKeysCache[kugouTrackCacheKey(it, targetPlaylistId)] }
                         if (cached != null) {
                             if (item.isContains) cached.add(track.id.canonical) else cached.remove(track.id.canonical)
@@ -702,14 +747,25 @@ class SongCollectDelegate(
             } else if (track.platform == MusicPlatform.NETEASE) {
                 val songId = track.id.neteaseIdOrNull() ?: return@forEach
                 val op = if (item.isContains) "add" else "del"
-                playlistRepository.manipulatePlaylistTracks(op, item.playlistId, listOf(songId)).firstOrNull()
-                    ?.onSuccess {
-                        val cachedIds = playlistTrackIdsCache[item.playlistId]
-                        if (cachedIds != null) {
-                            if (item.isContains) cachedIds.add(songId) else cachedIds.remove(songId)
+                val res = if (playlistContentStore != null) {
+                    if (item.isContains) {
+                        playlistContentStore.addNeteaseTracks(item.playlistId, listOf(track.toDisplayTrack())) {
+                            playlistRepository.manipulatePlaylistTracks(op, item.playlistId, listOf(songId)).first()
+                        }
+                    } else {
+                        playlistContentStore.removeNeteaseTracks(item.playlistId, setOf(songId)) {
+                            playlistRepository.manipulatePlaylistTracks(op, item.playlistId, listOf(songId)).first()
                         }
                     }
-                    ?.onFailure { onToast(it.toUserMessage(resourceProvider)) }
+                } else {
+                    playlistRepository.manipulatePlaylistTracks(op, item.playlistId, listOf(songId)).firstOrNull()
+                }
+                res?.onSuccess {
+                    val cachedIds = playlistTrackIdsCache[item.playlistId]
+                    if (cachedIds != null) {
+                        if (item.isContains) cachedIds.add(songId) else cachedIds.remove(songId)
+                    }
+                }?.onFailure { onToast(it.toUserMessage(resourceProvider)) }
             } else {
                 // 统一条目按真实歌单 id 存，与歌单页读取一致；likedExternalKey 为负数，只用于网易外部红心
                 val targetId = PlaylistId.netease(item.playlistId)
@@ -719,10 +775,12 @@ class SongCollectDelegate(
                     } else {
                         router.removeTracksFromPlaylist(targetId, listOf(track)).firstOrNull()
                     }
-                    res?.onFailure { onToast(it.toUserMessage(resourceProvider)) }
+                    res?.onSuccess { playlistContentStore?.markPlaylistDirty(targetId) }
+                        ?.onFailure { onToast(it.toUserMessage(resourceProvider)) }
                 } else {
                     if (item.isContains) externalStore.add(targetId, listOf(track))
                     else externalStore.remove(targetId, setOf(track.id))
+                    playlistContentStore?.markPlaylistDirty(targetId)
                 }
             }
         }
@@ -782,14 +840,22 @@ class SongCollectDelegate(
                     ?.onFailure { onToast(it.toUserMessage(resourceProvider)) }
             } else {
                 val op = if (item.isContains) "add" else "del"
-                playlistRepository.manipulatePlaylistTracks(op, item.playlistId, listOf(songId)).firstOrNull()
-                    ?.onSuccess {
-                        val cachedIds = playlistTrackIdsCache[item.playlistId]
-                        if (cachedIds != null) {
-                            if (item.isContains) cachedIds.add(songId) else cachedIds.remove(songId)
-                        }
+                val res = if (!item.isContains && playlistContentStore != null) {
+                    playlistContentStore.removeNeteaseTracks(item.playlistId, setOf(songId)) {
+                        playlistRepository.manipulatePlaylistTracks(op, item.playlistId, listOf(songId)).first()
                     }
-                    ?.onFailure { onToast(it.toUserMessage(resourceProvider)) }
+                } else {
+                    playlistRepository.manipulatePlaylistTracks(op, item.playlistId, listOf(songId)).firstOrNull()
+                        ?.onSuccess {
+                            if (item.isContains) playlistContentStore?.markNeteasePlaylistDirty(item.playlistId)
+                        }
+                }
+                res?.onSuccess {
+                    val cachedIds = playlistTrackIdsCache[item.playlistId]
+                    if (cachedIds != null) {
+                        if (item.isContains) cachedIds.add(songId) else cachedIds.remove(songId)
+                    }
+                }?.onFailure { onToast(it.toUserMessage(resourceProvider)) }
             }
         }
         if (!silent) onToast("歌单收藏更新成功")
@@ -857,12 +923,30 @@ class SongCollectDelegate(
         if (targetPlatform == MusicPlatform.KUGOU && isKugouActive() && router != null) {
             router.createPlaylist(MusicPlatform.KUGOU, name, isPrivate = false).firstOrNull()
                 ?.onSuccess { created ->
-                    router.addTracksToPlaylist(created.id, listOf(track)).firstOrNull()
-                    playlistMutationBus?.emit(PlaylistMutationEvent.Created(0L, entityId = created.id))
-                    userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()?.let {
-                        kugouPlaylistsCache.remove(it.accountId.canonical)
+                    val addRes = router.addTracksToPlaylist(created.id, listOf(track)).firstOrNull()
+                    val addedOk = addRes?.isSuccess == true
+                    val kugouAcc = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
+                    if (kugouAcc != null) {
+                        kugouPlaylistsCache.remove(kugouAcc.accountId.canonical)
+                        libraryListStore?.onPlaylistCreated(
+                            kugouAcc.accountId,
+                            UnifiedUserPlaylist(
+                                id = created.id,
+                                name = created.name,
+                                coverUrl = if (addedOk) created.coverUrl.ifBlank { track.coverUrl } else created.coverUrl,
+                                playCount = created.playCount,
+                                trackCount = if (addedOk) maxOf(created.trackCount, 1) else created.trackCount,
+                                ownerId = kugouAcc.accountId
+                            )
+                        )
                     }
-                    onToast("创建并加入歌单成功")
+                    playlistMutationBus?.emit(PlaylistMutationEvent.Created(0L, entityId = created.id))
+                    val addError = addRes?.exceptionOrNull()
+                    if (addError != null) {
+                        onToast(addError.toUserMessage(resourceProvider))
+                    } else {
+                        onToast("创建并加入歌单成功")
+                    }
                     prepareUnified(track, likedSongIds, onToast = onToast)
                 }
                 ?.onFailure { onToast(it.toUserMessage(resourceProvider)) }

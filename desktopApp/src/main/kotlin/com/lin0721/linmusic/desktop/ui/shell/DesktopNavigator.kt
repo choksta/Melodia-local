@@ -3,6 +3,7 @@ package com.lin0721.linmusic.desktop.ui.shell
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.player.QueueSourceDestination
 import com.lin0721.linmusic.core.share.ShareCardKind
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.components.CoverPreviewBounds
@@ -33,7 +34,6 @@ class DesktopNavigator(
     val downloadLevel: String,
     // 新建歌单对话框里隐私开关的初始值
     val defaultPlaylistPrivate: Boolean,
-    val downloadTrack: (Track) -> Unit,
     // 指定下载音质，供需要先选音质的入口使用
     val downloadTrackAt: (Track, level: String) -> Unit,
     val showMessage: (String) -> Unit,
@@ -46,8 +46,8 @@ class DesktopNavigator(
     // 为指定歌曲打开分享卡片
     val openSongShareCard: (DesktopAppState.ShareSongInfo) -> Unit = {},
     val openListenTogether: () -> Unit,
-    // 当前页面是否为一起听房间页，状态标识据此在打开与返回间切换
-    val isListenTogetherOpen: Boolean = false,
+    // 当前页面是否为一起听房间页，惰性读取避免导航器随路由切换重建
+    private val checkListenTogetherOpen: () -> Boolean = { false },
     val openMessages: (peerUid: Long?, peerName: String, peerAvatar: String) -> Unit = { _, _, _ -> },
     val openCloud: () -> Unit = {},
     val openLocalPlaylist: (id: Long, name: String) -> Unit = { _, _ -> },
@@ -55,9 +55,24 @@ class DesktopNavigator(
     val openDailyRecommend: () -> Unit = {},
     val openCoverPreview: (url: String?, title: String, sourceBounds: CoverPreviewBounds?) -> Unit = { _, _, _ -> }
 ) {
+    val isListenTogetherOpen: Boolean get() = checkListenTogetherOpen()
     val hasCloudAccount: Boolean get() = isLoggedIn || (isKugouEnabled && isKugouLoggedIn)
 }
 
 val LocalDesktopNavigator = compositionLocalOf<DesktopNavigator> {
     error("DesktopNavigator 未提供")
+}
+
+// 按播放队列来源目标统一跳转回歌单、专辑、排行榜或电台详情页
+fun DesktopNavigator.openQueueSource(destination: QueueSourceDestination) {
+    when (destination) {
+        is QueueSourceDestination.Radio -> openRadio(destination.radioId)
+        is QueueSourceDestination.Playlist -> {
+            if (destination.isAlbum) openAlbum(destination.id, destination.label)
+            else openPlaylist(destination.id, destination.label)
+        }
+        is QueueSourceDestination.PlaylistEntity -> {
+            openPlaylistEntity(destination.entityId, destination.label, destination.isAlbum)
+        }
+    }
 }

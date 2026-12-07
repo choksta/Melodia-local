@@ -7,25 +7,34 @@ import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.SyncProfileAfterLoginUseCase
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.auth.UserProfile
+import com.lin0721.linmusic.core.deeplink.LinkPreview
 import com.lin0721.linmusic.core.deeplink.LinkPreviewResolver
 import com.lin0721.linmusic.core.deeplink.LinkPreviewState
 import com.lin0721.linmusic.core.deeplink.NeteaseLink
 import com.lin0721.linmusic.core.deeplink.SongLinkTarget
+import com.lin0721.linmusic.core.deeplink.enqueueLinkQueueItemNext
 import com.lin0721.linmusic.core.deeplink.enqueueLinkTrackNext
+import com.lin0721.linmusic.core.deeplink.playLinkQueueItem
 import com.lin0721.linmusic.core.deeplink.playLinkTrack
+import com.lin0721.linmusic.core.deeplink.toFallbackQueueItem
+import com.lin0721.linmusic.core.librarystore.LibraryListStore
 import com.lin0721.linmusic.core.model.Album
 import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
+import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.ArtistId
+import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
+import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.PlatformArtistRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformSearchRouter
 import com.lin0721.linmusic.core.platform.repository.UnifiedSearchResultItem
 import com.lin0721.linmusic.core.platform.repository.UnifiedSearchSuggestion
 import com.lin0721.linmusic.core.platform.repository.UnifiedSearchType
+import com.lin0721.linmusic.core.platform.repository.UnifiedUserPlaylist
 import com.lin0721.linmusic.core.platform.toDeterministicLegacyId
 import com.lin0721.linmusic.core.platform.toDisplayPlaylistDetail
 import com.lin0721.linmusic.core.platform.toDisplayTrack
@@ -69,6 +78,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -82,7 +92,7 @@ class SearchViewModel(
     private val repository: SearchRepository,
     private val historyPreferences: SearchHistoryPreferences,
     val playerManager: PlaybackController,
-    userPreferences: UserPreferences,
+    private val userPreferences: UserPreferences,
     private val resourceProvider: ResourceProvider,
     private val songCollectDelegate: SongCollectDelegate,
     private val loadLikedSongIdsUseCase: LoadLikedSongIdsUseCase,
@@ -98,7 +108,8 @@ class SearchViewModel(
     private val linkPreviewResolver: LinkPreviewResolver? = null,
     private val songQualityCache: SongQualityCache? = null,
     private val platformSearchRouter: PlatformSearchRouter? = null,
-    private val platformArtistRouter: PlatformArtistRouter? = null
+    private val platformArtistRouter: PlatformArtistRouter? = null,
+    private val libraryListStore: LibraryListStore? = null
 ) : ViewModel() {
 
     val userProfile: StateFlow<UserProfile?> = userPreferences.userProfile
@@ -718,16 +729,23 @@ class SearchViewModel(
                         .firstOrNull()
                         ?.onSuccess { page ->
                             val additions = LinkedHashMap<Long, UnifiedTrack>()
-                            val tracks = page.items.filterIsInstance<UnifiedSearchResultItem.SongItem>().map { item ->
-                                val d = item.track.toDisplayTrack()
-                                additions[d.id] = item.track
+                            val unifiedHits = page.items.filterIsInstance<UnifiedSearchResultItem.SongItem>().map { it.track }
+                            val hitTrackIds = LinkedHashMap<Long, TrackId>()
+                            val tracks = unifiedHits.map { unified ->
+                                val d = unified.toDisplayTrack()
+                                additions[d.id] = unified
+                                hitTrackIds[d.id] = unified.id
                                 d
+                            }
+                            if (unifiedHits.isNotEmpty()) {
+                                songQualityCache?.prefetchTracks(MusicPlatform.KUGOU, unifiedHits)
                             }
                             if (additions.isNotEmpty()) _unifiedTracks.update { it + additions }
                             _inputState.value = _inputState.value.copy(
                                 songHits = tracks,
                                 songHitsQuery = query,
-                                platform = MusicPlatform.KUGOU
+                                platform = MusicPlatform.KUGOU,
+                                songHitTrackIds = hitTrackIds
                             )
                         }
                 }
@@ -817,6 +835,34 @@ class SearchViewModel(
         }
     }
 
+    fun playLinkTarget(target: SongLinkTarget, cachedPreview: LinkPreview? = null, onOpened: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            when (target) {
+                is SongLinkTarget.Song -> {
+                    val track = cachedPreview?.track
+                        ?: linkPreviewResolver?.resolve(target)?.track
+                    if (track == null) {
+                        _toastEvent.emit("这首歌打不开，可能已下架")
+                        return@launch
+                    }
+                    playerManager.playLinkTrack(track, "链接")
+                }
+                is SongLinkTarget.ExternalSong -> {
+                    val item = cachedPreview?.queueItem
+                        ?: linkPreviewResolver?.resolve(target)?.queueItem
+                        ?: target.toFallbackQueueItem()
+                    if (item == null) {
+                        _toastEvent.emit("暂不支持该链接或链接已失效")
+                        return@launch
+                    }
+                    playerManager.playLinkQueueItem(item, "链接")
+                }
+                is SongLinkTarget.Playlist, is SongLinkTarget.Artist -> return@launch
+            }
+            onOpened?.invoke()
+        }
+    }
+
     fun enqueueLinkSongNext(songId: Long, cachedTrack: Track? = null) {
         viewModelScope.launch {
             val track = cachedTrack
@@ -827,6 +873,35 @@ class SearchViewModel(
             }
             playerManager.enqueueLinkTrackNext(track)
             _toastEvent.emit("已添加至下一首播放")
+        }
+    }
+
+    fun enqueueLinkTargetNext(target: SongLinkTarget, cachedPreview: LinkPreview? = null) {
+        viewModelScope.launch {
+            when (target) {
+                is SongLinkTarget.Song -> {
+                    val track = cachedPreview?.track
+                        ?: linkPreviewResolver?.resolve(target)?.track
+                    if (track == null) {
+                        _toastEvent.emit("这首歌打不开，可能已下架")
+                        return@launch
+                    }
+                    playerManager.enqueueLinkTrackNext(track)
+                    _toastEvent.emit("已添加至下一首播放")
+                }
+                is SongLinkTarget.ExternalSong -> {
+                    val item = cachedPreview?.queueItem
+                        ?: linkPreviewResolver?.resolve(target)?.queueItem
+                        ?: target.toFallbackQueueItem()
+                    if (item == null) {
+                        _toastEvent.emit("暂不支持该链接或链接已失效")
+                        return@launch
+                    }
+                    playerManager.enqueueLinkQueueItemNext(item)
+                    _toastEvent.emit("已添加至下一首播放")
+                }
+                is SongLinkTarget.Playlist, is SongLinkTarget.Artist -> Unit
+            }
         }
     }
 
@@ -1083,14 +1158,23 @@ class SearchViewModel(
         }
     }
 
+    fun downloadCollectionEntity(entityId: String, isAlbum: Boolean, level: String) {
+        val actions = collectionActions ?: return
+        viewModelScope.launch {
+            actions.downloadEntity(entityId, isAlbum, level, "search_collection_$entityId") { _toastEvent.emit(it) }
+        }
+    }
+
     fun subscribePlaylist(playlistId: Long) {
         val actions = collectionActions ?: return
-        viewModelScope.launch { actions.subscribePlaylist(playlistId) { _toastEvent.emit(it) } }
+        val optimistic = findSearchNeteasePlaylist(playlistId)
+        viewModelScope.launch { actions.subscribePlaylist(playlistId, optimisticItem = optimistic) { _toastEvent.emit(it) } }
     }
 
     fun subscribePlaylistEntity(entityId: String) {
         val actions = collectionActions ?: return
-        viewModelScope.launch { actions.subscribeEntity(entityId) { _toastEvent.emit(it) } }
+        val optimistic = findSearchEntityPlaylist(entityId)
+        viewModelScope.launch { actions.subscribeEntity(entityId, optimisticItem = optimistic) { _toastEvent.emit(it) } }
     }
 
     // 菜单展开时查询关注状态，查询失败返回 null，菜单按未关注处理
@@ -1106,8 +1190,22 @@ class SearchViewModel(
         val parsed = entityId?.let(ArtistId::parseOrNull)
         if (parsed != null && parsed.platform == MusicPlatform.KUGOU) {
             val router = platformArtistRouter ?: return
+            val optimistic = if (follow) findSearchArtist(artistId, parsed) else null
             viewModelScope.launch {
-                router.subscribeArtist(parsed, follow).firstOrNull()?.fold(
+                val kugouAcc = userPreferences.activeAccountOf(MusicPlatform.KUGOU).firstOrNull()
+                val result = if (kugouAcc != null && libraryListStore != null) {
+                    libraryListStore.setArtistFollowed(
+                        accountId = kugouAcc.accountId,
+                        artistId = parsed,
+                        follow = follow,
+                        optimisticItem = optimistic
+                    ) {
+                        router.subscribeArtist(parsed, follow).first()
+                    }
+                } else {
+                    router.subscribeArtist(parsed, follow).firstOrNull()
+                }
+                result?.fold(
                     onSuccess = { _toastEvent.emit(if (follow) "已关注" else "已取消关注") },
                     onFailure = { _toastEvent.emit(it.toUserMessage(resourceProvider)) }
                 )
@@ -1115,12 +1213,91 @@ class SearchViewModel(
             return
         }
         val repo = artistRepository ?: return
+        val neteaseArtistId = ArtistId.netease(artistId)
+        val optimistic = if (follow) findSearchArtist(artistId, neteaseArtistId) else null
         viewModelScope.launch {
-            repo.subscribeArtist(artistId, follow).firstOrNull()?.fold(
+            val uid = userPreferences.userProfile.firstOrNull()?.uid
+            val result = if (uid != null && libraryListStore != null) {
+                libraryListStore.setArtistFollowed(
+                    accountId = AccountId.netease(uid),
+                    artistId = neteaseArtistId,
+                    follow = follow,
+                    optimisticItem = optimistic
+                ) { repo.subscribeArtist(artistId, follow).first() }
+            } else {
+                repo.subscribeArtist(artistId, follow).firstOrNull()
+            }
+            result?.fold(
                 onSuccess = { _toastEvent.emit(if (follow) "已关注" else "已取消关注") },
                 onFailure = { _toastEvent.emit(it.toUserMessage(resourceProvider)) }
             )
         }
+    }
+
+    private fun findSearchNeteasePlaylist(playlistId: Long): UnifiedUserPlaylist? {
+        val playlist = _resultsByType.values.asSequence()
+            .mapNotNull { it.value as? SearchResultsUiState.Success }
+            .flatMap { it.items.asSequence() }
+            .filterIsInstance<SearchResultItem.PlaylistItem>()
+            .firstOrNull { it.playlist.id == playlistId }
+            ?.playlist ?: return null
+        return UnifiedUserPlaylist(
+            id = PlaylistId.netease(playlist.id),
+            name = playlist.name,
+            coverUrl = playlist.coverImgUrl,
+            playCount = playlist.playCount,
+            trackCount = playlist.trackCount,
+            ownerId = playlist.creator?.userId?.takeIf { it > 0L }?.let { AccountId.netease(it) },
+            creator = playlist.creator?.toUnified(MusicPlatform.NETEASE),
+            isCollected = true
+        )
+    }
+
+    private fun findSearchEntityPlaylist(entityId: String): UnifiedUserPlaylist? {
+        val pid = PlaylistId.parseOrNull(entityId) ?: return null
+        pid.neteaseIdOrNull()?.let { return findSearchNeteasePlaylist(it) }
+        for (flow in _kugouResultsByType.values) {
+            val success = flow.value as? SearchResultsUiState.Success ?: continue
+            val matched = success.items.asSequence()
+                .filterIsInstance<SearchResultItem.PlaylistItem>()
+                .firstOrNull { success.entityIds[it.stableKey] == entityId }
+                ?.playlist
+            if (matched != null) {
+                return UnifiedUserPlaylist(
+                    id = pid,
+                    name = matched.name,
+                    coverUrl = matched.coverImgUrl,
+                    playCount = matched.playCount,
+                    trackCount = matched.trackCount,
+                    creator = matched.creator?.toUnified(pid.platform),
+                    isCollected = true
+                )
+            }
+        }
+        return null
+    }
+
+    private fun findSearchArtist(artistId: Long, targetId: ArtistId): UnifiedArtist? {
+        val flows = if (targetId.platform == MusicPlatform.KUGOU) _kugouResultsByType.values else _resultsByType.values
+        for (flow in flows) {
+            val success = flow.value as? SearchResultsUiState.Success ?: continue
+            val artistItems = success.items.asSequence().filterIsInstance<SearchResultItem.ArtistItem>()
+            val matched = if (targetId.platform == MusicPlatform.KUGOU) {
+                artistItems.firstOrNull { success.entityIds[it.stableKey] == targetId.canonical }
+                    ?: artistId.takeIf { it > 0L }?.let { id -> artistItems.firstOrNull { it.artist.id == id } }
+            } else {
+                artistItems.firstOrNull { it.artist.id == artistId }
+            }?.artist
+            if (matched != null) {
+                return UnifiedArtist(
+                    id = targetId,
+                    name = matched.name,
+                    avatarUrl = matched.picUrl,
+                    picUrl = matched.picUrl
+                )
+            }
+        }
+        return null
     }
 
     suspend fun isRadioSubscribed(radioId: Long): Boolean? =
@@ -1266,7 +1443,17 @@ class SearchViewModel(
                 result.onSuccess { page ->
                     val fetchedCount = page.rawFetchedCount.coerceAtLeast(page.items.size)
                     kugouOffsetByType[type] = offset + fetchedCount
-                    val (mappedItems, newEntityIds) = mapUnifiedSearchItems(page.items)
+                    val kugouTracks = page.items.mapNotNull { item ->
+                        when (item) {
+                            is UnifiedSearchResultItem.SongItem -> item.track
+                            is UnifiedSearchResultItem.LyricItem -> item.track
+                            else -> null
+                        }
+                    }
+                    if (kugouTracks.isNotEmpty()) {
+                        songQualityCache?.prefetchTracks(MusicPlatform.KUGOU, kugouTracks)
+                    }
+                    val (mappedItems, newEntityIds, newTrackIds) = mapUnifiedSearchItems(page.items)
                     val previous = if (isLoadMore) stateFlow.value as? SearchResultsUiState.Success else null
                     val currentItems = if (previous != null) {
                         val existingKeys = previous.items.mapTo(hashSetOf()) { it.stableKey }
@@ -1275,6 +1462,7 @@ class SearchViewModel(
                         mappedItems.distinctBy { it.stableKey }
                     }
                     val mergedEntityIds = if (previous != null) previous.entityIds + newEntityIds else newEntityIds
+                    val mergedTrackIds = if (previous != null) previous.trackIdByLegacyId + newTrackIds else newTrackIds
 
                     stateFlow.value = if (currentItems.isEmpty()) {
                         SearchResultsUiState.Empty
@@ -1284,7 +1472,8 @@ class SearchViewModel(
                             totalCount = page.totalCount,
                             hasMore = page.hasMore && mappedItems.isNotEmpty(),
                             isLoadingMore = false,
-                            entityIds = mergedEntityIds
+                            entityIds = mergedEntityIds,
+                            trackIdByLegacyId = mergedTrackIds
                         )
                     }
                 }.onFailure { error ->
@@ -1301,7 +1490,7 @@ class SearchViewModel(
 
     private fun mapUnifiedSearchItems(
         items: List<UnifiedSearchResultItem>
-    ): Pair<List<SearchResultItem>, Map<String, String>> {
+    ): Triple<List<SearchResultItem>, Map<String, String>, Map<Long, TrackId>> {
         val mapped = ArrayList<SearchResultItem>(items.size)
         val entityIds = LinkedHashMap<String, String>(items.size)
         val unifiedAdditions = LinkedHashMap<Long, UnifiedTrack>()
@@ -1311,6 +1500,17 @@ class SearchViewModel(
                     val track = item.track.toDisplayTrack()
                     unifiedAdditions[track.id] = item.track
                     val res = SearchResultItem.SongItem(track)
+                    mapped.add(res)
+                    entityIds[res.stableKey] = item.track.id.canonical
+                }
+                is UnifiedSearchResultItem.LyricItem -> {
+                    val track = item.track.toDisplayTrack()
+                    unifiedAdditions[track.id] = item.track
+                    val res = SearchResultItem.LyricItem(
+                        track = track,
+                        matchedLyric = item.matchedLyric,
+                        highlightText = item.highlightText
+                    )
                     mapped.add(res)
                     entityIds[res.stableKey] = item.track.id.canonical
                 }
@@ -1360,7 +1560,7 @@ class SearchViewModel(
         if (unifiedAdditions.isNotEmpty()) {
             _unifiedTracks.update { it + unifiedAdditions }
         }
-        return mapped to entityIds
+        return Triple(mapped, entityIds, unifiedAdditions.mapValues { it.value.id })
     }
 
     fun clearHistory() {

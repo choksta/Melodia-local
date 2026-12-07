@@ -96,6 +96,7 @@ import kotlin.math.absoluteValue
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Edit
 import com.lin0721.linmusic.core.ui.icons.Link
+import com.lin0721.linmusic.core.ui.icons.QrCode
 import com.lin0721.linmusic.core.ui.icons.Text as TextIcon
 import com.lin0721.linmusic.core.ui.icons.MoreHoriz
 import com.lin0721.linmusic.core.ui.icons.Share
@@ -118,6 +119,9 @@ internal fun ShareCardPreviewPage(
     blurSupported: Boolean,
     exporting: Boolean,
     songLink: String?,
+    qrUrl: String?,
+    showQrCode: Boolean,
+    onShowQrCodeChange: (Boolean) -> Unit,
     showFriendBar: Boolean,
     friendUiState: ShareToFriendUiState,
     sentNotice: ShareSentNotice?,
@@ -147,6 +151,8 @@ internal fun ShareCardPreviewPage(
     if (sentNotice != null) {
         heldSentNotice = sentNotice
     }
+
+    val activeQrUrl = qrUrl?.takeIf { showQrCode && it.isNotBlank() }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -187,7 +193,8 @@ internal fun ShareCardPreviewPage(
                                 ratio = ratio,
                                 art = art,
                                 modifier = Modifier.aspectRatio(ratio.aspect).clip(RoundedCornerShape(16.dp)),
-                                typography = typography
+                                typography = typography,
+                                qrUrl = activeQrUrl
                             )
                         }
                         Spacer(Modifier.height(10.dp))
@@ -206,13 +213,18 @@ internal fun ShareCardPreviewPage(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = MelodiaSpacing.md),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                songLink?.let { link ->
+                songLink?.takeIf { it.isNotBlank() }?.let { link ->
                     OptionChip("复制链接", MelodiaIcons.Link, false) {
                         clipboard.setText(AnnotatedString(link))
                         // 自己复制出去的链接不要下次开应用再弹一次
                         songLinkRequests.markSelfHandled(link)
                         scope.launch { settingsPreferences.setLastHandledClipboardLink(link) }
                         ToastManager.showToast("已复制链接")
+                    }
+                }
+                qrUrl?.takeIf { it.isNotBlank() }?.let {
+                    OptionChip("二维码", MelodiaIcons.QrCode, showQrCode) {
+                        onShowQrCodeChange(!showQrCode)
                     }
                 }
                 ShareCardRatio.entries.forEach { option ->

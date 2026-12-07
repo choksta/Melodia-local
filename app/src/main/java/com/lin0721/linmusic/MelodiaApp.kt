@@ -99,8 +99,11 @@ import com.lin0721.linmusic.core.deeplink.LinkPreviewResolver
 import com.lin0721.linmusic.core.deeplink.LinkPreviewState
 import com.lin0721.linmusic.core.deeplink.SongLinkRequests
 import com.lin0721.linmusic.core.deeplink.SongLinkTarget
+import com.lin0721.linmusic.core.deeplink.enqueueLinkQueueItemNext
 import com.lin0721.linmusic.core.deeplink.enqueueLinkTrackNext
+import com.lin0721.linmusic.core.deeplink.playLinkQueueItem
 import com.lin0721.linmusic.core.deeplink.playLinkTrack
+import com.lin0721.linmusic.core.deeplink.toFallbackQueueItem
 import com.lin0721.linmusic.core.kugou.KugouClientMode
 import com.lin0721.linmusic.core.kugou.KugouConfig
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
@@ -146,11 +149,14 @@ import com.lin0721.linmusic.feature.message.ui.PrivateConversationPreviewStore
 import com.lin0721.linmusic.core.auth.AccountSwitchReason
 import com.lin0721.linmusic.core.auth.SessionMonitor
 import com.lin0721.linmusic.core.player.PlaybackController
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.lanlink.PlaybackTarget
 import com.lin0721.linmusic.core.lanlink.LanLinkAndroidClient
 import com.lin0721.linmusic.core.lanlink.RoutingPlaybackController
 import com.lin0721.linmusic.core.player.PlayerManager
+import com.lin0721.linmusic.core.player.PlayerPageRequests
 import com.lin0721.linmusic.core.player.SleepTimerRequests
 import com.lin0721.linmusic.feature.player.ui.OutputDeviceSheet
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaWindowSizeClass
@@ -394,12 +400,7 @@ fun MelodiaApp() {
 
     // 听歌识曲全屏覆盖层，盖住底栏与迷你播放条
     var showRecognition by remember { mutableStateOf(false) }
-    // 点了后台内录的结果通知
     val playbackRecognitionState: PlaybackRecognitionState = koinInject()
-    val pendingRecognitionResult by playbackRecognitionState.pendingOpenResult.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingRecognitionResult) {
-        if (pendingRecognitionResult) showRecognition = true
-    }
     // 悬浮歌词的设置按钮：先进设置页，由设置页消费请求并展开歌词子菜单
     val floatingLyricRequests: FloatingLyricRequests = koinInject()
     val pendingLyricSettings by floatingLyricRequests.pendingOpenSettings.collectAsStateWithLifecycle()
@@ -435,9 +436,9 @@ fun MelodiaApp() {
         sessionMonitor.expiredNotices.collect { notice ->
             val nextProfile = notice.nextProfile
             if (nextProfile != null) {
-                ToastManager.showToast("当前账户登录已过期，已切换至 ${nextProfile.nickname}")
+                ToastManager.showToast(AppI18n.current.common.accountExpiredSwitched(nextProfile.nickname))
             } else {
-                ToastManager.showToast("登录已过期，请重新登录")
+                ToastManager.showToast(AppI18n.current.common.accountExpiredRelogin)
                 sidebarLoginAddAccount = false
                 showSidebarLoginSheet = true
             }
@@ -448,9 +449,13 @@ fun MelodiaApp() {
             if (notice.platform == MusicPlatform.KUGOU) {
                 val nextAccount = notice.nextAccount
                 if (nextAccount != null) {
-                    ToastManager.showToast("酷狗账号登录已过期，已切换至 ${nextAccount.nickname.ifBlank { nextAccount.effectivePlatformUid }}")
+                    ToastManager.showToast(
+                        AppI18n.current.common.kugouExpiredSwitched(
+                            nextAccount.nickname.ifBlank { nextAccount.effectivePlatformUid }
+                        )
+                    )
                 } else {
-                    ToastManager.showToast("酷狗账号登录已过期，请重新登录")
+                    ToastManager.showToast(AppI18n.current.common.kugouExpiredRelogin)
                     showKugouLoginSheet = true
                 }
             }
@@ -682,6 +687,45 @@ fun MelodiaApp() {
         }
     }
 
+    // 点了后台内录的结果通知或长按快捷设置识曲磁贴：收起上层浮层再打开识曲页
+    val pendingRecognitionResult by playbackRecognitionState.pendingOpenResult.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingRecognitionResult) {
+        if (pendingRecognitionResult) {
+            if (sidebar.isOpen) sidebar.close()
+            if (playerSheet.isOpen) {
+                navigation.resetPlayerNavigation()
+                playerSheet.animateTo(false, 0f)
+            }
+            showRecognition = true
+        }
+    }
+    val pendingRecognitionPage by playbackRecognitionState.pendingOpenPage.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingRecognitionPage) {
+        if (pendingRecognitionPage && playbackRecognitionState.consumeOpenPage()) {
+            if (sidebar.isOpen) sidebar.close()
+            if (playerSheet.isOpen) {
+                navigation.resetPlayerNavigation()
+                playerSheet.animateTo(false, 0f)
+            }
+            showRecognition = true
+        }
+    }
+
+    // 桌面小组件入口：等曲目恢复后展开播放页
+    val playerPageRequests: PlayerPageRequests = koinInject()
+    val pendingPlayerPage by playerPageRequests.pendingOpenPlayer.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingPlayerPage, currentTrack) {
+        if (pendingPlayerPage && currentTrack != null && playerPageRequests.consumeOpenPlayer()) {
+            if (sidebar.isOpen) sidebar.close()
+            showRecognition = false
+            if (currentUsePanel) {
+                openPanel()
+            } else {
+                playerSheet.animateTo(true, 0f)
+            }
+        }
+    }
+
     // 从外链或分享进来：单曲拉到详情就非破坏性插播并展开播放页，歌单/专辑/歌手收起浮层并跳页
     LaunchedEffect(Unit) {
         songLinkRequests.pendingTarget.filterNotNull().collect { target ->
@@ -708,10 +752,23 @@ fun MelodiaApp() {
                 is SongLinkTarget.Song -> {
                     val track = playbackRepository.getSongDetail(target.id).first().getOrNull()
                     if (track == null) {
-                        ToastManager.showToast("这首歌打不开，可能已下架")
+                        ToastManager.showToast(AppI18n.current.common.songUnavailable)
                         return@collect
                     }
-                    viewModel.playerManager.playLinkTrack(track, "链接")
+                    viewModel.playerManager.playLinkTrack(track, AppI18n.current.common.linkSourceLabel)
+                    if (currentUsePanel) {
+                        openPanel()
+                    } else {
+                        playerSheet.animateTo(true, 0f)
+                    }
+                }
+                is SongLinkTarget.ExternalSong -> {
+                    val item = linkPreviewResolver.resolve(target)?.queueItem ?: target.toFallbackQueueItem()
+                    if (item == null) {
+                        ToastManager.showToast(AppI18n.current.common.unsupportedOrExpiredLink)
+                        return@collect
+                    }
+                    viewModel.playerManager.playLinkQueueItem(item, AppI18n.current.common.linkSourceLabel)
                     if (currentUsePanel) {
                         openPanel()
                     } else {
@@ -1485,7 +1542,11 @@ fun MelodiaApp() {
                 onLoginSuccess = { account ->
                     showKugouLoginSheet = false
                     kugouLoginAddAccount = false
-                    ToastManager.showToast("已登录酷狗：${account.nickname.ifBlank { account.effectivePlatformUid }}")
+                    ToastManager.showToast(
+                        AppI18n.current.common.kugouLoggedInToast(
+                            account.nickname.ifBlank { account.effectivePlatformUid }
+                        )
+                    )
                 }
             )
         }
@@ -1507,41 +1568,75 @@ fun MelodiaApp() {
 
         }
 
-        // 4.5 剪贴板识别到的网易云链接轻量浮动条
+        // 4.5 剪贴板识别到的多平台歌曲与网易云链接轻量浮动条
         ClipboardLinkFloatingCard(
             link = clipboardLink,
             previewState = clipboardPreviewState,
             onPrimaryAction = {
                 val current = songLinkRequests.takeClipboard() ?: return@ClipboardLinkFloatingCard
-                val readyTrack = (clipboardPreviewState as? LinkPreviewState.Ready)?.preview?.track
-                if (current.target is SongLinkTarget.Song && readyTrack != null) {
-                    viewModel.playerManager.playLinkTrack(readyTrack, "链接")
-                    if (currentUsePanel) {
-                        openPanel()
-                    } else {
-                        playerSheet.animateTo(true, 0f)
+                val readyPreview = (clipboardPreviewState as? LinkPreviewState.Ready)?.preview
+                when (val target = current.target) {
+                    is SongLinkTarget.Song -> {
+                        val readyTrack = readyPreview?.track
+                        if (readyTrack != null) {
+                            viewModel.playerManager.playLinkTrack(readyTrack, AppI18n.current.common.linkSourceLabel)
+                            if (currentUsePanel) openPanel() else playerSheet.animateTo(true, 0f)
+                        } else {
+                            songLinkRequests.request(target)
+                        }
                     }
-                } else {
-                    songLinkRequests.request(current.target)
+                    is SongLinkTarget.ExternalSong -> {
+                        val item = readyPreview?.queueItem
+                            ?: if (clipboardPreviewState is LinkPreviewState.Loading) null else target.toFallbackQueueItem()
+                        if (item != null) {
+                            viewModel.playerManager.playLinkQueueItem(item, AppI18n.current.common.linkSourceLabel)
+                            if (currentUsePanel) openPanel() else playerSheet.animateTo(true, 0f)
+                        } else {
+                            songLinkRequests.request(target)
+                        }
+                    }
+                    else -> songLinkRequests.request(target)
                 }
             },
             onEnqueueNext = {
                 val current = songLinkRequests.takeClipboard() ?: return@ClipboardLinkFloatingCard
-                val songTarget = current.target as? SongLinkTarget.Song ?: return@ClipboardLinkFloatingCard
-                val readyTrack = (clipboardPreviewState as? LinkPreviewState.Ready)?.preview?.track
-                if (readyTrack != null) {
-                    viewModel.playerManager.enqueueLinkTrackNext(readyTrack)
-                    ToastManager.showToast("已添加至下一首播放")
-                } else {
-                    scope.launch {
-                        val track = playbackRepository.getSongDetail(songTarget.id).first().getOrNull()
-                        if (track != null) {
-                            viewModel.playerManager.enqueueLinkTrackNext(track)
+                val readyPreview = (clipboardPreviewState as? LinkPreviewState.Ready)?.preview
+                when (val target = current.target) {
+                    is SongLinkTarget.Song -> {
+                        val readyTrack = readyPreview?.track
+                        if (readyTrack != null) {
+                            viewModel.playerManager.enqueueLinkTrackNext(readyTrack)
                             ToastManager.showToast("已添加至下一首播放")
                         } else {
-                            ToastManager.showToast("这首歌打不开，可能已下架")
+                            scope.launch {
+                                val track = playbackRepository.getSongDetail(target.id).first().getOrNull()
+                                if (track != null) {
+                                    viewModel.playerManager.enqueueLinkTrackNext(track)
+                                    ToastManager.showToast("已添加至下一首播放")
+                                } else {
+                                    ToastManager.showToast("这首歌打不开，可能已下架")
+                                }
+                            }
                         }
                     }
+                    is SongLinkTarget.ExternalSong -> {
+                        val readyItem = readyPreview?.queueItem
+                        if (readyItem != null) {
+                            viewModel.playerManager.enqueueLinkQueueItemNext(readyItem)
+                            ToastManager.showToast("已添加至下一首播放")
+                        } else {
+                            scope.launch {
+                                val item = linkPreviewResolver.resolve(target)?.queueItem ?: target.toFallbackQueueItem()
+                                if (item != null) {
+                                    viewModel.playerManager.enqueueLinkQueueItemNext(item)
+                                    ToastManager.showToast("已添加至下一首播放")
+                                } else {
+                                    ToastManager.showToast("这首歌打不开，可能已下架")
+                                }
+                            }
+                        }
+                    }
+                    else -> Unit
                 }
             },
             onDismiss = { songLinkRequests.dismissClipboard() },
@@ -1644,14 +1739,15 @@ private fun FfmpegInstallPromptDialog(
     onDownloadOrRetry: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val common = S.common
     val isDownloading = componentState is FfmpegComponentState.Downloading
-    val sizeSuffix = catalogInfo.remoteSizeBytes?.let { "（约 ${formatComponentSize(it)}）" }.orEmpty()
+    val sizeText = catalogInfo.remoteSizeBytes?.let(::formatComponentSize)
 
     AlertDialog(
         onDismissRequest = { if (!isDownloading) onCancel() },
         title = {
             Text(
-                text = "需要下载解码组件",
+                text = common.ffmpegDialogTitle,
                 color = MelodiaColors.TextPrimary,
                 fontWeight = FontWeight.Bold
             )
@@ -1659,7 +1755,7 @@ private fun FfmpegInstallPromptDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "这首歌是 ${prompt.codecLabel} 编码，需要下载 ffmpeg 解码组件${sizeSuffix}才能播放",
+                    text = common.ffmpegDialogMessage(prompt.codecLabel, sizeText),
                     color = MelodiaColors.TextSecondary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp
@@ -1673,14 +1769,18 @@ private fun FfmpegInstallPromptDialog(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                text = "正在下载… ${(progress * 100).toInt()}%（${formatComponentSize(componentState.downloadedBytes)} / ${formatComponentSize(componentState.totalBytes)}）",
+                                text = common.ffmpegDownloadingProgress(
+                                    (progress * 100).toInt(),
+                                    formatComponentSize(componentState.downloadedBytes),
+                                    formatComponentSize(componentState.totalBytes)
+                                ),
                                 color = MelodiaColors.TextSecondary,
                                 fontSize = 12.sp
                             )
                         } else {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             Text(
-                                text = "正在连接下载服务器…",
+                                text = common.ffmpegConnecting,
                                 color = MelodiaColors.TextSecondary,
                                 fontSize = 12.sp
                             )
@@ -1704,9 +1804,9 @@ private fun FfmpegInstallPromptDialog(
                 onClick = onDownloadOrRetry
             ) {
                 val actionText = when (componentState) {
-                    is FfmpegComponentState.Downloading -> "下载中…"
-                    is FfmpegComponentState.Failed -> "重试"
-                    else -> "下载"
+                    is FfmpegComponentState.Downloading -> common.downloading
+                    is FfmpegComponentState.Failed -> common.retry
+                    else -> common.download
                 }
                 Text(
                     text = actionText,
@@ -1717,7 +1817,7 @@ private fun FfmpegInstallPromptDialog(
         },
         dismissButton = {
             MelodiaTextButton(onClick = onCancel) {
-                Text("取消", color = MaterialTheme.colorScheme.onSurface)
+                Text(common.cancel, color = MaterialTheme.colorScheme.onSurface)
             }
         },
         containerColor = MaterialTheme.colorScheme.surface,

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lin0721.linmusic.core.AppEnvironment
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.i18n.AppLanguage
 import com.lin0721.linmusic.core.kugou.KugouClientMode
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackMode
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackModeState
@@ -201,6 +202,8 @@ class SettingsPreferences(
         private val KEY_FULL_SCREEN_LYRIC_SECONDARY_MODE = stringPreferencesKey("full_screen_lyric_secondary_mode")
         // 逐字歌词流光动效，默认 true
         private val KEY_FULL_SCREEN_KARAOKE_ADVANCED_EFFECT = booleanPreferencesKey("full_screen_karaoke_advanced_effect")
+        // 全屏歌词弹簧滚动效果，默认 false
+        private val FULL_SCREEN_LYRIC_SPRING_SCROLL = booleanPreferencesKey("full_screen_lyric_spring_scroll")
         private val KEY_AMLL_LYRICS_ENABLED = booleanPreferencesKey("amll_lyrics_enabled")
         private val KEY_QQ_LYRICS_ENABLED = booleanPreferencesKey("qq_lyrics_enabled")
         private val KEY_NETEASE_LYRICS_ENABLED = booleanPreferencesKey("netease_lyrics_enabled")
@@ -275,6 +278,10 @@ class SettingsPreferences(
         // 酷狗音乐平台启用开关（默认开启）与客户端模式（默认概念版 LITE）
         private val KEY_KUGOU_PLATFORM_ENABLED = booleanPreferencesKey("kugou_platform_enabled")
         private val KEY_KUGOU_CLIENT_MODE = stringPreferencesKey("kugou_client_mode")
+        // 分享图片时是否附带歌曲链接，默认 false
+        private val KEY_SHARE_IMAGE_WITH_LINK = booleanPreferencesKey("share_image_with_link")
+        // 应用语言偏好，默认跟随系统
+        private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
 
         private fun personalFmModeKeyFor(uid: Long?) =
             stringPreferencesKey(if (uid != null) "personal_fm_mode_$uid" else "personal_fm_mode_anon")
@@ -1207,6 +1214,17 @@ class SettingsPreferences(
         }
     }
 
+    // 全屏歌词弹簧滚动效果 Flow，默认关闭
+    val fullScreenLyricSpringScroll: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[FULL_SCREEN_LYRIC_SPRING_SCROLL] ?: false
+    }
+
+    suspend fun saveFullScreenLyricSpringScroll(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[FULL_SCREEN_LYRIC_SPRING_SCROLL] = enabled
+        }
+    }
+
     // 全屏歌词行与行间距 Flow
     val fullScreenLyricLineSpacing: Flow<Int> = dataStore.data.map { prefs ->
         prefs[KEY_FULL_SCREEN_LYRIC_LINE_SPACING] ?: 24
@@ -1589,6 +1607,28 @@ class SettingsPreferences(
                 FontRole.NUMBERS -> KEY_FONT_NUMBERS
             }
             prefs[key] = fontId
+        }
+    }
+
+    // 分享图片时是否附带歌曲链接 Flow（默认关闭）
+    val shareImageWithLink: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_SHARE_IMAGE_WITH_LINK] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun saveShareImageWithLink(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SHARE_IMAGE_WITH_LINK] = enabled
+        }
+    }
+
+    // 应用语言偏好 Flow，默认跟随系统
+    val appLanguage: Flow<AppLanguage> = dataStore.data.map { prefs ->
+        AppLanguage.fromStorageKey(prefs[KEY_APP_LANGUAGE])
+    }.distinctUntilChanged()
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        dataStore.edit { prefs ->
+            prefs[KEY_APP_LANGUAGE] = language.storageKey
         }
     }
 }

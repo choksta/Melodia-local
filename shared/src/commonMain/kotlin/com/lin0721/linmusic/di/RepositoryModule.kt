@@ -9,6 +9,11 @@ import com.lin0721.linmusic.core.auth.AuthRepositoryImpl
 import com.lin0721.linmusic.core.auth.SessionMonitor
 import com.lin0721.linmusic.core.auth.SyncProfileAfterLoginUseCase
 import com.lin0721.linmusic.core.cache.OfflineFallback
+import com.lin0721.linmusic.core.librarystore.CloudStore
+import com.lin0721.linmusic.core.librarystore.LibraryListStore
+import com.lin0721.linmusic.core.librarystore.LibraryStoreCoordinator
+import com.lin0721.linmusic.core.librarystore.PlaylistContentStore
+import com.lin0721.linmusic.core.librarystore.RecentStore
 import com.lin0721.linmusic.core.deeplink.LinkPreviewResolver
 import com.lin0721.linmusic.core.deeplink.SongLinkRequests
 import com.lin0721.linmusic.core.dislike.DislikeCache
@@ -34,6 +39,7 @@ import com.lin0721.linmusic.feature.music.data.MusicRepository
 import com.lin0721.linmusic.feature.music.data.MusicRepositoryImpl
 import com.lin0721.linmusic.feature.home.data.HomeRepository
 import com.lin0721.linmusic.feature.home.data.HomeRepositoryImpl
+import com.lin0721.linmusic.feature.home.domain.StartIntelligenceModeUseCase
 import com.lin0721.linmusic.feature.artist.data.ArtistRepository
 import com.lin0721.linmusic.feature.artist.data.ArtistRepositoryImpl
 import com.lin0721.linmusic.feature.message.data.MessageRepository
@@ -99,6 +105,14 @@ val repositoryModule = module {
     // 离线回退：在线写缓存，离线读缓存（core/cache，由各仓储复用）
     singleOf(::OfflineFallback)
 
+    // 账号/主平台切换时统一清空各 Store 内存层
+    single(createdAtStart = true) {
+        LibraryStoreCoordinator(
+            userPreferences = get(),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        )
+    }
+
     // 离线时哪些歌曲可播放（依赖各平台的 CachedAudioIndex）
     singleOf(::OfflinePlayability)
 
@@ -130,7 +144,7 @@ val repositoryModule = module {
     }
     singleOf(::PodcastRepositoryImpl) { bind<PodcastRepository>() }
     // 播放器里的播客订阅状态，迷你条与全屏播放页共用，随进程存活
-    single { PodcastPlayerController(CoroutineScope(SupervisorJob() + Dispatchers.Main), get(), get(), get(), get()) }
+    single { PodcastPlayerController(CoroutineScope(SupervisorJob() + Dispatchers.Main), get(), get(), get(), get(), getOrNull()) }
 
     // 歌曲列表最高音质徽标的补查缓存，两端列表共用，随进程存活；启动时加载持久化缓存
     single(createdAtStart = true) {
@@ -232,7 +246,8 @@ val repositoryModule = module {
                         getOrNull<PlayerRepository>()?.getSongDetail(id)?.firstOrNull()?.getOrNull()?.toUnified()
                     }
             },
-            isKugouEnabled = { getOrNull<SettingsPreferences>()?.kugouPlatformEnabled?.first() ?: true }
+            isKugouEnabled = { getOrNull<SettingsPreferences>()?.kugouPlatformEnabled?.first() ?: true },
+            playlistContentStoreProvider = { getOrNull<PlaylistContentStore>() }
         )
     }
     single<SongLikeRepository> { get<SongLikeRepositoryImpl>() }
@@ -254,8 +269,75 @@ val repositoryModule = module {
     single { PluginContent(get()) }
     single<PlaylistRepository> { PluginAwarePlaylistRepository(get<PlaylistRepositoryImpl>(), get()) }
 
+    // 歌单/专辑内容单一数据源 Store
+    single {
+        PlaylistContentStore(
+            playlistRepository = get(),
+            platformPlaylistRouter = getOrNull(),
+            platformAlbumRouter = getOrNull(),
+            userPreferences = get(),
+            metadataCache = getOrNull(),
+            onlineState = getOrNull(),
+            coordinator = get(),
+            libraryListStoreProvider = { getOrNull<LibraryListStore>() }
+        )
+    }
+
+    // 音乐库列表单一数据源 Store（歌单/专辑/歌手/统计）
+    single {
+        LibraryListStore(
+            userPlaylistRepository = get(),
+            userArtistRepository = get(),
+            libraryRepository = get(),
+            platformLibraryRouter = getOrNull(),
+            userPreferences = get(),
+            metadataCache = getOrNull(),
+            onlineState = getOrNull(),
+            coordinator = get()
+        )
+    }
+
+    // 云盘单一数据源 Store（网易 + 酷狗）
+    single {
+        CloudStore(
+            cloudRepository = getOrNull(),
+            platformCloudRouter = getOrNull(),
+            metadataCache = getOrNull(),
+            onlineState = getOrNull(),
+            coordinator = get()
+        )
+    }
+
+    // 最近播放单一数据源 Store（网易 + 酷狗）
+    single {
+        RecentStore(
+            recentRepository = get(),
+            userPreferences = getOrNull(),
+            playbackPreferences = getOrNull(),
+            platformLibraryRepository = getOrNull(),
+            externalStore = getOrNull(),
+            userPlaylistRepository = getOrNull(),
+            metadataCache = getOrNull(),
+            onlineState = getOrNull(),
+            coordinator = get()
+        )
+    }
+
     // PlaybackRepositoryImpl 单例（供 SourceModule 中的 AudioSourceRouter 装饰器注入）
-    singleOf(::PlaybackRepositoryImpl)
+    single {
+        PlaybackRepositoryImpl(
+            apiService = get(),
+            settingsPreferences = get(),
+            userPreferences = get(),
+            userPlaylistRepository = get(),
+            playbackPreferences = get(),
+            contentFilter = get(),
+            networkStateProvider = get(),
+            json = get(),
+            dislikeCache = getOrNull(),
+            recentStoreProvider = { getOrNull<RecentStore>() }
+        )
+    }
 
     // 播放器详情页数据仓储（feature/player：歌曲详情/百科）
     singleOf(::PlayerRepositoryImpl) { bind<PlayerRepository>() }
@@ -316,18 +398,22 @@ val repositoryModule = module {
     // 拉取已红心歌曲 ID（跨 artist/player/playlist 域共用）
     singleOf(::LoadLikedSongIdsUseCase)
 
+    // 开启心动模式（首页与桌面小组件共用，延迟取平台播放器）
+    factory { StartIntelligenceModeUseCase(playbackRepository = get(), playbackController = get()) }
+
     // 跨模块歌单变更事件总线
     singleOf(::PlaylistMutationBus)
 
     // 个人主页数据仓储
     singleOf(::ProfileRepositoryImpl) { bind<ProfileRepository>() }
 
-    // 网易云外链与剪贴板识别、预览元数据解析
+    // 多平台外链与剪贴板识别、预览元数据解析
     single {
         LinkPreviewResolver(
             playbackRepository = getOrNull<PlaybackRepository>() ?: get<PlaybackRepositoryImpl>(),
             playlistRepository = get(),
-            artistRepository = get()
+            artistRepository = get(),
+            kugouPlaybackService = getOrNull()
         )
     }
     single { SongLinkRequests() }

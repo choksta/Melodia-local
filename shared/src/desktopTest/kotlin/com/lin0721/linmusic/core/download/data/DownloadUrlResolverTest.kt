@@ -446,4 +446,94 @@ class DownloadUrlResolverTest {
         assertEquals("获取下载链接失败", rejected(resolver.resolve(1L, "exhigh", query)))
         assertEquals(0, playerCalls)
     }
+
+    @Test
+    fun `dolby 属于无损及以上档位，被静默降级为压缩格式时按权限不足处理，未降级则保留 dolby`() = runBlocking {
+        val downgraded = official("https://music.126.net/a.mp3", encodeType = "mp3", level = "exhigh")
+        assertEquals(
+            "需要更高会员等级才能下载该音质",
+            rejected(Fixture(downgraded, fallback = false).resolver.resolve(1L, "dolby", query))
+        )
+
+        val directDolby = official("https://music.126.net/a.ec3", encodeType = "ec3", level = "dolby")
+        val readyDolby = ready(Fixture(directDolby, fallback = false).resolver.resolve(1L, "dolby", query))
+        assertEquals("dolby", readyDolby.level)
+        assertEquals("ec3", readyDolby.encodeType)
+        assertFalse(readyDolby.fromPlugin)
+    }
+
+    @Test
+    fun `官方返回外层200但无直链时按内层状态码与权限细分拒绝原因`() = runBlocking {
+        val needVip = SongDownloadUrlResponse(
+            code = 200,
+            data = SongDownloadUrlItem(id = 1L, url = null, code = -105, fee = 1, payed = 0)
+        )
+        assertEquals(
+            "需要 VIP 或购买后才能下载该歌曲",
+            rejected(Fixture(needVip, fallback = false).resolver.resolve(1L, "exhigh", query))
+        )
+
+        val restricted = SongDownloadUrlResponse(
+            code = 200,
+            data = SongDownloadUrlItem(id = 1L, url = null, code = -110, fee = 0)
+        )
+        assertEquals(
+            "暂无版权或当前网络/地区受限，无法下载",
+            rejected(Fixture(restricted, fallback = false).resolver.resolve(1L, "exhigh", query))
+        )
+
+        val feeBlocked = SongDownloadUrlResponse(
+            code = 200,
+            data = SongDownloadUrlItem(
+                id = 1L,
+                url = null,
+                code = 404,
+                fee = 1,
+                payed = 0,
+                freeTrialPrivilege = com.lin0721.linmusic.core.player.data.FreeTrialPrivilege(cannotListenReason = 1)
+            )
+        )
+        assertEquals(
+            "需要 VIP 或购买后才能下载该歌曲",
+            rejected(Fixture(feeBlocked, fallback = false).resolver.resolve(1L, "exhigh", query))
+        )
+
+        val albumFeeBlocked = SongDownloadUrlResponse(
+            code = 200,
+            data = SongDownloadUrlItem(id = 1L, url = null, code = 404, fee = 4, payed = 0)
+        )
+        assertEquals(
+            "需要 VIP 或购买后才能下载该歌曲",
+            rejected(Fixture(albumFeeBlocked, fallback = false).resolver.resolve(1L, "exhigh", query))
+        )
+
+        val cannotListenOnly = SongDownloadUrlResponse(
+            code = 200,
+            data = SongDownloadUrlItem(
+                id = 1L,
+                url = null,
+                code = 404,
+                fee = 0,
+                freeTrialPrivilege = com.lin0721.linmusic.core.player.data.FreeTrialPrivilege(cannotListenReason = 1)
+            )
+        )
+        assertEquals(
+            "暂无版权或当前网络/地区受限，无法下载",
+            rejected(Fixture(cannotListenOnly, fallback = false).resolver.resolve(1L, "exhigh", query))
+        )
+
+        val paidButNoUrl = SongDownloadUrlResponse(
+            code = 200,
+            data = SongDownloadUrlItem(id = 1L, url = null, code = 404, fee = 1, payed = 1)
+        )
+        assertEquals(
+            "获取下载链接失败",
+            rejected(Fixture(paidButNoUrl, fallback = false).resolver.resolve(1L, "exhigh", query))
+        )
+
+        assertEquals(
+            "获取下载链接失败",
+            rejected(Fixture(SongDownloadUrlResponse(code = 500, data = null), fallback = false).resolver.resolve(1L, "exhigh", query))
+        )
+    }
 }

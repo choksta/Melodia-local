@@ -177,6 +177,29 @@ class DesktopSongDownloader(
         persistSoon()
     }
 
+    fun pauseAll() {
+        var pausedIds = emptyList<String>()
+        _tasks.update { list ->
+            val ids = mutableListOf<String>()
+            val next = list.map { task ->
+                if (task.isActive) {
+                    ids.add(task.id)
+                    task.copy(status = DownloadTaskStatus.PAUSED)
+                } else {
+                    task
+                }
+            }
+            pausedIds = ids
+            next
+        }
+        if (pausedIds.isEmpty()) return
+        pausedIds.forEach { taskId ->
+            jobs.remove(taskId)?.cancel()
+            queueOrder.remove(taskId)
+        }
+        persistSoon()
+    }
+
     // 继续暂停的任务或重试失败的任务
     fun resume(taskId: String) {
         var resumed = false
@@ -194,6 +217,30 @@ class DesktopSongDownloader(
         start(taskId, batch = null)
     }
 
+    fun resumeAll() = requeueWhere { it.status == DownloadTaskStatus.PAUSED }
+
+    fun retryAllFailed() = requeueWhere { it.status == DownloadTaskStatus.FAILED }
+
+    private fun requeueWhere(predicate: (DownloadTask) -> Boolean) {
+        var requeuedIds = emptyList<String>()
+        _tasks.update { list ->
+            val ids = mutableListOf<String>()
+            val next = list.map { task ->
+                if (predicate(task)) {
+                    ids.add(task.id)
+                    task.copy(status = DownloadTaskStatus.QUEUED, failureReason = null)
+                } else {
+                    task
+                }
+            }
+            requeuedIds = ids
+            next
+        }
+        if (requeuedIds.isEmpty()) return
+        persistSoon()
+        requeuedIds.forEach { start(it, batch = null) }
+    }
+
     // 取消并移除任务，未完成的同时清掉断点文件
     fun cancel(taskId: String) {
         val task = _tasks.value.firstOrNull { it.id == taskId } ?: return
@@ -206,6 +253,36 @@ class DesktopSongDownloader(
         scope.launch {
             job?.cancelAndJoin()
             deletePartials(task.songId)
+        }
+    }
+
+    fun cancelAll() {
+        var cancelled = emptyList<DownloadTask>()
+        _tasks.update { list ->
+            val removed = mutableListOf<DownloadTask>()
+            val kept = list.filter { task ->
+                if (task.isLive) {
+                    removed.add(task)
+                    false
+                } else {
+                    true
+                }
+            }
+            cancelled = removed
+            kept
+        }
+        if (cancelled.isEmpty()) return
+        val cancelledJobs = cancelled.mapNotNull { task ->
+            queueOrder.remove(task.id)
+            batches.remove(task.id)
+            jobs.remove(task.id)
+        }
+        persistSoon()
+        val songIds = cancelled.map { it.songId }.distinct()
+        cancelledJobs.forEach { it.cancel() }
+        scope.launch {
+            cancelledJobs.forEach { it.cancelAndJoin() }
+            songIds.forEach { deletePartials(it) }
         }
     }
 
@@ -240,7 +317,9 @@ class DesktopSongDownloader(
                 status = DownloadTaskStatus.QUEUED,
                 createdAt = System.currentTimeMillis(),
                 trackId = track.trackId,
-                kugouMeta = track.kugouMeta
+                kugouMeta = track.kugouMeta,
+                isPodcast = track.isPodcast,
+                radioId = track.radioId
             )
             _tasks.update { list -> list.filterNot { it.effectiveTrackId == track.effectiveTrackId } + task }
             persistSoon()
@@ -255,6 +334,7 @@ class DesktopSongDownloader(
             val task = _tasks.value.firstOrNull { it.id == taskId } ?: return@launch
             try {
                 val outcome = gate.withPermit(taskId) {
+                    if (_tasks.value.none { it.id == taskId && it.isActive }) return@withPermit Outcome.Skipped
                     markDownloading(taskId)
                     runWithRetry(task.toTrackInfo(), task.level, task.batchLabel) { percent -> updateProgress(taskId, percent) }
                 }
@@ -394,7 +474,7 @@ class DesktopSongDownloader(
 
         val query = PluginTrackQuery(effectiveTrackId.rawId, track.songName, track.artistName, track.albumName, track.durationMs, platform)
         val outcome = if (platform == MusicPlatform.NETEASE) {
-            urlResolver.resolve(songId, level, query)
+            urlResolver.resolve(songId, level, query, preferPlayerFallback = track.isPodcast)
         } else {
             urlResolver.resolvePlatform(effectiveTrackId, level, query, track.kugouMeta)
         }
@@ -406,7 +486,7 @@ class DesktopSongDownloader(
         if (source.fromPlugin) AppLogger.i(TAG, "官方下载链接不可用，改用插件下载源 trackId=${effectiveTrackId.canonical}")
         val extension = source.encodeType
 
-        val directory = resolveDirectory(batchLabel)
+        val directory = resolveDirectory(batchLabel, track)
         tempDir.mkdirs()
         val partial = File(tempDir, "dl_${songId}_${level}_${source.size}.part")
         val staged = File(tempDir, "dl_${songId}_${System.currentTimeMillis()}.$extension")
@@ -435,7 +515,9 @@ class DesktopSongDownloader(
                     artistName = track.artistName,
                     // 插件来源以实际音质为准，避免之后选更高音质时被判为已下载
                     requestedLevel = if (source.fromPlugin) source.level else level,
-                    trackId = effectiveTrackId
+                    trackId = effectiveTrackId,
+                    isPodcast = track.isPodcast,
+                    radioId = track.radioId
                 )
             )
             existing?.mediaStoreUri?.takeIf { it != target.absolutePath }?.let { File(it).delete() }
@@ -445,9 +527,18 @@ class DesktopSongDownloader(
         }
     }
 
-    private suspend fun resolveDirectory(batchLabel: String?): File {
+    // 播客节目统一落在 Podcast/<电台名> 下，避免与普通歌曲混放
+    private suspend fun resolveDirectory(batchLabel: String?, track: DownloadTrackInfo): File {
         val root = settingsPreferences.downloadFolderUri.first()?.takeIf { it.isNotBlank() }?.let(::File) ?: defaultDir
-        val directory = if (batchLabel != null) File(root, sanitizeName(batchLabel).ifBlank { "batch" }) else root
+        val directory = when {
+            track.isPodcast -> {
+                val podcastRoot = File(root, "Podcast")
+                val radioFolder = sanitizeName(track.albumName.ifBlank { batchLabel.orEmpty() })
+                if (radioFolder.isNotBlank()) File(podcastRoot, radioFolder) else podcastRoot
+            }
+            batchLabel != null -> File(root, sanitizeName(batchLabel).ifBlank { "batch" })
+            else -> root
+        }
         // 并发任务可能同时创建同一目录，mkdirs 返回 false 不代表失败
         val usable = withContext(Dispatchers.IO) {
             directory.mkdirs()
@@ -527,7 +618,7 @@ class DesktopSongDownloader(
 
     private suspend fun writeTags(file: File, track: DownloadTrackInfo) {
         val router = platformPlaybackRouter
-        val rawLyrics = if (settingsPreferences.downloadLyricsEnabled.first()) {
+        val rawLyrics = if (!track.isPodcast && settingsPreferences.downloadLyricsEnabled.first()) {
             when {
                 track.effectivePlatform == MusicPlatform.KUGOU && router != null -> {
                     val meta = PlaybackTrackMeta(
@@ -601,7 +692,7 @@ class DesktopSongDownloader(
             ?.forEach { it.delete() }
     }
 
-    private fun sanitizeName(name: String): String = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().trimEnd('.')
+    private fun sanitizeName(name: String): String = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().trimEnd('.', ' ')
 
     private fun sanitizeFileName(artist: String, song: String, songId: Long): String =
         sanitizeName("$artist - $song").ifBlank { "song_$songId" }

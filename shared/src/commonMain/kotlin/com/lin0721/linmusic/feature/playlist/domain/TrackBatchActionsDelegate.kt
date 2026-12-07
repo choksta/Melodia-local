@@ -4,9 +4,12 @@ import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.download.SongDownloader
 import com.lin0721.linmusic.core.download.toDownloadTrackInfo
 import com.lin0721.linmusic.core.download.toToastMessage
+import com.lin0721.linmusic.core.librarystore.LibraryListStore
+import com.lin0721.linmusic.core.librarystore.PlaylistContentStore
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
+import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRouter
@@ -47,7 +50,9 @@ class TrackBatchActionsDelegate(
     private val platformPlaylistRouter: PlatformPlaylistRouter? = null,
     private val platformLibraryRouter: PlatformLibraryRouter? = null,
     private val settingsPreferences: SettingsPreferences? = null,
-    private val playlistMutationBus: PlaylistMutationBus? = null
+    private val playlistMutationBus: PlaylistMutationBus? = null,
+    private val playlistContentStore: PlaylistContentStore? = null,
+    private val libraryListStore: LibraryListStore? = null
 ) {
 
     private fun Track.toQueueItem(
@@ -89,6 +94,7 @@ class TrackBatchActionsDelegate(
         tracks: List<Track>,
         externals: Map<Long, ExternalTrack> = emptyMap(),
         unifiedTracks: Map<Long, UnifiedTrack> = emptyMap(),
+        isImport: Boolean = false,
         onToast: suspend (String) -> Unit
     ): Boolean {
         if (tracks.isEmpty()) return false
@@ -104,13 +110,23 @@ class TrackBatchActionsDelegate(
         }
         val (externalTracks, neteaseTracks) = tracks.partition { it.id in externals }
         if (neteaseTracks.isNotEmpty()) {
-            val result = playlistRepository.manipulatePlaylistTracks("add", targetPlaylistId, neteaseTracks.map { it.id }).first()
+            val result = if (playlistContentStore != null && !isImport) {
+                playlistContentStore.addNeteaseTracks(targetPlaylistId, neteaseTracks) {
+                    playlistRepository.manipulatePlaylistTracks("add", targetPlaylistId, neteaseTracks.map { it.id }).first()
+                }
+            } else {
+                playlistRepository.manipulatePlaylistTracks("add", targetPlaylistId, neteaseTracks.map { it.id }).first()
+                    .onSuccess { playlistContentStore?.markNeteasePlaylistDirty(targetPlaylistId) }
+            }
             result.exceptionOrNull()?.let {
                 onToast(it.toUserMessage(resourceProvider))
                 return false
             }
         }
-        externalStore.add(targetPlaylistId, externalTracks.mapNotNull { externals[it.id] })
+        if (externalTracks.isNotEmpty()) {
+            externalStore.add(targetPlaylistId, externalTracks.mapNotNull { externals[it.id] })
+            playlistContentStore?.markNeteasePlaylistDirty(targetPlaylistId)
+        }
         onToast("已添加 ${tracks.size} 首歌曲到歌单")
         return true
     }
@@ -125,7 +141,7 @@ class TrackBatchActionsDelegate(
         if (tracks.isEmpty()) return false
         val router = platformPlaylistRouter ?: return if (targetPlaylistId.platform == MusicPlatform.NETEASE) {
             val id = targetPlaylistId.neteaseIdOrNull() ?: return false
-            addToPlaylist(id, tracks, externals, unifiedTracks, onToast)
+            addToPlaylist(id, tracks, externals, unifiedTracks, onToast = onToast)
         } else {
             onToast("歌单路由未就绪")
             false
@@ -134,6 +150,7 @@ class TrackBatchActionsDelegate(
         val result = router.addTracksToPlaylist(targetPlaylistId, unifiedList).first()
         return result.fold(
             onSuccess = {
+                playlistContentStore?.markPlaylistDirty(targetPlaylistId)
                 onToast("已添加 ${tracks.size} 首歌曲到歌单")
                 true
             },
@@ -161,6 +178,21 @@ class TrackBatchActionsDelegate(
                 return false
             }
             val addRes = router.addTracksToPlaylist(created.id, tracks.map { it.resolveUnified(externals, unifiedTracks) }).first()
+            val kugouAcc = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
+            if (kugouAcc != null && libraryListStore != null) {
+                libraryListStore.onPlaylistCreated(
+                    kugouAcc.accountId,
+                    UnifiedUserPlaylist(
+                        id = created.id,
+                        name = created.name,
+                        coverUrl = created.coverUrl,
+                        playCount = created.playCount,
+                        trackCount = if (addRes.isSuccess) maxOf(created.trackCount, tracks.size) else created.trackCount,
+                        ownerId = kugouAcc.accountId,
+                        isPrivate = privacy != 0
+                    )
+                )
+            }
             playlistMutationBus?.emit(PlaylistMutationEvent.Created(0L, entityId = created.id))
             return addRes.fold(
                 onSuccess = {
@@ -200,15 +232,30 @@ class TrackBatchActionsDelegate(
         batchTag: String,
         batchLabel: String,
         onToast: suspend (String) -> Unit
+    ): Boolean = download(tracks, level, batchTag, batchLabel, emptyMap(), onToast)
+
+    suspend fun download(
+        tracks: List<Track>,
+        level: String,
+        batchTag: String,
+        batchLabel: String,
+        unifiedTracks: Map<Long, UnifiedTrack>,
+        onToast: suspend (String) -> Unit
     ): Boolean {
         if (tracks.isEmpty()) return false
-        // 外部平台歌曲没有网易云 id，下载管线不支持
-        val downloadable = tracks.filter { it.id > 0L }
+        val downloadable = tracks.mapNotNull { track ->
+            val unified = unifiedTracks[track.id]
+            when {
+                unified != null && unified.platform == MusicPlatform.KUGOU -> unified.toDownloadTrackInfo()
+                track.id > 0L -> track.toDownloadTrackInfo()
+                else -> null
+            }
+        }
         if (downloadable.isEmpty()) {
             onToast("外部平台歌曲暂不支持下载")
             return false
         }
-        val result = songDownloadManager.enqueueBatch(downloadable.map { it.toDownloadTrackInfo() }, level, batchTag, batchLabel)
+        val result = songDownloadManager.enqueueBatch(downloadable, level, batchTag, batchLabel)
         onToast(result.toToastMessage())
         return true
     }
@@ -267,7 +314,14 @@ class TrackBatchActionsDelegate(
         if (tracks.isEmpty()) return false
         val (externalTracks, neteaseTracks) = tracks.partition { it.id < 0L }
         if (neteaseTracks.isNotEmpty()) {
-            val result = playlistRepository.manipulatePlaylistTracks("del", playlistId, neteaseTracks.map { it.id }).first()
+            val neteaseIds = neteaseTracks.map { it.id }
+            val result = if (playlistContentStore != null) {
+                playlistContentStore.removeNeteaseTracks(playlistId, neteaseIds.toSet()) {
+                    playlistRepository.manipulatePlaylistTracks("del", playlistId, neteaseIds).first()
+                }
+            } else {
+                playlistRepository.manipulatePlaylistTracks("del", playlistId, neteaseIds).first()
+            }
             result.exceptionOrNull()?.let {
                 onToast(it.toUserMessage(resourceProvider))
                 return false
@@ -307,6 +361,7 @@ class TrackBatchActionsDelegate(
         val result = router.removeTracksFromPlaylist(playlistId, unifiedList).first()
         return result.fold(
             onSuccess = {
+                playlistContentStore?.markPlaylistDirty(playlistId)
                 onToast("已从歌单中删除 ${tracks.size} 首歌曲")
                 true
             },
@@ -350,7 +405,46 @@ class TrackBatchActionsDelegate(
             onToast("请先登录账号")
             return null
         }
-        return userPlaylistRepository.getUserPlaylists(profile.uid).first().fold(
+        val playlistsResult = if (libraryListStore != null) {
+            val acc = AccountId.netease(profile.uid)
+            val cached = libraryListStore.observeUserPlaylists(acc).value.data
+            if (cached != null) {
+                Result.success(cached.filter { !it.isCollected }.map {
+                    UserPlaylist(
+                        id = it.id.neteaseIdOrNull() ?: 0L,
+                        name = it.name,
+                        coverImgUrl = it.coverUrl,
+                        playCount = it.playCount,
+                        trackCount = it.trackCount,
+                        userId = profile.uid,
+                        updateTime = it.updateTimeMs,
+                        top = it.isTop,
+                        specialType = if (it.isLikedPlaylist) UserPlaylist.SPECIAL_TYPE_LIKED else 0,
+                        trackUpdateTime = it.trackUpdateTimeMs
+                    )
+                })
+            } else {
+                libraryListStore.refreshUserPlaylists(acc, force = false).map { list ->
+                    list.filter { !it.isCollected }.map {
+                        UserPlaylist(
+                            id = it.id.neteaseIdOrNull() ?: 0L,
+                            name = it.name,
+                            coverImgUrl = it.coverUrl,
+                            playCount = it.playCount,
+                            trackCount = it.trackCount,
+                            userId = profile.uid,
+                            updateTime = it.updateTimeMs,
+                            top = it.isTop,
+                            specialType = if (it.isLikedPlaylist) UserPlaylist.SPECIAL_TYPE_LIKED else 0,
+                            trackUpdateTime = it.trackUpdateTimeMs
+                        )
+                    }
+                }
+            }
+        } else {
+            userPlaylistRepository.getUserPlaylists(profile.uid).first()
+        }
+        return playlistsResult.fold(
             onSuccess = { playlists ->
                 val filtered = playlists.filter { it.userId == profile.uid && it.id != excludePlaylistId && it.id != profile.uid }
                 if (filtered.isEmpty()) return@fold emptyList()
@@ -419,8 +513,14 @@ class TrackBatchActionsDelegate(
                 onFailure = { firstError = it }
             )
         }
-        if (kugouAccount != null && platformLibraryRouter != null) {
-            platformLibraryRouter.getUserPlaylists(kugouAccount.accountId).first().fold(
+        if (kugouAccount != null && (libraryListStore != null || platformLibraryRouter != null)) {
+            val kugouResult = if (libraryListStore != null) {
+                libraryListStore.observeUserPlaylists(kugouAccount.accountId).value.data?.let { Result.success(it) }
+                    ?: libraryListStore.refreshUserPlaylists(kugouAccount.accountId, force = false)
+            } else {
+                platformLibraryRouter!!.getUserPlaylists(kugouAccount.accountId).first()
+            }
+            kugouResult.fold(
                 onSuccess = { playlists ->
                     playlists
                         .filter { !it.isCollected && !it.isLikedPlaylist && it.id != excludePlaylistId }

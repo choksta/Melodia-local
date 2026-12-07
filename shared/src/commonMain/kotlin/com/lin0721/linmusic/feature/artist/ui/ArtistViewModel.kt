@@ -6,6 +6,7 @@ import com.lin0721.linmusic.core.auth.LoginSyncResult
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.SyncProfileAfterLoginUseCase
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.librarystore.LibraryListStore
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.model.ArtistAlbum
 import com.lin0721.linmusic.core.model.ArtistDetailInfo
@@ -14,9 +15,11 @@ import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.network.AppString
 import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
+import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
+import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.PlatformArtistRouter
 import com.lin0721.linmusic.core.platform.toDeterministicLegacyId
@@ -69,7 +72,8 @@ class ArtistViewModel(
     private val trackBatchActions: TrackBatchActionsDelegate,
     private val songQualityCache: SongQualityCache? = null,
     private val platformArtistRouter: PlatformArtistRouter? = null,
-    private val settingsPreferences: SettingsPreferences? = null
+    private val settingsPreferences: SettingsPreferences? = null,
+    private val libraryListStore: LibraryListStore? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<ArtistUiState>(ArtistUiState.Loading)
@@ -257,6 +261,8 @@ class ArtistViewModel(
                     val detail = detailResult.getOrThrow()
                     val topUnified = topSongsResult.getOrDefault(emptyList())
                     val topSongs = registerUnifiedTracks(topUnified, reset = true)
+                    val trackIdMap = topSongs.indices.associate { idx -> topSongs[idx].id to topUnified[idx].id }
+                    songQualityCache?.prefetchTracks(MusicPlatform.KUGOU, topUnified)
                     val albumsPage = albumsResult.getOrNull()
                     val albums = albumsPage?.albums?.map { it.toDisplayArtistAlbum() }.orEmpty()
                     val albumEntityIds = albumsPage?.albums
@@ -281,7 +287,8 @@ class ArtistViewModel(
                         artistEntityId = parsed.canonical,
                         platform = MusicPlatform.KUGOU,
                         albumEntityIds = albumEntityIds,
-                        similarArtistEntityIds = similarIds
+                        similarArtistEntityIds = similarIds,
+                        trackIdByLegacyId = trackIdMap
                     )
                 } else {
                     val err = (detailResult.exceptionOrNull() ?: topSongsResult.exceptionOrNull())
@@ -427,13 +434,16 @@ class ArtistViewModel(
                     .first()
                     .onSuccess { page ->
                         val songs = registerUnifiedTracks(page.songs)
+                        val addedIds = songs.indices.associate { idx -> songs[idx].id to page.songs[idx].id }
+                        songQualityCache?.prefetchTracks(MusicPlatform.KUGOU, page.songs)
                         allSongsOffset = songs.size
                         val latest = _uiState.value as? ArtistUiState.Success ?: return@onSuccess
                         _uiState.value = latest.copy(
                             allSongs = songs,
                             allSongsHasMore = page.hasMore,
                             allSongsLoadingMore = false,
-                            allSongsLoaded = true
+                            allSongsLoaded = true,
+                            trackIdByLegacyId = latest.trackIdByLegacyId + addedIds
                         )
                     }
                     .onFailure { e ->
@@ -478,12 +488,15 @@ class ArtistViewModel(
                     .first()
                     .onSuccess { page ->
                         val songs = registerUnifiedTracks(page.songs)
+                        val addedIds = songs.indices.associate { idx -> songs[idx].id to page.songs[idx].id }
+                        songQualityCache?.prefetchTracks(MusicPlatform.KUGOU, page.songs)
                         allSongsOffset += songs.size
                         val latest = _uiState.value as? ArtistUiState.Success ?: return@onSuccess
                         _uiState.value = latest.copy(
                             allSongs = (latest.allSongs + songs).distinctBy { it.id },
                             allSongsHasMore = page.hasMore,
-                            allSongsLoadingMore = false
+                            allSongsLoadingMore = false,
+                            trackIdByLegacyId = latest.trackIdByLegacyId + addedIds
                         )
                     }
                     .onFailure { e ->
@@ -519,34 +532,65 @@ class ArtistViewModel(
         val currentState = _uiState.value as? ArtistUiState.Success ?: return
         val targetSubscribe = !currentState.isFollowed
         val entityId = currentEntityId
+        fun buildOptimisticArtist(id: ArtistId): UnifiedArtist? = if (targetSubscribe) {
+            UnifiedArtist(
+                id = id,
+                name = currentState.artist.name,
+                avatarUrl = currentState.artist.avatar.ifBlank { currentState.artist.cover },
+                picUrl = currentState.artist.cover.ifBlank { currentState.artist.avatar }
+            )
+        } else {
+            null
+        }
         if (entityId != null && entityId.platform == MusicPlatform.KUGOU && platformArtistRouter != null) {
             viewModelScope.launch {
-                if (userPreferences.activeAccountOf(MusicPlatform.KUGOU).first() == null) {
+                val kugouAcc = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
+                if (kugouAcc == null) {
                     _toastEvent.emit("请先登录酷狗账号")
                     return@launch
                 }
-                platformArtistRouter.subscribeArtist(entityId, targetSubscribe).collect { result ->
-                    result.onSuccess {
-                        val latest = _uiState.value as? ArtistUiState.Success ?: currentState
-                        _uiState.value = latest.copy(isFollowed = targetSubscribe)
-                        _toastEvent.emit(if (targetSubscribe) "已关注歌手" else "已取消关注歌手")
-                    }.onFailure { e ->
-                        _toastEvent.emit(e.toUserMessage(resourceProvider))
+                val result = if (libraryListStore != null) {
+                    libraryListStore.setArtistFollowed(
+                        accountId = kugouAcc.accountId,
+                        artistId = entityId,
+                        follow = targetSubscribe,
+                        optimisticItem = buildOptimisticArtist(entityId)
+                    ) {
+                        platformArtistRouter.subscribeArtist(entityId, targetSubscribe).first()
                     }
+                } else {
+                    platformArtistRouter.subscribeArtist(entityId, targetSubscribe).first()
+                }
+                result.onSuccess {
+                    val latest = _uiState.value as? ArtistUiState.Success ?: currentState
+                    _uiState.value = latest.copy(isFollowed = targetSubscribe)
+                    _toastEvent.emit(if (targetSubscribe) "已关注歌手" else "已取消关注歌手")
+                }.onFailure { e ->
+                    _toastEvent.emit(e.toUserMessage(resourceProvider))
                 }
             }
             return
         }
         viewModelScope.launch {
-            artistRepository.subscribeArtist(artistId, targetSubscribe).collect { result ->
-                result.onSuccess {
-                    val latest = _uiState.value as? ArtistUiState.Success ?: currentState
-                    _uiState.value = latest.copy(isFollowed = targetSubscribe)
-                    val msg = if (targetSubscribe) "已关注歌手" else "已取消关注歌手"
-                    _toastEvent.emit(msg)
-                }.onFailure { e ->
-                    _toastEvent.emit(e.toUserMessage(resourceProvider))
-                }
+            val uid = userPreferences.userProfile.firstOrNull()?.uid
+            val neteaseArtistId = ArtistId.netease(artistId)
+            val result = if (uid != null && libraryListStore != null) {
+                libraryListStore.setArtistFollowed(
+                    accountId = AccountId.netease(uid),
+                    artistId = neteaseArtistId,
+                    follow = targetSubscribe,
+                    optimisticItem = buildOptimisticArtist(neteaseArtistId)
+                ) { artistRepository.subscribeArtist(artistId, targetSubscribe).first() }
+            } else {
+                artistRepository.subscribeArtist(artistId, targetSubscribe).first()
+            }
+            result.onSuccess {
+                val latest = _uiState.value as? ArtistUiState.Success ?: currentState
+                _uiState.value = latest.copy(isFollowed = targetSubscribe)
+                val msg = if (targetSubscribe) "已关注歌手" else "已取消关注歌手"
+                _toastEvent.emit(msg)
+            }.onFailure { e ->
+                _toastEvent.emit(e.toUserMessage(resourceProvider))
             }
         }
     }
@@ -866,7 +910,13 @@ class ArtistViewModel(
 
     fun batchDownload(level: String) = runBatch { tracks ->
         val artist = (_uiState.value as? ArtistUiState.Success)?.artist ?: return@runBatch false
-        trackBatchActions.download(tracks, level, "artist_${artist.id}", artist.name) { _toastEvent.emit(it) }
+        trackBatchActions.download(
+            tracks = tracks,
+            level = level,
+            batchTag = "artist_${artist.id}",
+            batchLabel = artist.name,
+            unifiedTracks = _unifiedTracks.value
+        ) { _toastEvent.emit(it) }
     }
 
     fun handleLoginSuccess(cookies: String) {

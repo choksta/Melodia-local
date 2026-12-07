@@ -48,12 +48,12 @@ android {
         versionName = (project.findProperty("releaseVersionName") as String?) ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // 架构过滤统一放在 release buildType（见下方），debug 保留全架构以便跑模拟器
+    }
 
-        // 只保留 64 位真机架构：x86/x86_64 仅模拟器需要，armeabi-v7a 在 Android 8+
-        // 的实际设备中占比极低，两者合计让 APK 多背约 4MB 原生库
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+    // 仅打包中英文资源
+    androidResources {
+        localeFilters += listOf("zh", "zh-rCN", "zh-rTW", "zh-rHK", "en")
     }
 
     // USB 独占输出的原生层：libusb 与等时输出流
@@ -82,6 +82,10 @@ android {
             isMinifyEnabled = true
             // R8 只处理代码，未引用的资源仍需 shrinker 清理（依赖库自带大量用不到的 drawable/布局）
             isShrinkResources = true
+            // 仅 release 过滤架构：64 位设备已占绝对多数，debug 保留全架构以便跑模拟器
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -104,8 +108,23 @@ android {
         aidl = true
     }
     packaging {
+        // 开启 DEX 与原生库压缩存储以减小安装包体积
         dex {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
+        }
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += setOf(
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "META-INF/versions/9/previous-compilation-data.bin"
+            )
         }
         resources {
             // BouncyCastle 的 jar 里塞了后量子密码（picnic/lowmc）的测试向量，
@@ -145,6 +164,7 @@ dependencies {
     // @Preview 注解只在 IDE 预览期需要，跟着 debug 变体走即可，release 不该背它的代码
     debugImplementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.glance.appwidget)
 
     // Network
     implementation(libs.okhttp)
@@ -174,7 +194,6 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.android.image.cropper)
     implementation(libs.zxing.core)
-    implementation(libs.bouncycastle)
     implementation(libs.lyricon.provider)
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))

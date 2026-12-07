@@ -17,6 +17,9 @@ import com.lin0721.linmusic.feature.home.data.HomeRepository
 import com.lin0721.linmusic.feature.recent.data.RecentRepository
 import com.lin0721.linmusic.feature.home.data.PersonalizedData
 import com.lin0721.linmusic.feature.home.domain.HomeCard
+import com.lin0721.linmusic.feature.home.domain.IntelligenceStartResult
+import com.lin0721.linmusic.feature.home.domain.StartIntelligenceModeUseCase
+import com.lin0721.linmusic.feature.home.domain.toIntelligenceSeed
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
 import com.lin0721.linmusic.feature.home.domain.ToplistInfo
 import com.lin0721.linmusic.feature.home.domain.pickHotlist
@@ -24,6 +27,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
 import com.lin0721.linmusic.core.network.AppString
@@ -69,6 +73,9 @@ import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.PlaybackPreferences
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.player.RecentFmTrack
+import com.lin0721.linmusic.core.librarystore.RecentStore
+import com.lin0721.linmusic.core.librarystore.RecentStoreKey
+import com.lin0721.linmusic.core.librarystore.mergeOrderedIfEqual
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.UnifiedAlbum
 import com.lin0721.linmusic.core.platform.UnifiedTrack
@@ -87,7 +94,10 @@ import com.lin0721.linmusic.feature.home.domain.HomeSection
 import com.lin0721.linmusic.feature.home.domain.HomeSectionCard
 import com.lin0721.linmusic.feature.playlist.ui.KUGOU_DAILY_RECOMMEND_ID
 import com.lin0721.linmusic.feature.playlist.ui.kugouRankEntityId
+import com.lin0721.linmusic.feature.playlist.ui.parseKugouRankEntityId
 import com.lin0721.linmusic.core.kugou.runCatchingCancellable
+import com.lin0721.linmusic.core.librarystore.LibraryListStore
+import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
@@ -121,7 +131,11 @@ class HomeViewModel(
     private val platformPlaylistRouter: PlatformPlaylistRouter? = null,
     private val platformAlbumRouter: PlatformAlbumRouter? = null,
     private val platformLibraryRepository: PlatformLibraryRepository? = null,
-    private val externalStore: PlaylistExternalTrackStore? = null
+    private val externalStore: PlaylistExternalTrackStore? = null,
+    private val recentStore: RecentStore? = null,
+    private val libraryListStore: LibraryListStore? = null,
+    private val startIntelligenceModeUseCase: StartIntelligenceModeUseCase =
+        StartIntelligenceModeUseCase(playbackRepository, playerManager)
 ) : ViewModel() {
 
     private var loadHomeJob: Job? = null
@@ -252,7 +266,30 @@ class HomeViewModel(
             playerManager.autoPlayOnStartupIfNeeded()
         }
         viewModelScope.launch {
-            playbackRepository.playlistRecorded.collect { refreshRecentPlaylists() }
+            playbackRepository.playlistRecorded.collect {
+                if (recentStore == null) {
+                    refreshRecentPlaylists()
+                }
+            }
+        }
+        // 网易首页最近播放订阅 RecentStore，播放后无需手动全量重拉
+        if (recentStore != null) {
+            viewModelScope.launch {
+                userPreferences.activeAccountOf(MusicPlatform.NETEASE)
+                    .map { it?.accountId?.canonical.orEmpty() }
+                    .distinctUntilChanged()
+                    .collectLatest { accountKey ->
+                        recentStore.observe(RecentStoreKey(MusicPlatform.NETEASE, accountKey)).collect { snapshot ->
+                            val latest = snapshot.data?.playlists ?: return@collect
+                            val current = _uiState.value as? HomeUiState.Success ?: return@collect
+                            if (current.data.browsePlatform != MusicPlatform.NETEASE) return@collect
+                            val merged = mergeOrderedIfEqual(current.data.recentPlaylists, latest) { it.id }
+                            if (merged != current.data.recentPlaylists) {
+                                _uiState.value = HomeUiState.Success(current.data.copy(recentPlaylists = merged))
+                            }
+                        }
+                    }
+            }
         }
         // 酷狗本机最近播放记录变化时只替换该区块
         viewModelScope.launch {
@@ -285,10 +322,33 @@ class HomeViewModel(
             }.distinctUntilChanged().collectLatest { (profile, isLocal) ->
                 if (profile != null && !isLocal) {
                     loadLikedSongIdsUseCase()
-                    userPlaylistRepository.getUserPlaylists(profile.uid).collect { result ->
-                        result.getOrNull()?.let { list ->
-                            _subscribedPlaylistIds.value = list.map { it.id }.toSet()
-                            _userPlaylistsMap.value = list.associateBy { it.id }
+                    if (libraryListStore != null) {
+                        libraryListStore.observeUserPlaylists(AccountId.netease(profile.uid)).collect { snap ->
+                            snap.data?.let { list ->
+                                _subscribedPlaylistIds.value = list.mapNotNull { it.id.neteaseIdOrNull() }.toSet()
+                                _userPlaylistsMap.value = list.mapNotNull { item ->
+                                    val nid = item.id.neteaseIdOrNull() ?: return@mapNotNull null
+                                    nid to UserPlaylist(
+                                        id = nid,
+                                        name = item.name,
+                                        coverImgUrl = item.coverUrl,
+                                        playCount = item.playCount,
+                                        trackCount = item.trackCount,
+                                        userId = if (item.isCollected) 0L else profile.uid,
+                                        updateTime = item.updateTimeMs,
+                                        top = item.isTop,
+                                        specialType = if (item.isLikedPlaylist) UserPlaylist.SPECIAL_TYPE_LIKED else 0,
+                                        trackUpdateTime = item.trackUpdateTimeMs
+                                    )
+                                }.toMap()
+                            }
+                        }
+                    } else {
+                        userPlaylistRepository.getUserPlaylists(profile.uid).collect { result ->
+                            result.getOrNull()?.let { list ->
+                                _subscribedPlaylistIds.value = list.map { it.id }.toSet()
+                                _userPlaylistsMap.value = list.associateBy { it.id }
+                            }
                         }
                     }
                 } else {
@@ -301,7 +361,13 @@ class HomeViewModel(
             combine(kugouAccount, effectiveBrowsePlatformFlow) { acc, platform ->
                 if (platform == MusicPlatform.KUGOU) acc else null
             }.distinctUntilChanged().collectLatest { acc ->
-                if (acc != null && platformLibraryRepository != null) {
+                if (acc != null && libraryListStore != null) {
+                    libraryListStore.observeUserPlaylists(acc.accountId).collect { snap ->
+                        snap.data?.let { list ->
+                            _kugouPlaylistsMap.value = list.associateBy { it.id.canonical }
+                        }
+                    }
+                } else if (acc != null && platformLibraryRepository != null) {
                     runCatchingCancellable {
                         platformLibraryRepository.getUserPlaylists(acc.accountId).first().getOrNull()
                     }.getOrNull()?.let { list ->
@@ -439,6 +505,7 @@ class HomeViewModel(
                 feedResult.map { feed ->
                     HomeFeedData(
                         browsePlatform = MusicPlatform.KUGOU,
+                        hasMore = feed.recommendPlaylistsHasMore,
                         kugouDiscoverTracks = feed.discoverTracks,
                         kugouNewSongs = feed.newSongs,
                         kugouNewAlbums = feed.newAlbums,
@@ -446,7 +513,8 @@ class HomeViewModel(
                         kugouDailySongs = feed.dailySongs,
                         kugouPlaylists = feed.recommendPlaylists,
                         kugouToplists = feed.toplists,
-                        kugouRecentPlaylists = recentPlaylists
+                        kugouRecentPlaylists = recentPlaylists,
+                        kugouPlaylistPage = 1
                     )
                 }
             }
@@ -462,8 +530,23 @@ class HomeViewModel(
                 }
 
                 val recentDeferred = async {
-                    runCatching { recentRepository.getRecentPlaylists().first() }
-                        .getOrDefault(Result.success(emptyList()))
+                    if (recentStore != null) {
+                        val accountKey = runCatchingCancellable {
+                            userPreferences.activeAccountOf(MusicPlatform.NETEASE).first()?.accountId?.canonical
+                        }.getOrNull().orEmpty()
+                        val key = RecentStoreKey(MusicPlatform.NETEASE, accountKey)
+                        val cached = if (!refresh) recentStore.observe(key).value.data?.playlists else null
+                        if (cached != null) {
+                            Result.success(cached)
+                        } else {
+                            runCatchingCancellable {
+                                recentStore.refresh(key, force = refresh).map { it.playlists }
+                            }.getOrDefault(Result.success(emptyList()))
+                        }
+                    } else {
+                        runCatching { recentRepository.getRecentPlaylists().first() }
+                            .getOrDefault(Result.success(emptyList()))
+                    }
                 }
 
                 val dailySongsDeferred = async {
@@ -508,12 +591,41 @@ class HomeViewModel(
         Result.failure(e)
     }
 
-    // 滚到底时追加下一页货架。服务端目前只有两页，翻完 hasMore 即为 false
+    // 滚到底时追加下一页货架/推荐歌单
     fun loadMoreShelves() {
         val current = _uiState.value as? HomeUiState.Success ?: return
+        if (current.data.isLoadingMore) return
+        if (current.data.browsePlatform == MusicPlatform.KUGOU) {
+            val router = platformDiscoverRouter ?: return
+            if (!current.data.hasMore) return
+            val nextPage = current.data.kugouPlaylistPage + 1
+            _uiState.value = HomeUiState.Success(current.data.copy(isLoadingMore = true))
+            viewModelScope.launch {
+                val pageResult = runCatchingCancellable {
+                    router.getRecommendedPlaylists(MusicPlatform.KUGOU, page = nextPage, pageSize = 30).first()
+                }.getOrNull()?.getOrNull()
+                val latest = _uiState.value as? HomeUiState.Success ?: return@launch
+                if (latest.data.browsePlatform != MusicPlatform.KUGOU) return@launch
+                _uiState.value = if (pageResult == null) {
+                    AppLogger.w(TAG, "酷狗首页推荐歌单翻页失败，停止继续加载")
+                    HomeUiState.Success(latest.data.copy(isLoadingMore = false, hasMore = false))
+                } else {
+                    val existingIds = latest.data.kugouPlaylists.mapTo(HashSet()) { it.id.canonical }
+                    val additions = pageResult.playlists.filter { existingIds.add(it.id.canonical) }
+                    HomeUiState.Success(
+                        latest.data.copy(
+                            kugouPlaylists = latest.data.kugouPlaylists + additions,
+                            kugouPlaylistPage = pageResult.page.coerceAtLeast(nextPage),
+                            hasMore = pageResult.hasMore && additions.isNotEmpty(),
+                            isLoadingMore = false
+                        )
+                    )
+                }
+            }
+            return
+        }
         if (current.data.browsePlatform != MusicPlatform.NETEASE) return
         val cursor = current.data.nextCursor ?: return
-        if (current.data.isLoadingMore) return
 
         _uiState.value = HomeUiState.Success(current.data.copy(isLoadingMore = true))
 
@@ -599,14 +711,33 @@ class HomeViewModel(
         }
     }
 
+    fun addKugouRankToPlayNext(rank: UnifiedRank) {
+        val router = platformDiscoverRouter ?: return
+        viewModelScope.launch {
+            router.getRankTracks(rank, page = 1, pageSize = 50).first().fold(
+                onSuccess = { page ->
+                    if (page.tracks.isEmpty()) {
+                        _toastEvent.emit("榜单暂无曲目")
+                    } else {
+                        playerManager.addToPlayNext(page.tracks.map(QueueItem::fromUnified))
+                        _toastEvent.emit("已添加至下一首播放")
+                    }
+                },
+                onFailure = { _toastEvent.emit(it.toUserMessage(resourceProvider)) }
+            )
+        }
+    }
+
     private val collectionActions = CollectionActionsDelegate(
-        playlistRepository,
-        playerManager,
-        songDownloadManager,
-        playlistMutationBus,
-        resourceProvider,
-        platformPlaylistRouter,
-        platformAlbumRouter
+        playlistRepository = playlistRepository,
+        playerManager = playerManager,
+        songDownloadManager = songDownloadManager,
+        playlistMutationBus = playlistMutationBus,
+        resourceProvider = resourceProvider,
+        platformPlaylistRouter = platformPlaylistRouter,
+        platformAlbumRouter = platformAlbumRouter,
+        libraryListStore = libraryListStore,
+        userPreferences = userPreferences
     )
 
     // 卡片上直接播放歌单/专辑：先拉详情，歌单还要补全被服务端截断的曲目，再整列起播
@@ -634,19 +765,79 @@ class HomeViewModel(
         }
     }
 
+    fun downloadCollectionEntity(entityId: String, isAlbum: Boolean, level: String) {
+        viewModelScope.launch {
+            collectionActions.downloadEntity(entityId, isAlbum, level, "home_collection_$entityId") { _toastEvent.emit(it) }
+        }
+    }
+
     // 收藏歌单
     fun subscribePlaylist(playlistId: Long) {
+        val optimistic = findHomeNeteasePlaylist(playlistId)
         viewModelScope.launch {
-            if (collectionActions.subscribePlaylist(playlistId) { _toastEvent.emit(it) }) {
+            if (collectionActions.subscribePlaylist(playlistId, optimisticItem = optimistic) { _toastEvent.emit(it) }) {
                 _subscribedPlaylistIds.value = _subscribedPlaylistIds.value + playlistId
             }
         }
     }
 
     fun subscribePlaylistEntity(entityId: String) {
+        val optimistic = findHomeEntityPlaylist(entityId)
         viewModelScope.launch {
-            collectionActions.subscribeEntity(entityId) { _toastEvent.emit(it) }
+            collectionActions.subscribeEntity(entityId, optimisticItem = optimistic) { _toastEvent.emit(it) }
         }
+    }
+
+    private fun findHomeNeteasePlaylist(playlistId: Long): UnifiedUserPlaylist? {
+        val feed = (_uiState.value as? HomeUiState.Success)?.data ?: return null
+        val pid = PlaylistId.netease(playlistId)
+        feed.recommendPlaylists.firstOrNull { it.id == playlistId }?.let {
+            return UnifiedUserPlaylist(
+                id = pid,
+                name = it.name,
+                coverUrl = it.picUrl,
+                isCollected = true
+            )
+        }
+        feed.shelves.asSequence()
+            .flatMap { it.cards.asSequence() }
+            .filterIsInstance<HomeCard.Playlist>()
+            .firstOrNull { it.id == playlistId }
+            ?.let {
+                return UnifiedUserPlaylist(
+                    id = pid,
+                    name = it.title,
+                    coverUrl = it.coverUrl,
+                    isCollected = true
+                )
+            }
+        feed.toplistItems.firstOrNull { it.id == playlistId }?.let {
+            return UnifiedUserPlaylist(
+                id = pid,
+                name = it.name,
+                coverUrl = it.coverUrl,
+                isCollected = true
+            )
+        }
+        return null
+    }
+
+    private fun findHomeEntityPlaylist(entityId: String): UnifiedUserPlaylist? {
+        val pid = PlaylistId.parseOrNull(entityId) ?: return null
+        pid.neteaseIdOrNull()?.let { return findHomeNeteasePlaylist(it) }
+        val feed = (_uiState.value as? HomeUiState.Success)?.data ?: return null
+        feed.kugouPlaylists.firstOrNull { it.id == pid }?.let {
+            return UnifiedUserPlaylist(
+                id = pid,
+                name = it.name,
+                coverUrl = it.coverUrl,
+                playCount = it.playCount,
+                trackCount = it.trackCount,
+                creator = it.creator,
+                isCollected = true
+            )
+        }
+        return null
     }
 
     // 播放货架里的单曲，队列取同一货架内的全部歌曲卡片，播完能自动接续下一首
@@ -761,51 +952,33 @@ class HomeViewModel(
         val current = playerManager.nowPlaying.value
         if (current != null) {
             val songId = current.songId ?: return
+            val seed = QueueItem(songId, current.title, current.artist, current.artworkUri.orEmpty())
             viewModelScope.launch {
-                playbackRepository.getIntelligenceSongs(songId, 0).collect { result ->
-                    result.onSuccess { tracks ->
-                        if (tracks.isNotEmpty()) {
-                            val currentItem = QueueItem(
-                                songId,
-                                current.title,
-                                current.artist,
-                                current.artworkUri.orEmpty()
-                            )
-                            val items = listOf(currentItem) + tracks.map { track ->
-                                QueueItem(track.id, track.name, track.ar.joinToString("/") { it.name }, track.al.picUrl)
-                            }
-                            playerManager.setIntelligencePreferred(true)
-                            playerManager.playQueue(items, 0, playContext = PlaybackController.CONTEXT_INTELLIGENCE)
-                            _toastEvent.emit("已开启心动模式")
-                        } else {
-                            _toastEvent.emit("获取心动推荐失败")
+                startIntelligenceModeUseCase(seed, requireRecommendations = true).collect { result ->
+                    _toastEvent.emit(
+                        when (result) {
+                            IntelligenceStartResult.Started -> "已开启心动模式"
+                            IntelligenceStartResult.NoRecommendation -> "获取心动推荐失败"
+                            is IntelligenceStartResult.Failed -> result.error.toUserMessage(resourceProvider)
                         }
-                    }.onFailure {
-                        _toastEvent.emit(it.toUserMessage(resourceProvider))
-                    }
+                    )
                 }
             }
         } else {
-                                    val state = uiState.value
-                                        if (state is HomeUiState.Success && state.data.dailySongs.isNotEmpty()) {
-                                            val firstSong = state.data.dailySongs.first()
-                                            viewModelScope.launch {
-                                                playbackRepository.getIntelligenceSongs(firstSong.id, 0).collect { result ->
-                                                    result.onSuccess { tracks ->
-                                                        val currentItem = QueueItem(firstSong.id, firstSong.name, firstSong.ar.joinToString("/") { it.name }, firstSong.al.picUrl)
-                                                        val items = listOf(currentItem) + tracks.map { track ->
-                                                            QueueItem(track.id, track.name, track.ar.joinToString("/") { it.name }, track.al.picUrl)
-                            }
-                            playerManager.setIntelligencePreferred(true)
-                            playerManager.playQueue(items, 0, playContext = PlaybackController.CONTEXT_INTELLIGENCE)
-                            _toastEvent.emit("已从《${firstSong.name}》开启心动模式")
-                        }.onFailure {
-                            _toastEvent.emit(it.toUserMessage(resourceProvider))
-                        }
-                    }
-                }
-            } else {
+            val firstSong = (uiState.value as? HomeUiState.Success)?.data?.dailySongs?.firstOrNull()
+            if (firstSong == null) {
                 viewModelScope.launch { _toastEvent.emit("请先播放一首歌曲") }
+                return
+            }
+            viewModelScope.launch {
+                startIntelligenceModeUseCase(firstSong.toIntelligenceSeed()).collect { result ->
+                    _toastEvent.emit(
+                        when (result) {
+                            is IntelligenceStartResult.Failed -> result.error.toUserMessage(resourceProvider)
+                            else -> "已从《${firstSong.name}》开启心动模式"
+                        }
+                    )
+                }
             }
         }
     }
@@ -919,9 +1092,7 @@ class HomeViewModel(
             }
             HomeCardKind.RANK -> {
                 if (card.platform == MusicPlatform.KUGOU) {
-                    val rank = (_uiState.value as? HomeUiState.Success)
-                        ?.data?.kugouToplists
-                        ?.firstOrNull { kugouRankEntityId(it) == card.entityId }
+                    val rank = resolveKugouRank(card)
                     if (rank != null) playKugouRank(rank)
                 }
             }
@@ -999,8 +1170,29 @@ class HomeViewModel(
                     HomeCard.Voice(id = id, songId = songId, title = card.title, coverUrl = card.coverUrl, caption = card.caption)
                 )
             }
-            HomeCardKind.RANK -> Unit
+            HomeCardKind.RANK -> {
+                if (card.platform == MusicPlatform.KUGOU) {
+                    val rank = resolveKugouRank(card)
+                    if (rank != null) addKugouRankToPlayNext(rank)
+                }
+            }
         }
+    }
+
+    private fun resolveKugouRank(card: HomeSectionCard): UnifiedRank? {
+        val fromFeed = (_uiState.value as? HomeUiState.Success)
+            ?.data?.kugouToplists
+            ?.firstOrNull { kugouRankEntityId(it) == card.entityId }
+        if (fromFeed != null) return fromFeed
+        val parsed = parseKugouRankEntityId(card.entityId) ?: return null
+        return UnifiedRank(
+            platform = MusicPlatform.KUGOU,
+            id = "kugou:rank:${parsed.rawRankId}",
+            rawRankId = parsed.rawRankId,
+            rankCid = parsed.rankCid,
+            name = parsed.name.ifBlank { card.title },
+            coverUrl = card.coverUrl
+        )
     }
 
     // 返回平台无关的打开目标，供界面层导航
@@ -1026,7 +1218,7 @@ class HomeViewModel(
     ): List<HomeSection> {
         return when (data.browsePlatform) {
             MusicPlatform.LOCAL -> emptyList()
-            MusicPlatform.KUGOU -> buildKugouSections(data, kugouPlaylists, externalBundle)
+            MusicPlatform.KUGOU -> buildKugouSections(data, showRecentPlay, kugouPlaylists, externalBundle)
             else -> buildNeteaseSections(data, showRecentPlay, neteasePlaylists, neteaseProfile, externalBundle)
         }
     }
@@ -1175,42 +1367,45 @@ class HomeViewModel(
 
     private fun buildKugouSections(
         data: HomeFeedData,
+        showRecentPlay: Boolean,
         kugouPlaylists: Map<String, UnifiedUserPlaylist>,
         externalBundle: ExternalCoverBundle
     ): List<HomeSection> {
         val result = mutableListOf<HomeSection>()
-        val recentCards = data.kugouRecentPlaylists.take(KUGOU_RECENT_LIMIT).map { item ->
-            val (kind, entityId) = when (item.kind) {
-                PlaySource.Kind.ALBUM -> HomeCardKind.ALBUM to com.lin0721.linmusic.core.platform.AlbumId.of(MusicPlatform.KUGOU, item.effectiveRawId).canonical
-                PlaySource.Kind.RANK -> HomeCardKind.RANK to item.effectiveRawId
-                PlaySource.Kind.PLAYLIST, PlaySource.Kind.RADIO -> HomeCardKind.PLAYLIST to PlaylistId.of(MusicPlatform.KUGOU, item.effectiveRawId).canonical
-            }
-            val resolved = if (item.kind == PlaySource.Kind.PLAYLIST && externalStore != null) {
-                val pid = PlaylistId.of(MusicPlatform.KUGOU, item.effectiveRawId)
-                val kugouPl = kugouPlaylists[pid.canonical]
-                val remoteCover = if (kugouPl != null) kugouPl.coverUrl else item.coverUrl
-                PlaylistCoverResolver.resolveKugouListCover(
-                    remoteCoverUrl = remoteCover,
-                    hasCustomCover = kugouPl?.hasCustomCover ?: false,
-                    remoteTrackCount = kugouPl?.trackCount ?: 1,
-                    remoteTopTrackAt = kugouPl?.remoteTopTrackAt ?: 0L,
-                    unifiedEntries = externalBundle.unifiedEntries[pid].orEmpty(),
-                    cachedMeta = externalBundle.coverMeta[pid]
+        if (showRecentPlay) {
+            val recentCards = data.kugouRecentPlaylists.take(KUGOU_RECENT_LIMIT).map { item ->
+                val (kind, entityId) = when (item.kind) {
+                    PlaySource.Kind.ALBUM -> HomeCardKind.ALBUM to com.lin0721.linmusic.core.platform.AlbumId.of(MusicPlatform.KUGOU, item.effectiveRawId).canonical
+                    PlaySource.Kind.RANK -> HomeCardKind.RANK to item.effectiveRawId
+                    PlaySource.Kind.PLAYLIST, PlaySource.Kind.RADIO -> HomeCardKind.PLAYLIST to PlaylistId.of(MusicPlatform.KUGOU, item.effectiveRawId).canonical
+                }
+                val resolved = if (item.kind == PlaySource.Kind.PLAYLIST && externalStore != null) {
+                    val pid = PlaylistId.of(MusicPlatform.KUGOU, item.effectiveRawId)
+                    val kugouPl = kugouPlaylists[pid.canonical]
+                    val remoteCover = if (kugouPl != null) kugouPl.coverUrl else item.coverUrl
+                    PlaylistCoverResolver.resolveKugouListCover(
+                        remoteCoverUrl = remoteCover,
+                        hasCustomCover = kugouPl?.hasCustomCover ?: false,
+                        remoteTrackCount = kugouPl?.trackCount ?: 1,
+                        remoteTopTrackAt = kugouPl?.remoteTopTrackAt ?: 0L,
+                        unifiedEntries = externalBundle.unifiedEntries[pid].orEmpty(),
+                        cachedMeta = externalBundle.coverMeta[pid]
+                    )
+                } else {
+                    ResolvedPlaylistCover(item.coverUrl, overlayLikedHeart = false)
+                }
+                HomeSectionCard(
+                    platform = MusicPlatform.KUGOU,
+                    entityId = entityId,
+                    kind = kind,
+                    title = item.name,
+                    coverUrl = resolved.coverUrl,
+                    overlayLikedHeart = resolved.overlayLikedHeart
                 )
-            } else {
-                ResolvedPlaylistCover(item.coverUrl, overlayLikedHeart = false)
             }
-            HomeSectionCard(
-                platform = MusicPlatform.KUGOU,
-                entityId = entityId,
-                kind = kind,
-                title = item.name,
-                coverUrl = resolved.coverUrl,
-                overlayLikedHeart = resolved.overlayLikedHeart
-            )
-        }
-        if (recentCards.isNotEmpty()) {
-            result += HomeSection.Quick(items = recentCards)
+            if (recentCards.isNotEmpty()) {
+                result += HomeSection.Quick(items = recentCards)
+            }
         }
 
         if (data.kugouDailySongs.isNotEmpty()) {

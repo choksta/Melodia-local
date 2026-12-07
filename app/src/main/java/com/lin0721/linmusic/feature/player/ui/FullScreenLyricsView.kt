@@ -85,6 +85,7 @@ fun FullScreenLyricsView(
     artist: String,
     coverUrl: String = "",
     songLink: String? = null,
+    qrUrl: String? = null,
     songId: Long? = null,
     base: Color,
     highlightColor: Color,
@@ -129,6 +130,7 @@ fun FullScreenLyricsView(
     val fullScreenLyricAlignment by settingsPreferences.fullScreenLyricAlignment.collectAsStateWithLifecycle(initialValue = "left")
     val fullScreenLyricSecondaryMode by settingsPreferences.fullScreenLyricSecondaryMode.collectAsStateWithLifecycle(initialValue = "translation")
     val fullScreenKaraokeAdvancedEffect by settingsPreferences.fullScreenKaraokeAdvancedEffect.collectAsStateWithLifecycle(initialValue = true)
+    val fullScreenLyricSpringScroll by settingsPreferences.fullScreenLyricSpringScroll.collectAsStateWithLifecycle(initialValue = false)
     val neteaseLyricsEnabled by settingsPreferences.neteaseLyricsEnabled.collectAsStateWithLifecycle(initialValue = true)
     val qqLyricsEnabled by settingsPreferences.qqLyricsEnabled.collectAsStateWithLifecycle(initialValue = true)
     val amllLyricsEnabled by settingsPreferences.amllLyricsEnabled.collectAsStateWithLifecycle(initialValue = true)
@@ -358,6 +360,7 @@ fun FullScreenLyricsView(
                         lineSpacing = fullScreenLyricLineSpacing,
                         secondarySpacing = fullScreenLyricSecondarySpacing,
                         advancedKaraokeEffect = fullScreenKaraokeAdvancedEffect,
+                        springScrollEnabled = fullScreenLyricSpringScroll,
                         isPlaying = isPlaying,
                         onSeek = handleSeek,
                         onLyricClick = { line ->
@@ -499,6 +502,10 @@ fun FullScreenLyricsView(
                 onAdvancedKaraokeEffectChange = { enabled ->
                     scope.launch { settingsPreferences.saveFullScreenKaraokeAdvancedEffect(enabled) }
                 },
+                springScroll = fullScreenLyricSpringScroll,
+                onSpringScrollChange = { enabled ->
+                    scope.launch { settingsPreferences.saveFullScreenLyricSpringScroll(enabled) }
+                },
                 neteaseLyricsEnabled = neteaseLyricsEnabled,
                 onNeteaseLyricsEnabledChange = { enabled ->
                     scope.launch { settingsPreferences.saveNeteaseLyricsEnabled(enabled) }
@@ -536,6 +543,7 @@ fun FullScreenLyricsView(
                 coverUrl = coverUrl,
                 durationMs = duration,
                 songLink = songLink,
+                qrUrl = qrUrl,
                 songId = songId,
                 onDismiss = { showShareSheet = false },
                 onNavigateToPrivateChat = onNavigateToPrivateChat

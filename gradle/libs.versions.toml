@@ -15,6 +15,7 @@ koin = "4.0.0"
 coil = "3.3.0"
 # 与 Compose BOM 2026.02.01（Compose 1.10）同代，且兼容 Kotlin 2.2.x
 composeMultiplatform = "1.10.3"
+glance = "1.2.0"
 media3 = "1.11.1"
 media = "1.7.0"
 haze = "0.6.2"
@@ -32,7 +33,6 @@ commonsCompress = "1.28.0"
 xz = "1.12"
 imageCropper = "4.7.0"
 zxing = "3.5.3"
-bouncycastle = "1.85.2"
 workManager = "2.10.1"
 documentfile = "1.0.1"
 taglib = "1.0.5"
@@ -45,10 +45,9 @@ profileinstaller = "1.4.1"
 baselineprofile = "1.5.0"
 benchmarkMacroJunit4 = "1.5.0"
 uiautomator = "2.3.0"
+testRetry = "1.6.6"
 
 [libraries]
-bouncycastle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
-
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutinesTest" }
@@ -81,6 +80,7 @@ androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "u
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 androidx-datastore-preferences-core = { group = "androidx.datastore", name = "datastore-preferences-core", version.ref = "datastore" }
 
@@ -151,3 +151,4 @@ compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMu
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+gradle-test-retry = { id = "org.gradle.test-retry", version.ref = "testRetry" }

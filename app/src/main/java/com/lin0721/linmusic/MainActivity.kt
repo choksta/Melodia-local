@@ -15,17 +15,24 @@ import com.lin0721.linmusic.core.plugin.PluginRepository
 import com.lin0721.linmusic.core.plugin.LocalPlayerLayouts
 import android.Manifest
 import android.app.UiModeManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
+import android.service.quicksettings.TileService
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalUriHandler
 import com.lin0721.linmusic.core.preferences.ThemeMode
 import com.lin0721.linmusic.core.preferences.ThemeSettings
 import com.lin0721.linmusic.core.ui.skin.SkinImageCodec
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.AppLanguage
+import com.lin0721.linmusic.core.i18n.LocalStrings
 import com.lin0721.linmusic.core.ui.font.FontRepository
+import com.lin0721.linmusic.core.ui.font.FontRole
+import java.util.Locale
 import com.lin0721.linmusic.core.ui.skin.SkinRepository
 import com.lin0721.linmusic.core.ui.skin.ActiveSkin
 import com.lin0721.linmusic.core.ui.skin.withBackdrop
@@ -34,6 +41,7 @@ import com.lin0721.linmusic.core.ui.theme.LocalMelodiaPalette
 import com.lin0721.linmusic.core.ui.theme.ThemeRevealHost
 import com.lin0721.linmusic.feature.recognition.service.ACTION_OPEN_RECOGNITION_RESULT
 import com.lin0721.linmusic.feature.recognition.service.PlaybackRecognitionState
+import com.lin0721.linmusic.feature.recognition.service.RecognitionTileService
 import com.lin0721.linmusic.core.deeplink.NeteaseLink
 import com.lin0721.linmusic.core.deeplink.ClipboardLink
 import com.lin0721.linmusic.core.deeplink.SongLinkRequests
@@ -60,7 +68,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.lin0721.linmusic.core.player.ACTION_OPEN_PLAYER_PAGE
 import com.lin0721.linmusic.core.player.ACTION_OPEN_SLEEP_TIMER_FROM_NOTIFICATION
+import com.lin0721.linmusic.core.player.PlayerPageRequests
 import com.lin0721.linmusic.core.player.FloatingLyricService
 import com.lin0721.linmusic.core.player.SleepTimerRequests
 import com.lin0721.linmusic.core.player.floatinglyric.ACTION_OPEN_LYRIC_SETTINGS
@@ -94,6 +104,7 @@ class MainActivity : ComponentActivity() {
     private val playbackRecognitionState: PlaybackRecognitionState by inject()
     private val floatingLyricRequests: FloatingLyricRequests by inject()
     private val sleepTimerRequests: SleepTimerRequests by inject()
+    private val playerPageRequests: PlayerPageRequests by inject()
     private val songLinkRequests: SongLinkRequests by inject()
     private val userPreferences: UserPreferences by inject()
 
@@ -119,6 +130,11 @@ class MainActivity : ComponentActivity() {
     // 覆盖配置里的 dp 尺寸是创建时的快照，旋转等配置变化后会过期，重建以按新配置重新换算
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val systemTag = newConfig.locales.get(0)?.toLanguageTag() ?: Locale.getDefault().toLanguageTag()
+        lifecycleScope.launch {
+            val language = runCatching { settingsPreferences.appLanguage.first() }.getOrDefault(AppLanguage.SYSTEM)
+            AppI18n.update(language, systemTag)
+        }
         if (appliedUiScalePercent != UiScale.DEFAULT_PERCENT) recreate()
     }
 
@@ -165,6 +181,7 @@ class MainActivity : ComponentActivity() {
         val initialSkin = runCatching { runBlocking { skinRepository.load(initialThemeSettings.skinId(initialDark), initialDark) } }.getOrNull()
 
         setContent {
+            val currentStrings by AppI18n.stringsFlow.collectAsState()
             val themeSettings by settingsPreferences.themeSettings.collectAsState(initial = initialThemeSettings)
             val onboardingCompleted by remember {
                 userPreferences.onboardingCompleted.map<Boolean, Boolean?> { it }
@@ -185,16 +202,28 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) { pluginCommands.notices.messages.collect(ToastManager::showToast) }
             LaunchedEffect(Unit) {
                 fontRepository.fallbackEvents.collect { event ->
-                    ToastManager.showToast("${event.role.label}字体「${event.fontName ?: event.fontId}」${event.reason}，已回退")
+                    val strings = AppI18n.current
+                    val roleLabel = when (event.role) {
+                        FontRole.GLOBAL -> strings.settings.fontRoleGlobal
+                        FontRole.TITLE -> strings.settings.fontRoleTitle
+                        FontRole.LYRICS -> strings.settings.fontRoleLyrics
+                        FontRole.NUMBERS -> strings.settings.fontRoleNumbers
+                    }
+                    ToastManager.showToast(
+                        strings.common.fontFallbackToast(roleLabel, event.fontName ?: event.fontId, event.reason)
+                    )
                 }
             }
             val uriHandler = LocalUriHandler.current
             LaunchedEffect(Unit) {
                 pluginCommands.links.opens.collect { url ->
-                    runCatching { uriHandler.openUri(url) }.onFailure { ToastManager.showToast("无法打开浏览器") }
+                    runCatching { uriHandler.openUri(url) }.onFailure {
+                        ToastManager.showToast(AppI18n.current.common.cannotOpenBrowser)
+                    }
                 }
             }
             CompositionLocalProvider(
+                LocalStrings provides currentStrings,
                 LocalCurrentAccountPlatform provides currentAccountPlatform,
                 LocalUiMotion provides uiMotion,
                 LocalPredictiveBackEnabled provides isPredictiveBackEnabled,
@@ -239,13 +268,29 @@ class MainActivity : ComponentActivity() {
         handleLaunchIntent(intent)
     }
 
-    // 识曲结果通知、悬浮歌词设置与通知栏定时关闭按钮拉起：交给界面层打开对应页面
+    // 识曲结果通知、快捷设置磁贴长按、悬浮歌词设置、通知栏定时关闭按钮与桌面小组件拉起：交给界面层打开对应页面
     private fun handleLaunchIntent(intent: Intent?) {
         when (intent?.action) {
             ACTION_OPEN_RECOGNITION_RESULT -> playbackRecognitionState.requestOpenResult()
+            TileService.ACTION_QS_TILE_PREFERENCES -> handleTilePreferencesIntent(intent)
             ACTION_OPEN_LYRIC_SETTINGS -> floatingLyricRequests.requestOpenSettings()
             ACTION_OPEN_SLEEP_TIMER_FROM_NOTIFICATION -> sleepTimerRequests.requestOpenTimer()
+            ACTION_OPEN_PLAYER_PAGE -> playerPageRequests.requestOpenPlayer()
             Intent.ACTION_VIEW, Intent.ACTION_SEND -> handleSongLink(intent)
+        }
+    }
+
+    private fun handleTilePreferencesIntent(intent: Intent) {
+        val component = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME)
+        }
+        val matchesTile = component == null ||
+            (component.packageName == packageName && component.className == RecognitionTileService::class.java.name)
+        if (matchesTile) {
+            playbackRecognitionState.requestOpenPage()
         }
     }
 
@@ -266,7 +311,7 @@ class MainActivity : ComponentActivity() {
         }
         val shortLink = NeteaseLink.shortLink(text)
         if (shortLink == null) {
-            ToastManager.showToast("暂不支持该链接或链接已失效")
+            ToastManager.showToast(AppI18n.current.common.unsupportedOrExpiredLink)
             return
         }
         lifecycleScope.launch {
@@ -278,7 +323,7 @@ class MainActivity : ComponentActivity() {
                 }
                 songLinkRequests.request(target)
             } else {
-                ToastManager.showToast("暂不支持该链接或链接已失效")
+                ToastManager.showToast(AppI18n.current.common.unsupportedOrExpiredLink)
             }
         }
     }
@@ -374,7 +419,7 @@ class MainActivity : ComponentActivity() {
         }
         android.widget.Toast.makeText(
             this,
-            "请开启悬浮窗权限以显示桌面歌词",
+            AppI18n.current.common.overlayPermissionRequiredForDesktopLyric,
             android.widget.Toast.LENGTH_LONG
         ).show()
         startActivity(

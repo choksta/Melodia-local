@@ -53,12 +53,14 @@ import com.lin0721.linmusic.R
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.player.domain.LyricLine
+import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.share.LyricShareSelection
 import com.lin0721.linmusic.core.share.ShareCardBackground
 import com.lin0721.linmusic.core.share.ShareCardKind
 import com.lin0721.linmusic.core.share.ShareCardMessageCodec
 import com.lin0721.linmusic.core.share.ShareCardRatio
 import com.lin0721.linmusic.core.share.ShareCardStyle
+import com.lin0721.linmusic.core.share.SongShareLink
 import com.lin0721.linmusic.core.share.ui.ShareCardArt
 import com.lin0721.linmusic.core.share.ui.ShareCardExportSurface
 import com.lin0721.linmusic.core.share.ui.ShareCardTypography
@@ -77,6 +79,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 
 private const val TAG = "LyricShareSheet"
 private const val SENT_NOTICE_DURATION_MS = 2500L
@@ -135,18 +138,25 @@ fun rememberShareCardArt(coverUrl: String?, coverSizePx: Int = 1080): ShareCardA
 fun TrackShareCardSheet(
     track: Track,
     isNetease: Boolean = track.id > 0L,
+    songLink: String? = null,
+    qrUrl: String? = null,
     onDismiss: () -> Unit,
     onNavigateToPrivateChat: (Long) -> Unit = {}
 ) {
     val shareSongId = track.id.takeIf { isNetease && it > 0L }
+    val artistText = track.ar.joinToString(" / ") { it.name }
+    val resolvedSongLink = songLink?.takeIf { it.isNotBlank() } ?: shareSongId?.let(SongShareLink::netease)
+    val resolvedQrUrl = qrUrl?.takeIf { it.isNotBlank() }
+        ?: SongShareLink.qrShareUrlFromLink(resolvedSongLink, track.name, artistText)
     LyricShareSheet(
         lyrics = emptyList(),
         currentIndex = 0,
         title = track.name,
-        artist = track.ar.joinToString(" / ") { it.name },
+        artist = artistText,
         coverUrl = track.al.picUrl,
         durationMs = track.dt,
-        songLink = shareSongId?.let { "https://music.163.com/song?id=$it" },
+        songLink = resolvedSongLink,
+        qrUrl = resolvedQrUrl,
         songId = shareSongId,
         initialKind = ShareCardKind.SONG,
         onDismiss = onDismiss,
@@ -165,6 +175,7 @@ fun LyricShareSheet(
     coverUrl: String,
     durationMs: Long,
     songLink: String? = null,
+    qrUrl: String? = null,
     songId: Long? = null,
     initialKind: ShareCardKind = ShareCardKind.LYRIC,
     onDismiss: () -> Unit,
@@ -175,6 +186,19 @@ fun LyricShareSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val hasLyrics = remember(lyrics) { lyrics.any { LyricShareSelection.isSelectable(it) } }
     val validSongId = songId?.takeIf { it > 0L }
+    val validSongLink = songLink?.takeIf { it.isNotBlank() }
+    val validQrUrl = remember(qrUrl, validSongLink, title, artist) {
+        qrUrl?.takeIf { it.isNotBlank() }
+            ?: SongShareLink.qrShareUrlFromLink(validSongLink, title, artist)
+    }
+    val settingsPreferences: SettingsPreferences = koinInject()
+    val persistedShareWithLink by settingsPreferences.shareImageWithLink.collectAsStateWithLifecycle(initialValue = false)
+    // 本地乐观状态，避免快速切换开关或立即导出时读到尚未落盘的旧值
+    var showQrCode by remember { mutableStateOf(persistedShareWithLink) }
+    LaunchedEffect(persistedShareWithLink) {
+        showQrCode = persistedShareWithLink
+    }
+    val activeQrUrl = validQrUrl?.takeIf { showQrCode }
     val shareToFriendViewModel: ShareToFriendViewModel = koinViewModel()
     val friendUiState by shareToFriendViewModel.uiState.collectAsStateWithLifecycle()
     var showFriendSheet by remember { mutableStateOf(false) }
@@ -261,7 +285,11 @@ fun LyricShareSheet(
                     )
                     ExportAction.SHARE -> {
                         val uri = ShareCardImages.writeShareFile(context, bitmap, name)
-                        if (uri != null) ShareCardImages.launchShare(context, uri) else ToastManager.showToast("生成图片失败")
+                        if (uri != null) {
+                            ShareCardImages.launchShare(context, uri)
+                        } else {
+                            ToastManager.showToast("生成图片失败")
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -350,7 +378,7 @@ fun LyricShareSheet(
                     }
                 }
         ) {
-            ShareCardExportSurface(capture, content, style, background, ratio, art, typography)
+            ShareCardExportSurface(capture, content, style, background, ratio, art, typography, qrUrl = activeQrUrl)
             AnimatedContent(
                 targetState = step,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -389,7 +417,13 @@ fun LyricShareSheet(
                         typography = typography,
                         blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && art.cover != null,
                         exporting = exporting,
-                        songLink = songLink,
+                        songLink = validSongLink,
+                        qrUrl = validQrUrl,
+                        showQrCode = showQrCode,
+                        onShowQrCodeChange = { enabled ->
+                            showQrCode = enabled
+                            scope.launch { settingsPreferences.saveShareImageWithLink(enabled) }
+                        },
                         showFriendBar = validSongId != null,
                         friendUiState = friendUiState,
                         sentNotice = sentNotice,

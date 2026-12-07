@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,10 +46,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -59,6 +62,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -80,6 +84,9 @@ import com.lin0721.linmusic.core.model.Album
 import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.player.NowPlaying
 import com.lin0721.linmusic.core.player.PlaybackController
+import com.lin0721.linmusic.core.player.QueueSourceDestination
+import com.lin0721.linmusic.core.player.SimilarRoamingController
+import com.lin0721.linmusic.core.player.resolveQueueSourceDestination
 import com.lin0721.linmusic.core.player.domain.LyricLine
 import com.lin0721.linmusic.core.ui.font.LocalMelodiaFonts
 import com.lin0721.linmusic.core.plugin.HostAction
@@ -117,9 +124,11 @@ import com.lin0721.linmusic.desktop.ui.palette.ImmersiveSurface
 import com.lin0721.linmusic.desktop.ui.palette.LocalImmersiveColors
 import com.lin0721.linmusic.desktop.ui.palette.rememberLyricsViewColors
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
+import com.lin0721.linmusic.desktop.ui.shell.openQueueSource
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.theme.DesktopDimens
 import com.lin0721.linmusic.desktop.ui.track.artistLinks
+import com.lin0721.linmusic.feature.player.presentation.LyricSpringEngine
 import com.lin0721.linmusic.feature.player.presentation.LyricsPlaceholder
 import com.lin0721.linmusic.feature.player.presentation.hasSecondaryText
 import com.lin0721.linmusic.feature.player.presentation.isActiveLine
@@ -127,8 +136,10 @@ import com.lin0721.linmusic.feature.player.presentation.lyricsPlaceholder
 import com.lin0721.linmusic.feature.player.presentation.secondaryText
 import com.lin0721.linmusic.feature.player.ui.PlayerViewModel
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
+import com.lin0721.linmusic.core.ui.icons.ChevronRight
 import com.lin0721.linmusic.core.ui.icons.CloseFullscreen
 import com.lin0721.linmusic.core.ui.icons.Fullscreen
 import com.lin0721.linmusic.core.ui.icons.FullscreenExit
@@ -260,6 +271,19 @@ private fun LyricsViewContent(
     val immersive = rememberLyricsViewColors(base)
     val hasTranslation = remember(lines) { hasSecondaryText(lines, "translation") }
     val hasRoma = remember(lines) { hasSecondaryText(lines, "roma") }
+    val playSource by controller.playSource.collectAsState()
+    val playContext by controller.playContext.collectAsState()
+    val currentQueueItem by controller.currentQueueItem.collectAsState()
+    val sourceDestination = remember(playSource, playContext, currentQueueItem) {
+        if (playContext == PlaybackController.CONTEXT_PERSONAL_FM ||
+            playContext == PlaybackController.CONTEXT_INTELLIGENCE ||
+            playContext == SimilarRoamingController.CONTEXT_ROAMING
+        ) {
+            null
+        } else {
+            resolveQueueSourceDestination(playSource, playContext, currentQueueItem)
+        }
+    }
 
     var settingsOpen by remember { mutableStateOf(false) }
     // 右键更多菜单的窗口坐标
@@ -401,6 +425,7 @@ private fun LyricsViewContent(
                                         track = shown.track,
                                         album = if (isCurrentPage) album else null,
                                         artists = if (isCurrentPage) artists else emptyList(),
+                                        sourceDestination = if (isCurrentPage) sourceDestination else null,
                                         onClose = onClose,
                                         modifier = Modifier.drawBehind {
                                             if (headerShadowAlpha <= 0f) return@drawBehind
@@ -491,6 +516,7 @@ private fun HeaderTrackInfo(
     track: NowPlaying,
     album: Album?,
     artists: List<Artist>,
+    sourceDestination: QueueSourceDestination?,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -521,7 +547,48 @@ private fun HeaderTrackInfo(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (sourceDestination != null) {
+                SourceLink(
+                    destination = sourceDestination,
+                    onClick = {
+                        navigator.openQueueSource(sourceDestination)
+                        onClose()
+                    }
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun SourceLink(destination: QueueSourceDestination, onClick: () -> Unit) {
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val tint = LocalImmersiveColors.current.content.copy(alpha = if (hovered) 0.9f else 0.58f)
+    Row(
+        modifier = Modifier
+            .padding(top = 2.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .hoverable(hoverSource)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "播放自 ${destination.label}",
+            color = tint,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textDecoration = if (hovered) TextDecoration.Underline else TextDecoration.None,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Icon(
+            MelodiaIcons.ChevronRight,
+            contentDescription = "前往来源页面",
+            tint = tint,
+            modifier = Modifier.padding(start = 2.dp).size(14.dp)
+        )
     }
 }
 
@@ -639,7 +706,32 @@ private fun LyricsList(
         val sidePadding = maxWidth * ((1f - COLUMN_WIDTH_FRACTION) / 2f)
         val topPadding = maxHeight * ANCHOR_FRACTION
         val bottomPadding = maxHeight * (1f - ANCHOR_FRACTION)
-        val edgeFadePx = with(LocalDensity.current) { EdgeFade.toPx() }
+        val density = LocalDensity.current
+        val edgeFadePx = with(density) { EdgeFade.toPx() }
+        val lineSpacingPx = with(density) { settings.lineSpacing.coerceAtLeast(0).dp.toPx() }
+        val motion = LocalUiMotion.current
+        val motionEnabled = motion.enabled
+        val springEnabled = motionEnabled && settings.springScroll
+        val springEngine = remember { LyricSpringEngine() }
+        var springFrameTick by remember { mutableLongStateOf(0L) }
+        var springAnimating by remember { mutableStateOf(false) }
+        var previousLines by remember { mutableStateOf<List<LyricLine>?>(null) }
+
+        val resetSpring: () -> Unit = {
+            val wasActive = springEngine.isActive || springAnimating
+            springEngine.reset()
+            springAnimating = false
+            if (wasActive) {
+                springFrameTick++
+            }
+        }
+        val startSpring: () -> Unit = {
+            springFrameTick++
+            if (springEngine.isActive) {
+                springAnimating = true
+            }
+        }
+
         // item.offset 不含顶部 contentPadding，加回后才是相对列表顶边的位置
         val scrolledUnderHeader by remember(listState, edgeFadePx) {
             derivedStateOf {
@@ -652,6 +744,30 @@ private fun LyricsList(
             if (!frozen) onScrolledUnderHeaderChange(scrolledUnderHeader)
         }
 
+        LaunchedEffect(lines) {
+            resetSpring()
+        }
+        LaunchedEffect(frozen) {
+            if (frozen) resetSpring()
+        }
+        LaunchedEffect(springEnabled) {
+            if (!springEnabled) resetSpring()
+        }
+        LaunchedEffect(springAnimating) {
+            if (!springAnimating) return@LaunchedEffect
+            while (true) {
+                val active = withFrameNanos { frameNanos ->
+                    val stillActive = springEngine.step(frameNanos)
+                    springFrameTick++
+                    stillActive
+                }
+                if (!active) {
+                    springAnimating = false
+                    break
+                }
+            }
+        }
+
         LaunchedEffect(interactionTick) {
             if (interactionTick > 0) {
                 delay(RESUME_FOLLOW_MS)
@@ -659,13 +775,37 @@ private fun LyricsList(
             }
         }
         // 内容区顶部留出锚点高度，滚到某行即让它落在锚点处
-        LaunchedEffect(primaryIndex, following, lines, frozen) {
+        LaunchedEffect(primaryIndex, following, lines, frozen, motionEnabled, springEnabled) {
             if (frozen || !following) return@LaunchedEffect
+            val linesChanged = lines !== previousLines
+            if (linesChanged) {
+                previousLines = lines
+                resetSpring()
+            }
             // 新歌前奏或歌词重载时当前行尚未开始：回到顶部，否则停在上一首的位置
-            if (primaryIndex < 0) {
-                if (lines.isNotEmpty()) listState.animateScrollToItem(0)
-            } else if (primaryIndex in lines.indices) {
-                listState.animateScrollToItem(primaryIndex)
+            val targetIndex = when {
+                primaryIndex < 0 -> if (lines.isNotEmpty()) 0 else -1
+                primaryIndex in lines.indices -> primaryIndex
+                else -> -1
+            }
+            if (targetIndex < 0) return@LaunchedEffect
+
+            if (!linesChanged && springEnabled) {
+                listState.springShiftScroll(
+                    targetIndex = targetIndex,
+                    lineSpacingPx = lineSpacingPx,
+                    springEngine = springEngine,
+                    onResetSpring = resetSpring,
+                    onSpringStarted = startSpring,
+                    fallbackScroll = { listState.animateScrollToItem(targetIndex) }
+                )
+            } else {
+                resetSpring()
+                if (motionEnabled) {
+                    listState.animateScrollToItem(targetIndex)
+                } else {
+                    motion.scrollToItem(listState, targetIndex)
+                }
             }
         }
 
@@ -676,6 +816,7 @@ private fun LyricsList(
                 .onPointerEvent(PointerEventType.Scroll) {
                     following = false
                     interactionTick++
+                    resetSpring()
                 },
             verticalArrangement = Arrangement.spacedBy(settings.lineSpacing.dp),
             contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = topPadding, bottom = bottomPadding)
@@ -683,6 +824,13 @@ private fun LyricsList(
             itemsIndexed(lines, key = { index, line -> lyricLineKey(index, line) }) { index, line ->
                 // 纯音乐段的空白占位行不占用位置
                 if (line.text.isBlank()) return@itemsIndexed
+                val springOffsetProvider = remember(index, springEngine) {
+                    {
+                        @Suppress("UNUSED_VARIABLE")
+                        val tick = springFrameTick
+                        springEngine.offsetOf(index)
+                    }
+                }
                 LyricsRow(
                     line = line,
                     active = isActiveLine(index, primaryIndex, activeIndices),
@@ -690,13 +838,88 @@ private fun LyricsList(
                     settings = settings,
                     isPlaying = isPlaying,
                     clock = clock,
+                    springOffsetProvider = springOffsetProvider,
                     onClick = {
+                        resetSpring()
                         following = true
                         onSeek(line.timeMs)
                     }
                 )
             }
         }
+    }
+}
+
+// 合理跨度内瞬时滚动列表，并交给弹簧物理引擎按行错峰弹性归位；大跨度跳转回退常规滚动
+private suspend fun LazyListState.springShiftScroll(
+    targetIndex: Int,
+    lineSpacingPx: Float,
+    springEngine: LyricSpringEngine,
+    onResetSpring: () -> Unit,
+    onSpringStarted: () -> Unit,
+    fallbackScroll: suspend () -> Unit
+) {
+    val layoutInfo = this.layoutInfo
+    if (layoutInfo.totalItemsCount == 0 || targetIndex !in 0 until layoutInfo.totalItemsCount) return
+    val viewportHeightPx = layoutInfo.viewportSize.height.toFloat()
+    val visibleItems = layoutInfo.visibleItemsInfo
+    if (visibleItems.isEmpty() || viewportHeightPx <= 0f) {
+        onResetSpring()
+        fallbackScroll()
+        return
+    }
+
+    val visibleItem = visibleItems.find { it.index == targetIndex }
+    val initialDelta = if (visibleItem != null) {
+        visibleItem.offset.toFloat()
+    } else {
+        val first = visibleItems.first()
+        val last = visibleItems.last()
+        when (targetIndex) {
+            last.index + 1 -> last.offset + last.size + lineSpacingPx
+            first.index - 1 -> first.offset - first.size - lineSpacingPx
+            else -> null
+        }
+    }
+
+    if (initialDelta == null || abs(initialDelta) > viewportHeightPx * 1.2f) {
+        onResetSpring()
+        fallbackScroll()
+        return
+    }
+
+    if (abs(initialDelta) <= 1f) return
+
+    val preScrollPositions = visibleItems.associate { it.index to it.offset.toFloat() }
+    var totalConsumed = 0f
+    this.scroll {
+        totalConsumed += scrollBy(initialDelta)
+        // 目标行刚进入视口时按真实尺寸补一次微调，避免行高估算偏差导致未对齐锚点
+        if (visibleItem == null) {
+            val landed = this@springShiftScroll.layoutInfo.visibleItemsInfo.find { it.index == targetIndex }
+            if (landed != null) {
+                val fineDelta = landed.offset.toFloat()
+                if (abs(fineDelta) > 1f) {
+                    totalConsumed += scrollBy(fineDelta)
+                }
+            }
+        }
+    }
+
+    if (abs(totalConsumed) > 0.5f) {
+        // 补齐滚后新入场的可见项，按总位移反推滚前位置，避免大跨度滚动时新行静止重叠
+        val mergedPositions = preScrollPositions.toMutableMap()
+        this.layoutInfo.visibleItemsInfo.forEach { item ->
+            if (item.index !in mergedPositions) {
+                mergedPositions[item.index] = item.offset.toFloat() + totalConsumed
+            }
+        }
+        springEngine.onScrollShift(
+            anchorIndex = targetIndex,
+            scrollDeltaPx = totalConsumed,
+            visibleItemPositions = mergedPositions
+        )
+        onSpringStarted()
     }
 }
 
@@ -708,6 +931,7 @@ private fun LyricsRow(
     settings: LyricsViewSettings,
     isPlaying: Boolean,
     clock: () -> Long,
+    springOffsetProvider: () -> Float = { 0f },
     onClick: () -> Unit
 ) {
     val hoverSource = remember { MutableInteractionSource() }
@@ -725,7 +949,12 @@ private fun LyricsRow(
     val fontSize = settings.fontSize.sp
 
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).hoverable(hoverSource).pointerHoverIcon(PointerIcon.Hand)
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { translationY = springOffsetProvider() }
+            .clip(RoundedCornerShape(8.dp))
+            .hoverable(hoverSource)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         horizontalAlignment = alignment.horizontal
     ) {

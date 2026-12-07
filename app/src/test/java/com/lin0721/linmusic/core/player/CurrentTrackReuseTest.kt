@@ -46,6 +46,7 @@ class CurrentTrackReuseTest {
     fun `personal fm and explicit resume position keep the full flow`() {
         assertFalse(reuse(playContext = PlaybackController.CONTEXT_PERSONAL_FM))
         assertFalse(reuse(startPositionMs = 5_000L))
+        assertTrue(reuse(playContext = PlaybackController.CONTEXT_PODCAST, startPositionMs = 5_000L))
     }
 
     @Test
@@ -53,5 +54,35 @@ class CurrentTrackReuseTest {
         assertFalse(reuse(loadedItem = null))
         assertFalse(reuse(target = null))
         assertFalse(reuse(loadedMediaId = null))
+    }
+
+    private fun samePending(
+        isPendingSwitch: Boolean = true,
+        pendingItem: QueueItem? = item(100),
+        target: QueueItem? = item(100),
+        playContext: String? = null,
+        startPositionMs: Long = 0L
+    ) = isSamePendingTrack(isPendingSwitch, pendingItem, target, playContext, startPositionMs)
+
+    @Test
+    fun `same pending track is detected`() {
+        assertTrue(samePending())
+    }
+
+    @Test
+    fun `pending detection rejects other song or platform`() {
+        val kugou = TrackId(com.lin0721.linmusic.core.source.MusicPlatform.KUGOU, "100")
+        assertFalse(samePending(target = item(101)))
+        assertFalse(samePending(target = item(100, kugou)))
+    }
+
+    @Test
+    fun `pending detection requires pending switch and plain click`() {
+        assertFalse(samePending(isPendingSwitch = false))
+        assertFalse(samePending(playContext = PlaybackController.CONTEXT_PERSONAL_FM))
+        assertFalse(samePending(startPositionMs = 5_000L))
+        assertTrue(samePending(playContext = PlaybackController.CONTEXT_PODCAST, startPositionMs = 5_000L))
+        assertFalse(samePending(pendingItem = null))
+        assertFalse(samePending(target = null))
     }
 }
