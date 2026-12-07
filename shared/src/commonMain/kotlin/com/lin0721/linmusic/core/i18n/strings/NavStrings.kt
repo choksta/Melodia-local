@@ -12,6 +12,7 @@ interface NavStrings {
     val tabDownloads: String
     val tabCloud: String
     val tabProfile: String
+    val tabPrivateFm: String
 
     val localTabLibrary: String
     val localTabPlaylists: String

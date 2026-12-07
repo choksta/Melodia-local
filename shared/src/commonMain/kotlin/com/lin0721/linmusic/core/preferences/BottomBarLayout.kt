@@ -8,7 +8,9 @@ enum class BottomBarItem(val key: String, val title: String, val isRoute: Boolea
     LOCAL_MUSIC("local_music", "本地音乐", true),
     DOWNLOADS("downloads", "下载管理", true),
     CLOUD("cloud", "我的云盘", true),
-    PROFILE("profile", "个人主页", true);
+    PROFILE("profile", "个人主页", true),
+    // 私人 FM 没有独立路由页，界面就是全屏播放页：点它只负责把推荐流起起来（本地定制）
+    PRIVATE_FM("private_fm", "私人 FM", false);
 
     companion object {
         fun fromKey(key: String): BottomBarItem? = when (key) {
@@ -35,7 +37,8 @@ object BottomBarLayout {
         BottomBarItemSetting(BottomBarItem.LOCAL_MUSIC, false),
         BottomBarItemSetting(BottomBarItem.DOWNLOADS, false),
         BottomBarItemSetting(BottomBarItem.CLOUD, false),
-        BottomBarItemSetting(BottomBarItem.PROFILE, false)
+        BottomBarItemSetting(BottomBarItem.PROFILE, false),
+        BottomBarItemSetting(BottomBarItem.PRIVATE_FM, false)
     )
 
     fun encode(layout: List<BottomBarItemSetting>): String =

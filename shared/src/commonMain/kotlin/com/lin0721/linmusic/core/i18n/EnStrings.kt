@@ -129,6 +129,7 @@ object EnStrings : MelodiaStrings {
         override val tabDownloads = "Downloads"
         override val tabCloud = "Cloud"
         override val tabProfile = "Profile"
+        override val tabPrivateFm = "Private FM"
 
         override val localTabLibrary = "Library"
         override val localTabPlaylists = "Playlists"

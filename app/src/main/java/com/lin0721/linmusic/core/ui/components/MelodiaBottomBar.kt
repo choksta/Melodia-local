@@ -788,6 +788,8 @@ fun MelodiaNavigationBar(
     transparentBackground: Boolean = false,
     isLocalMode: Boolean = false,
     onOpenSidebar: () -> Unit = {},
+    // 私人 FM 不是路由页，点击只负责起推荐流并打开播放页（本地定制）
+    onOpenPersonalFm: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // 平板宽屏下用 MelodiaColors.Surface + 描边，避免和页面背景融为一体
@@ -836,37 +838,49 @@ fun MelodiaNavigationBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val navStrings = S.nav
-            val navItems = if (isLocalMode) {
-                listOf(
-                    Triple(navStrings.localTabLibrary, MelodiaIcons.LocalMusic, Screen.Home),
-                    Triple(navStrings.localTabPlaylists, MelodiaIcons.Library, Screen.LocalPlaylists),
-                    Triple(navStrings.localTabDownloads, MelodiaIcons.Download, Screen.Downloads),
-                    Triple(navStrings.localTabMe, MelodiaIcons.Person, Screen.MyProfile)
-                )
-            } else {
-                bottomBarLayout.filter { it.visible }.map { setting ->
-                    val label = setting.item.localizedTitle(navStrings)
-                    when (setting.item) {
-                        BottomBarItem.HOME -> Triple(label, MelodiaIcons.Home, Screen.Home)
-                        BottomBarItem.SEARCH -> Triple(label, MelodiaIcons.Search, Screen.Search)
-                        BottomBarItem.LIBRARY -> Triple(label, MelodiaIcons.Library, Screen.Library)
-                        BottomBarItem.LOCAL_MUSIC -> Triple(label, MelodiaIcons.LocalMusic, Screen.LocalMusic)
-                        BottomBarItem.DOWNLOADS -> Triple(label, MelodiaIcons.Download, Screen.Downloads)
-                        BottomBarItem.CLOUD -> Triple(label, MelodiaIcons.Cloud, Screen.Cloud)
-                        BottomBarItem.PROFILE -> Triple(label, MelodiaIcons.Person, Screen.MyProfile)
+            // screen 为 null 表示动作项（目前只有私人 FM）：不参与路由跳转，点击时起推荐流
+            val navItems: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, Screen?>> =
+                if (isLocalMode) {
+                    listOf(
+                        Triple(navStrings.localTabLibrary, MelodiaIcons.LocalMusic, Screen.Home),
+                        Triple(navStrings.localTabPlaylists, MelodiaIcons.Library, Screen.LocalPlaylists),
+                        Triple(navStrings.localTabDownloads, MelodiaIcons.Download, Screen.Downloads),
+                        Triple(navStrings.localTabMe, MelodiaIcons.Person, Screen.MyProfile)
+                    )
+                } else {
+                    bottomBarLayout.filter { it.visible }.map { setting ->
+                        val label = setting.item.localizedTitle(navStrings)
+                        when (setting.item) {
+                            BottomBarItem.HOME -> Triple(label, MelodiaIcons.Home, Screen.Home)
+                            BottomBarItem.SEARCH -> Triple(label, MelodiaIcons.Search, Screen.Search)
+                            BottomBarItem.LIBRARY -> Triple(label, MelodiaIcons.Library, Screen.Library)
+                            BottomBarItem.LOCAL_MUSIC -> Triple(label, MelodiaIcons.LocalMusic, Screen.LocalMusic)
+                            BottomBarItem.DOWNLOADS -> Triple(label, MelodiaIcons.Download, Screen.Downloads)
+                            BottomBarItem.CLOUD -> Triple(label, MelodiaIcons.Cloud, Screen.Cloud)
+                            BottomBarItem.PROFILE -> Triple(label, MelodiaIcons.Person, Screen.MyProfile)
+                            BottomBarItem.PRIVATE_FM -> Triple(label, MelodiaIcons.Radio, null)
+                        }
                     }
                 }
-            }
 
             navItems.forEach { (label, icon, targetScreen) ->
+                val isFmAction = !isLocalMode && targetScreen == null
                 val isSidebarAction = isLocalMode && targetScreen == Screen.MyProfile
-                val isSelected = if (isSidebarAction) false else activeTab?.let { it == targetScreen } ?: (currentScreen == targetScreen)
+                val isSelected = if (isFmAction || isSidebarAction) {
+                    false
+                } else {
+                    targetScreen?.let { it == activeTab } ?: (currentScreen == targetScreen)
+                }
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .pressable(MelodiaPress.Tab) {
-                            if (isSidebarAction) onOpenSidebar() else onNavigate(targetScreen)
+                            when {
+                                isFmAction -> onOpenPersonalFm()
+                                isSidebarAction -> onOpenSidebar()
+                                targetScreen != null -> onNavigate(targetScreen)
+                            }
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -901,6 +915,7 @@ internal fun BottomBarItem.localizedTitle(nav: NavStrings): String = when (this)
     BottomBarItem.DOWNLOADS -> nav.tabDownloads
     BottomBarItem.CLOUD -> nav.tabCloud
     BottomBarItem.PROFILE -> nav.tabProfile
+    BottomBarItem.PRIVATE_FM -> nav.tabPrivateFm
 }
 
 // 插件迷你条用到的歌词与绑定状态；只在有插件布局时读取，和播放页共用同一个 PlayerViewModel

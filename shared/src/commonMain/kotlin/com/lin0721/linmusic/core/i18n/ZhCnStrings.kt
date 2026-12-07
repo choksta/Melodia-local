@@ -128,6 +128,7 @@ object ZhCnStrings : MelodiaStrings {
         override val tabDownloads = "下载管理"
         override val tabCloud = "我的云盘"
         override val tabProfile = "个人主页"
+        override val tabPrivateFm = "私人 FM"
 
         override val localTabLibrary = "曲库"
         override val localTabPlaylists = "歌单"

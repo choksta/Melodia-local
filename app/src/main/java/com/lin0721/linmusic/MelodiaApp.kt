@@ -1229,6 +1229,14 @@ fun MelodiaApp() {
                             bottomBarGradient = bottomBarGradient,
                             isLocalMode = browsePlatform == MusicPlatform.LOCAL,
                             onOpenSidebar = { sidebar.open() },
+                            // 底栏的私人 FM 入口：与侧栏同一套起流逻辑，只是不必收起侧栏
+                            onOpenPersonalFm = {
+                                if (playContext != PlaybackController.CONTEXT_PERSONAL_FM) {
+                                    ToastManager.showToast("正在挑选歌曲…")
+                                }
+                                openPlayerOnFmStart = true
+                                viewModel.startPersonalFm()
+                            },
                             activeTab = navigation.activeTab,
                             onOverlayHeightChanged = { bottomOverlayHeight = it }
                         )

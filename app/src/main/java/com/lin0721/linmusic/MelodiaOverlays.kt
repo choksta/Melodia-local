@@ -138,6 +138,7 @@ fun MelodiaBottomOverlay(
     bottomBarGradient: Boolean = false,
     isLocalMode: Boolean = false,
     onOpenSidebar: () -> Unit = {},
+    onOpenPersonalFm: () -> Unit = {},
     activeTab: Screen? = null,
     onOverlayHeightChanged: (Dp) -> Unit = {}
 ) {
@@ -194,6 +195,7 @@ fun MelodiaBottomOverlay(
                                     expanded = true,
                                     isLocalMode = isLocalMode,
                                     onOpenSidebar = onOpenSidebar,
+                                    onOpenPersonalFm = onOpenPersonalFm,
                                     modifier = Modifier
                                         .then(
                                             if (isPanelDocked) Modifier.widthIn(max = ExpandedNavigationBarMaxWidth)
@@ -324,7 +326,8 @@ fun MelodiaBottomOverlay(
                                 activeTab = activeTab,
                                 transparentBackground = gradientActive,
                                 isLocalMode = isLocalMode,
-                                onOpenSidebar = onOpenSidebar
+                                onOpenSidebar = onOpenSidebar,
+                                onOpenPersonalFm = onOpenPersonalFm
                             )
                         }
                     }

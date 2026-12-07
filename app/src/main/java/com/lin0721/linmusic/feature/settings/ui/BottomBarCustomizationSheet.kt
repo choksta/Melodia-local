@@ -311,4 +311,5 @@ fun bottomBarItemIcon(item: BottomBarItem): ImageVector = when (item) {
     BottomBarItem.DOWNLOADS -> MelodiaIcons.Download
     BottomBarItem.CLOUD -> MelodiaIcons.Cloud
     BottomBarItem.PROFILE -> MelodiaIcons.Person
+    BottomBarItem.PRIVATE_FM -> MelodiaIcons.Radio
 }
