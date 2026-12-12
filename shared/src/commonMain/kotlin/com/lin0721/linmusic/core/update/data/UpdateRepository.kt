@@ -26,19 +26,13 @@ class UpdateRepository(
                 .filter { allowPrerelease || !it.prerelease }
                 .mapNotNull { dto ->
                     val versionCode = resolveVersionCode(dto) ?: return@mapNotNull null
-                    val apkAsset = dto.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
                     UpdateInfo(
                         versionName = dto.tagName,
                         versionCode = versionCode,
                         isPrerelease = dto.prerelease,
                         changelog = stripMarkers(dto.body),
-                        releasePageUrl = dto.htmlUrl.ifBlank { releasesUrl + "/tag/" + dto.tagName },
-                        apkUrl = apkAsset?.browserDownloadUrl?.ifBlank { null },
-                        apkAssetApiUrl = apkAsset?.id
-                            ?.takeIf { it > 0L }
-                            ?.let { "https://api.github.com/repos/$owner/$repo/releases/assets/$it" },
-                        apkSizeBytes = apkAsset?.size ?: 0L,
-                        apkFileName = apkAsset?.name?.ifBlank { null }
+                        // 更新只负责把人送到对应版本的 GitHub Release 页，不再解析安装包
+                        releasePageUrl = dto.htmlUrl.ifBlank { releasesUrl + "/tag/" + dto.tagName }
                     )
                 }
                 .maxByOrNull { it.versionCode }

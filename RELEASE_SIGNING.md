@@ -36,6 +36,11 @@ RELEASE_KEY_PASSWORD=你的密钥密码
 
 ## CI 配置
 
+> **本仓库的日常发版不走 CI**：用 `python .github/scripts/publish_local.py <tag>`，
+> 见 [AGENTS.md](AGENTS.md)。下面这套 CI 配置属上游流水线，推 tag 时仍会自动跑一遍、
+> 用 Secrets 里的 keystore 重新构建并覆盖同一个 Release，与本地脚本重复。
+> 保留是为了兼容，是否停用待定。
+
 `.github/workflows/release.yml` 在推送 `v*.*.*` 形式的 tag 时触发正式签名构建
 并发布 GitHub Release，需要在仓库 Settings → Secrets and variables → Actions
 下配置以下 4 个 Repository secrets：

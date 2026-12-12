@@ -1,0 +1,20 @@
+feat(update): 应用内更新改为跳转对应 Release 页
+
+用户要求把更新行为从「应用内下载并安装」改为「打开该版本的 GitHub Release 页」。
+
+改动：
+- UpdateDialog 采用上游的跳转实现：主按钮为「前往下载」，点击打开
+  `info.releasePageUrl`（即该 release 的 html_url），成功后关闭对话框；
+  打开失败时提示「请到 GitHub 发布页手动下载」
+- 删除 UpdateInstaller.kt（下载/续传/安装调起的全部实现，约 300 行，已无调用方）
+- UpdateInfo 回退为上游的 5 字段模型（versionName / versionCode / isPrerelease /
+  changelog / releasePageUrl），移除 apkUrl / apkAssetApiUrl / apkSizeBytes / apkFileName
+  与 canInstallInApp
+- GithubReleaseDto 的 asset 回退上游字段（移除 id / size）
+- UpdateRepository 不再解析 APK 资产，只构造 releasePageUrl
+- AndroidManifest 移除 REQUEST_INSTALL_PACKAGES 权限（不再需要调起系统安装器）
+
+验证（设备 fe082c2f）：
+debug 包（versionCode=1）触发更新 → 对话框显示「发现新版本 v2.1.68」「前往下载」→
+点击后浏览器打开 https://github.com/choksta/melodia-local/releases/tag/v2.1.68 ，
+URL 与该版本精确对应；随后装回 2.1.69 正式包。
