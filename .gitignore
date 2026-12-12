@@ -68,5 +68,6 @@ desktopApp/native/
 #其他
 
 spotify_desktop_extracted/
-spotify_extracted/.commitmsg.txt
+spotify_extracted/
+.commitmsg.txt
 *.log
