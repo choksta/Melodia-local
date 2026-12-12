@@ -1,5 +1,7 @@
 package com.lin0721.linmusic.desktop.ui.track
 
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.plugin.LocalPluginCommands
 import com.lin0721.linmusic.core.plugin.PluginMenuLocation
 import com.lin0721.linmusic.core.plugin.rememberPluginCommands
@@ -12,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import com.lin0721.linmusic.desktop.ui.components.LocalUiMotion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,6 +94,7 @@ import com.lin0721.linmusic.desktop.ui.components.copyTextToClipboard
 import com.lin0721.linmusic.desktop.ui.components.songInfoText
 import com.lin0721.linmusic.desktop.ui.components.detectLongPressReorder
 import com.lin0721.linmusic.desktop.ui.shell.DesktopAppState
+import com.lin0721.linmusic.desktop.ui.shell.DesktopNavigator
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.theme.numericTextStyle
@@ -114,6 +118,8 @@ import com.lin0721.linmusic.core.ui.icons.HeartBroken
 
 // 控制列表行已喜欢歌曲是否常驻显示 ✓（关闭时仅悬停显示）
 val LocalAlwaysShowLikedBadge = compositionLocalOf { true }
+// 控制列表行是否显示 VIP 徽标
+val LocalShowSongVipBadge = compositionLocalOf { true }
 
 // 双击播放，右键或悬停出现的更多按钮打开操作菜单
 // 离线不可播放的歌曲行置灰程度
@@ -180,7 +186,9 @@ fun TrackRow(
     // 歌手行下方附加内容（如歌词搜歌命中的歌词行）
     extraSubtitle: (@Composable () -> Unit)? = null,
     // 标题行尾部内联附加内容，保持歌曲行严格两行高度
-    titleTrailingSlot: (@Composable () -> Unit)? = null
+    titleTrailingSlot: (@Composable () -> Unit)? = null,
+    // 非 null 时接入表头列宽联动与横向滚动
+    columns: TrackColumnState? = null
 ) {
     val activeActions = actions.takeIf { selection == null }
     val activeMenu = menuContent.takeIf { selection == null }
@@ -256,100 +264,60 @@ fun TrackRow(
                 .padding(horizontal = 12.dp, vertical = densityScaled(6.dp)),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (selection != null) {
-                Checkbox(
-                    checked = selection.checked,
-                    onCheckedChange = null,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = DesktopColors.Accent,
-                        uncheckedColor = DesktopColors.TextGray,
-                        checkmarkColor = DesktopColors.TextPrimary
-                    ),
-                    modifier = Modifier.width(32.dp)
-                )
-            } else if (enabled && hovered && !dragging) {
+            if (columns != null) {
+                val layout = columns.layout
                 Box(
-                    Modifier.width(32.dp).height(32.dp).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onPlay),
-                    contentAlignment = Alignment.CenterEnd
+                    Modifier.weight(1f)
+                        .onSizeChanged { columns.updateViewportWidth(with(density) { it.width.toDp() }, fromHeader = false) }
+                        .horizontalScroll(columns.scrollState)
                 ) {
-                    Icon(
-                        MelodiaIcons.Play,
-                        "播放${track.name}",
-                        tint = DesktopColors.TextPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TrackRowLeadingContent(
+                            index = index,
+                            track = track,
+                            isCurrent = isCurrent,
+                            onPlay = onPlay,
+                            enabled = enabled,
+                            addedAtText = addedAtText,
+                            dragging = dragging,
+                            hovered = hovered,
+                            selection = selection,
+                            sourcePlatform = sourcePlatform,
+                            qualitySongId = qualitySongId,
+                            localQualityLevel = localQualityLevel,
+                            artistEntityIds = artistEntityIds,
+                            albumEntityIds = albumEntityIds,
+                            extraSubtitle = extraSubtitle,
+                            titleTrailingSlot = titleTrailingSlot,
+                            navigator = navigator,
+                            titleModifier = Modifier.width(layout.titleWidth).padding(start = 12.dp),
+                            albumModifier = Modifier.width(layout.albumWidth).padding(horizontal = 12.dp),
+                            addedModifier = Modifier.width(layout.addedWidth)
+                        )
+                    }
                 }
             } else {
-                Text(
-                    "${index + 1}",
-                    color = if (isCurrent) DesktopColors.AccentText else DesktopColors.TextGray,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(32.dp)
-                )
-            }
-            Cover(track.al.picUrl, 40.dp, modifier = Modifier.padding(start = 16.dp))
-            Column(Modifier.weight(0.45f).padding(start = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        track.name,
-                        color = if (isCurrent) DesktopColors.AccentText else DesktopColors.TextPrimary,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (sourcePlatform != null) PlatformBadge(sourcePlatform, Modifier.padding(start = 6.dp))
-                    titleTrailingSlot?.invoke()
-                }
-                val qualityBadge = rememberSongQualityBadge(
-                    cache = LocalSongQualityCache.current,
-                    songId = qualitySongId.takeIf { sourcePlatform == null },
-                    exactLevel = track.privilege?.maxBrLevel,
-                    localLevel = localQualityLevel.takeIf { sourcePlatform == null }
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedSongQualityBadge(qualityBadge)
-                    Text(
-                        artistLinks(
-                            artists = track.ar,
-                            onClick = { id, name ->
-                                val eid = artistEntityIds[id]
-                                if (eid != null) navigator.openArtistEntity(eid, name) else navigator.openArtist(id, name)
-                            },
-                            clickableIds = artistEntityIds.keys
-                        ),
-                        color = DesktopColors.TextGray,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                extraSubtitle?.invoke()
-            }
-            Text(
-                albumLink(
+                TrackRowLeadingContent(
+                    index = index,
                     track = track,
-                    onClick = { id, name ->
-                        val eid = albumEntityIds[id]
-                        if (eid != null) navigator.openPlaylistEntity(eid, name, true) else navigator.openAlbum(id, name)
-                    },
-                    clickableIds = albumEntityIds.keys
-                ),
-                color = DesktopColors.TextGray,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(0.35f).padding(horizontal = 12.dp)
-            )
-            if (addedAtText != null) {
-                Text(
-                    addedAtText,
-                    color = DesktopColors.TextGray,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(ADDED_COLUMN_WIDTH)
+                    isCurrent = isCurrent,
+                    onPlay = onPlay,
+                    enabled = enabled,
+                    addedAtText = addedAtText,
+                    dragging = dragging,
+                    hovered = hovered,
+                    selection = selection,
+                    sourcePlatform = sourcePlatform,
+                    qualitySongId = qualitySongId,
+                    localQualityLevel = localQualityLevel,
+                    artistEntityIds = artistEntityIds,
+                    albumEntityIds = albumEntityIds,
+                    extraSubtitle = extraSubtitle,
+                    titleTrailingSlot = titleTrailingSlot,
+                    navigator = navigator,
+                    titleModifier = Modifier.weight(0.45f).padding(start = 12.dp),
+                    albumModifier = Modifier.weight(0.35f).padding(horizontal = 12.dp),
+                    addedModifier = Modifier.width(ADDED_COLUMN_WIDTH)
                 )
             }
             if (activeActions != null) {
@@ -376,7 +344,7 @@ fun TrackRow(
                         modifier = Modifier.padding(start = 4.dp).size(32.dp)
                     ) {
                         if (hovered || moreMenuOpen) {
-                            Icon(MelodiaIcons.MoreHoriz, "更多有关《${track.name}》的选项", tint = DesktopColors.TextGray)
+                            Icon(MelodiaIcons.MoreHoriz, S.desktop.playlistMoreOptionsForTrack(track.name), tint = DesktopColors.TextGray)
                         }
                     }
                     RowMenu(moreMenuOpen, DpOffset.Zero, track, activeActions, activeMenu, artistEntityIds, albumEntityIds, onPlay) {
@@ -390,6 +358,131 @@ fun TrackRow(
                 contextMenuOffset = null
             }
         }
+    }
+}
+
+@Composable
+private fun TrackRowLeadingContent(
+    index: Int,
+    track: Track,
+    isCurrent: Boolean,
+    onPlay: () -> Unit,
+    enabled: Boolean,
+    addedAtText: String?,
+    dragging: Boolean,
+    hovered: Boolean,
+    selection: TrackRowSelection?,
+    sourcePlatform: MusicPlatform?,
+    qualitySongId: Long?,
+    localQualityLevel: String?,
+    artistEntityIds: Map<Long, String>,
+    albumEntityIds: Map<Long, String>,
+    extraSubtitle: (@Composable () -> Unit)?,
+    titleTrailingSlot: (@Composable () -> Unit)?,
+    navigator: DesktopNavigator,
+    titleModifier: Modifier,
+    albumModifier: Modifier,
+    addedModifier: Modifier
+) {
+    if (selection != null) {
+        Checkbox(
+            checked = selection.checked,
+            onCheckedChange = null,
+            colors = CheckboxDefaults.colors(
+                checkedColor = DesktopColors.Accent,
+                uncheckedColor = DesktopColors.TextGray,
+                checkmarkColor = DesktopColors.TextPrimary
+            ),
+            modifier = Modifier.width(32.dp)
+        )
+    } else if (enabled && hovered && !dragging) {
+        Box(
+            Modifier.width(32.dp).height(32.dp).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onPlay),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Icon(
+                MelodiaIcons.Play,
+                S.desktop.homePlayTitleDesc(track.name),
+                tint = DesktopColors.TextPrimary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    } else {
+        Text(
+            "${index + 1}",
+            color = if (isCurrent) DesktopColors.AccentText else DesktopColors.TextGray,
+            fontSize = 14.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(32.dp)
+        )
+    }
+    Cover(track.al.picUrl, 40.dp, modifier = Modifier.padding(start = 16.dp))
+    Column(titleModifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                track.name,
+                color = if (isCurrent) DesktopColors.AccentText else DesktopColors.TextPrimary,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (sourcePlatform != null) {
+                PlatformBadge(sourcePlatform, Modifier.padding(start = 6.dp))
+            } else if (track.fee == 1 && LocalShowSongVipBadge.current) {
+                SongVipBadgeTag(Modifier.padding(start = 6.dp))
+            }
+            titleTrailingSlot?.invoke()
+        }
+        val qualityBadge = rememberSongQualityBadge(
+            cache = LocalSongQualityCache.current,
+            songId = qualitySongId.takeIf { sourcePlatform == null },
+            exactLevel = track.privilege?.maxBrLevel,
+            localLevel = localQualityLevel.takeIf { sourcePlatform == null }
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AnimatedSongQualityBadge(qualityBadge)
+            Text(
+                artistLinks(
+                    artists = track.ar,
+                    onClick = { id, name ->
+                        val eid = artistEntityIds[id]
+                        if (eid != null) navigator.openArtistEntity(eid, name) else navigator.openArtist(id, name)
+                    },
+                    clickableIds = artistEntityIds.keys
+                ),
+                color = DesktopColors.TextGray,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        extraSubtitle?.invoke()
+    }
+    Text(
+        albumLink(
+            track = track,
+            onClick = { id, name ->
+                val eid = albumEntityIds[id]
+                if (eid != null) navigator.openPlaylistEntity(eid, name, true) else navigator.openAlbum(id, name)
+            },
+            clickableIds = albumEntityIds.keys
+        ),
+        color = DesktopColors.TextGray,
+        fontSize = 13.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = albumModifier
+    )
+    if (addedAtText != null) {
+        Text(
+            addedAtText,
+            color = DesktopColors.TextGray,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = addedModifier
+        )
     }
 }
 
@@ -429,33 +522,33 @@ internal fun TrackMenu(
     val isLiked = track.id in actions.likedSongIds
     val artists = track.ar.filter { it.id > 0 || it.id in artistEntityIds }
     DesktopMenu(expanded = expanded, onDismiss = onDismiss, offset = offset) {
-        MenuItem("播放", icon = MelodiaIcons.Play, onClick = {
+        MenuItem(S.playlist.playDesc, icon = MelodiaIcons.Play, onClick = {
             onDismiss()
             onPlay()
         })
-        MenuItem("下一首播放", icon = MelodiaIcons.Queue, onClick = {
+        MenuItem(S.playlist.playNext, icon = MelodiaIcons.Queue, onClick = {
             onDismiss()
             actions.onPlayNext(track)
         })
         val listenTogether = LocalListenTogetherViewModel.current
         if (listenTogether != null && listenTogether.state.value.active && track.id > 0L) {
-            MenuItem("添加到一起听队列", icon = MelodiaIcons.Group, onClick = {
+            MenuItem(S.playlist.addToListenTogetherQueue, icon = MelodiaIcons.Group, onClick = {
                 onDismiss()
                 listenTogether.addToRoomQueue(listOf(track.id)) { navigator.showMessage(it) }
             })
         }
         if (navigator.hasCloudAccount) {
-            SubMenuItem("收藏到歌单", icon = MelodiaIcons.PlaylistAdd, onOpen = { actions.onPrepareCollect(track) }) {
+            SubMenuItem(S.playlist.collectToPlaylist, icon = MelodiaIcons.PlaylistAdd, onOpen = { actions.onPrepareCollect(track) }) {
                 CollectSubmenuContent(track, actions, onDismiss)
             }
         } else {
-            MenuItem("收藏到歌单", icon = MelodiaIcons.PlaylistAdd, onClick = {
+            MenuItem(S.playlist.collectToPlaylist, icon = MelodiaIcons.PlaylistAdd, onClick = {
                 onDismiss()
-                navigator.showMessage("请先登录账号")
+                navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
             })
         }
         MenuItem(
-            if (isLiked) "取消喜欢" else "喜欢",
+            if (isLiked) S.playlist.unlikeAction else S.playlist.likeAction,
             icon = if (isLiked) MelodiaIcons.FavoriteFilled else MelodiaIcons.Favorite,
             onClick = {
                 onDismiss()
@@ -464,7 +557,7 @@ internal fun TrackMenu(
         )
         MenuDivider()
         when {
-            artists.size > 1 -> SubMenuItem("查看歌手", icon = MelodiaIcons.Person) {
+            artists.size > 1 -> SubMenuItem(S.desktop.viewArtistAction, icon = MelodiaIcons.Person) {
                 artists.forEach { artist ->
                     SimpleMenuItem(artist.name, onClick = {
                         onDismiss()
@@ -473,7 +566,7 @@ internal fun TrackMenu(
                     })
                 }
             }
-            artists.size == 1 -> MenuItem("查看歌手", icon = MelodiaIcons.Person, onClick = {
+            artists.size == 1 -> MenuItem(S.desktop.viewArtistAction, icon = MelodiaIcons.Person, onClick = {
                 onDismiss()
                 val artist = artists[0]
                 val eid = artistEntityIds[artist.id]
@@ -481,28 +574,26 @@ internal fun TrackMenu(
             })
         }
         if (track.al.id > 0 || track.al.id in albumEntityIds) {
-            MenuItem("查看专辑", icon = MelodiaIcons.Album, onClick = {
+            MenuItem(S.desktop.viewAlbumAction, icon = MelodiaIcons.Album, onClick = {
                 onDismiss()
                 val eid = albumEntityIds[track.al.id]
                 if (eid != null) navigator.openPlaylistEntity(eid, track.al.name, true) else navigator.openAlbum(track.al.id, track.al.name)
             })
         }
-        // 外部平台歌曲没有网易云 id，不能下载与分享网易云链接
-        val isExternal = track.id < 0L
-        if (!isExternal) {
+        if (actions.canDownload(track)) {
             DownloadQualitySubMenu(
                 onDismissParent = onDismiss,
                 onSelectQuality = { level -> actions.onDownloadAt(track, level) }
             )
         }
         actions.onReduceRecommend?.let { reduce ->
-            MenuItem("减少推荐", icon = MelodiaIcons.HeartBroken, onClick = {
+            MenuItem(S.playlist.reduceRecommend, icon = MelodiaIcons.HeartBroken, onClick = {
                 onDismiss()
                 reduce(track)
             })
         }
         if (track.id > 0L) {
-            MenuItem("分享", icon = MelodiaIcons.Share, onClick = {
+            MenuItem(S.playlist.shareDesc, icon = MelodiaIcons.Share, onClick = {
                 onDismiss()
                 navigator.openSongShareCard(
                     DesktopAppState.ShareSongInfo(
@@ -515,21 +606,21 @@ internal fun TrackMenu(
                 )
             })
         }
-        if (!isExternal) {
-            MenuItem("复制歌曲链接", icon = MelodiaIcons.Link, onClick = {
+        if (track.id > 0L) {
+            MenuItem(S.desktop.copySongLink, icon = MelodiaIcons.Link, onClick = {
                 onDismiss()
                 val ok = copySongLink(track.id)
-                navigator.showMessage(if (ok) "已复制链接" else "复制失败")
+                navigator.showMessage(if (ok) AppI18n.current.player.share.linkCopiedToast else AppI18n.current.desktop.copyFailedToast)
             })
         }
-        MenuItem("复制歌曲信息", icon = MelodiaIcons.Copy, onClick = {
+        MenuItem(S.desktop.copySongInfo, icon = MelodiaIcons.Copy, onClick = {
             onDismiss()
             val ok = copyTextToClipboard(songInfoText(track.name, track.ar.joinToString(" / ") { it.name }))
-            navigator.showMessage(if (ok) "已复制歌曲信息" else "复制失败")
+            navigator.showMessage(if (ok) AppI18n.current.desktop.copiedSongInfoToast else AppI18n.current.desktop.copyFailedToast)
         })
         actions.onRemove?.let { remove ->
             MenuDivider()
-            MenuItem("从歌单中删除", icon = MelodiaIcons.Delete, danger = true, onClick = {
+            MenuItem(S.playlist.removeFromPlaylist, icon = MelodiaIcons.Delete, danger = true, onClick = {
                 onDismiss()
                 remove(track)
             })
@@ -573,13 +664,16 @@ private fun AnimatedSongQualityBadge(badge: QualityBadge?, modifier: Modifier = 
     }
 }
 
-// 歌手名前的最高音质描边标签
+// 列表行描边徽标共用样式
 @Composable
-private fun SongQualityBadgeTag(badge: QualityBadge, modifier: Modifier = Modifier) {
-    val color = badge.colorArgb?.let { Color(it) } ?: DesktopColors.TextGray
+private fun OutlinedBadgeTag(
+    label: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
     val shape = RoundedCornerShape(3.dp)
     Text(
-        badge.label,
+        label,
         color = color,
         fontSize = 10.sp,
         lineHeight = 12.sp,
@@ -590,6 +684,19 @@ private fun SongQualityBadgeTag(badge: QualityBadge, modifier: Modifier = Modifi
             .border(0.5.dp, color, shape)
             .padding(horizontal = 4.dp, vertical = 1.dp)
     )
+}
+
+// 歌手名前的最高音质描边标签
+@Composable
+private fun SongQualityBadgeTag(badge: QualityBadge, modifier: Modifier = Modifier) {
+    val color = badge.colorArgb?.let { Color(it) } ?: DesktopColors.TextGray
+    OutlinedBadgeTag(badge.label, color, modifier)
+}
+
+// 歌名后的 VIP 描边标签
+@Composable
+private fun SongVipBadgeTag(modifier: Modifier = Modifier) {
+    OutlinedBadgeTag("VIP", DesktopColors.Accent, modifier)
 }
 
 // 当前账号所在平台，同平台内容不显示平台标识
@@ -663,7 +770,7 @@ internal fun TrackLikeButton(track: Track, activeActions: TrackActions, hovered:
             IconButton(
                 onClick = {
                     if (!navigator.hasCloudAccount) {
-                        navigator.showMessage("请先登录账号")
+                        navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
                     } else if (isLiked) {
                         activeActions.onPrepareCollect(track)
                         collectPopupOpen = true
@@ -676,7 +783,7 @@ internal fun TrackLikeButton(track: Track, activeActions: TrackActions, hovered:
             ) {
                 Icon(
                     if (isLiked) MelodiaIcons.CheckCircleFilled else MelodiaIcons.AddCircle,
-                    if (isLiked) "收藏到歌单" else "添加到“已点赞的歌曲”",
+                    if (isLiked) S.playlist.collectToPlaylist else S.desktop.addToLikedSongsAction,
                     tint = if (isLiked) DesktopColors.Accent else DesktopColors.TextGray,
                     modifier = Modifier.size(18.dp)
                 )
@@ -712,7 +819,7 @@ private fun LocalTrackLikeButton(localLike: LocalLikeControl, hovered: Boolean) 
         ) {
             Icon(
                 if (localLike.isLiked) MelodiaIcons.CheckCircleFilled else MelodiaIcons.AddCircle,
-                if (localLike.isLiked) "取消喜欢" else "添加到“我喜欢的音乐”",
+                if (localLike.isLiked) S.playlist.unlikeAction else S.desktop.addToMyFavoritesAction,
                 tint = if (localLike.isLiked) DesktopColors.Accent else DesktopColors.TextGray,
                 modifier = Modifier.size(18.dp)
             )

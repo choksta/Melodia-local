@@ -46,6 +46,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.lin0721.linmusic.core.i18n.S
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -75,6 +76,7 @@ import com.lin0721.linmusic.core.ui.theme.PillRadius
 import com.lin0721.linmusic.core.ui.theme.uiSpring
 import com.lin0721.linmusic.core.ui.theme.uiTween
 import com.lin0721.linmusic.feature.player.presentation.LyricSpringEngine
+import com.lin0721.linmusic.feature.player.presentation.isActiveLine
 import com.lin0721.linmusic.feature.player.presentation.secondaryText
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Play
@@ -84,7 +86,7 @@ import com.lin0721.linmusic.core.ui.icons.Play
 fun FullScreenLyricsList(
     lyrics: List<LyricLine>,
     currentIndex: Int,
-    // 未传集合时沿用单行高亮；显式传空集合表示当前没有需要高亮的行。
+    // 高亮集合非空时按集合，否则退回当前行。
     activeIndices: Set<Int>? = null,
     isLoading: Boolean,
     isUserScrolling: Boolean,
@@ -346,7 +348,7 @@ fun FullScreenLyricsList(
                 )
             } else if (lyrics.isEmpty()) {
                 Text(
-                    text = "暂无歌词",
+                    text = S.player.lyrics.noLyrics,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 18.sp,
                     modifier = Modifier.align(Alignment.Center)
@@ -380,7 +382,11 @@ fun FullScreenLyricsList(
                 }
             ) {
                 itemsIndexed(items = lyrics, key = ::lyricLineKey) { index, line ->
-                    val isCurrent = activeIndices?.contains(index) ?: (index == currentIndex)
+                    val isCurrent = isActiveLine(
+                        index = index,
+                        primaryIndex = currentIndex,
+                        activeIndices = activeIndices.orEmpty()
+                    )
                     val isCenterTarget = index == centerLineIndex && isUserScrolling && showSeekGuide
                     val distance = kotlin.math.abs(index - currentIndex).coerceAtMost(5)
                     val springOffsetProvider = remember(index, springEngine) {
@@ -487,7 +493,7 @@ private fun PlayCapsule(
             ) {
                 Icon(
                     imageVector = MelodiaIcons.Play,
-                    contentDescription = "跳转到此处播放",
+                    contentDescription = S.player.lyrics.seekHereDesc,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(16.dp)
                 )

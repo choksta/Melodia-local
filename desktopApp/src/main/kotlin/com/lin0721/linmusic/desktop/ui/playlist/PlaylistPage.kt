@@ -1,5 +1,7 @@
 package com.lin0721.linmusic.desktop.ui.playlist
 
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.plugin.isPluginCollectionId
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -16,6 +18,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -108,14 +116,20 @@ import com.lin0721.linmusic.desktop.ui.player.rememberQueueReorderState
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.track.ADDED_COLUMN_WIDTH
+import com.lin0721.linmusic.desktop.ui.track.COLUMN_RESIZE_HANDLE_WIDTH
 import com.lin0721.linmusic.desktop.ui.track.ImportSubmenuContent
 import com.lin0721.linmusic.desktop.ui.track.PlatformBadge
+import com.lin0721.linmusic.desktop.ui.track.TrackColumnResizeHandle
+import com.lin0721.linmusic.desktop.ui.track.TrackColumnState
+import com.lin0721.linmusic.desktop.ui.track.TrackListPage
 import com.lin0721.linmusic.desktop.ui.track.TrackReorder
+import com.lin0721.linmusic.desktop.ui.track.TrackResizableColumn
 import com.lin0721.linmusic.desktop.ui.track.TrackRowSelection
 import com.lin0721.linmusic.core.player.PlayMode
 import com.lin0721.linmusic.desktop.ui.track.TrackSelectionBar
 import com.lin0721.linmusic.desktop.ui.track.TrackRow
 import com.lin0721.linmusic.desktop.ui.track.rememberTrackActions
+import com.lin0721.linmusic.desktop.ui.track.rememberTrackColumnState
 import com.lin0721.linmusic.feature.playlist.presentation.PlaylistSortKey
 import com.lin0721.linmusic.feature.playlist.presentation.PlaylistSortOrder
 import com.lin0721.linmusic.feature.playlist.presentation.filterTracks
@@ -142,10 +156,12 @@ import com.lin0721.linmusic.core.ui.icons.Download
 import com.lin0721.linmusic.core.ui.icons.Edit
 import com.lin0721.linmusic.core.ui.icons.Link
 import com.lin0721.linmusic.core.ui.icons.MoreHoriz
+import com.lin0721.linmusic.core.ui.icons.Share
 import com.lin0721.linmusic.core.ui.icons.PlaylistAdd
 import com.lin0721.linmusic.core.ui.icons.Clock
 import com.lin0721.linmusic.core.ui.icons.Comment
 import com.lin0721.linmusic.core.ui.icons.List as ListIcon
+import com.lin0721.linmusic.desktop.ui.share.playlistShareInfo
 import com.lin0721.linmusic.desktop.ui.track.platformScopedLabel
 
 // 距离列表底部还剩几项时加载下一页曲目
@@ -155,7 +171,7 @@ private const val PRIVATE_PLAYLIST = 10
 
 // PlaylistViewModel 约定的特殊歌单 id：每日推荐
 internal const val DAILY_RECOMMEND_ID = -1L
-internal const val DAILY_RECOMMEND_NAME = "每日推荐"
+internal val DAILY_RECOMMEND_NAME: String get() = AppI18n.current.playlist.dailyRecommendTitle
 
 // 表头项与吸顶列头占用的列表下标
 private const val LEADING_LIST_ITEMS = 2
@@ -201,7 +217,7 @@ fun PlaylistPage(
                     if (entityId != null) viewModel.loadEntity(entityId, isAlbum)
                     else viewModel.loadPlaylist(playlistId, isAlbum)
                 }) {
-                    Text("重试", color = DesktopColors.TextPrimary)
+                    Text(S.common.retry, color = DesktopColors.TextPrimary)
                 }
             }
         }
@@ -304,34 +320,34 @@ private fun PlaylistDialogsHost(
     if (dialogState.showBatchRemove) {
         val selection by viewModel.selection.collectAsState()
         DesktopDialog(
-            title = "从歌单中删除",
+            title = S.playlist.removeFromPlaylist,
             onDismiss = { dialogState.showBatchRemove = false },
             width = 340.dp,
             actions = {
-                DialogButton("取消", { dialogState.showBatchRemove = false })
-                DialogButton("删除", {
+                DialogButton(S.common.cancel, { dialogState.showBatchRemove = false })
+                DialogButton(S.common.delete, {
                     dialogState.showBatchRemove = false
                     viewModel.batchRemove()
                 }, danger = true)
             }
         ) {
-            Text("确定要从歌单中删除选中的 ${selection.count} 首歌曲吗？", color = DesktopColors.TextGray, fontSize = 13.sp)
+            Text(S.playlist.batchRemoveConfirmMessage(selection.count), color = DesktopColors.TextGray, fontSize = 13.sp)
         }
     }
     if (dialogState.showDelete) {
         DesktopDialog(
-            title = "删除歌单",
+            title = S.playlist.deletePlaylistTitle,
             onDismiss = { dialogState.showDelete = false },
             width = 340.dp,
             actions = {
-                DialogButton("取消", { dialogState.showDelete = false })
-                DialogButton("删除", {
+                DialogButton(S.common.cancel, { dialogState.showDelete = false })
+                DialogButton(S.common.delete, {
                     dialogState.showDelete = false
                     viewModel.deletePlaylistByEntity(entityId) { navigator.goBack() }
                 }, danger = true)
             }
         ) {
-            Text("确定要删除歌单「${playlist.name}」吗？", color = DesktopColors.TextGray, fontSize = 13.sp)
+            Text(S.desktop.deletePlaylistConfirmMessage(playlist.name), color = DesktopColors.TextGray, fontSize = 13.sp)
         }
     }
 }
@@ -460,7 +476,8 @@ private fun PlaylistContent(
         (if (isKugou) !isAlbum else playlist.id > 0 && !isPluginCollectionId(playlist.id))
     val showComments = !state.isReadOnlyKugou && (isKugou || playlist.id > 0)
     val canCopyLink = !isKugou && playlist.id > 0
-    val canDownload = !isKugou && !isPluginCollectionId(playlist.id)
+    val canDownload = !isPluginCollectionId(playlist.id)
+    val shareInfo = remember(state, isAlbum) { playlistShareInfo(state, isAlbum) }
 
     val removeTrack: ((Track) -> Unit)? = if (isOwned) {
         fun(track: Track) = viewModel.removeTrackFromPlaylist(playlist.id, track.id)
@@ -476,6 +493,8 @@ private fun PlaylistContent(
         onPrepareCollect = viewModel::prepareCollectDialog,
         onSaveCollect = viewModel::savePlaylistCollection,
         onCreateAndAdd = viewModel::createPlaylistAndAddSong,
+        onDownloadAt = viewModel::downloadTrack,
+        canDownload = { track -> track.id !in externalTracks && (isKugou || track.id > 0L) },
         onRemove = removeTrack
     )
 
@@ -509,6 +528,7 @@ private fun PlaylistContent(
     }
 
     val listState = rememberLazyListState()
+    val columnState = rememberTrackColumnState(if (isAlbum) TrackListPage.ALBUM else TrackListPage.PLAYLIST, showAdded = hasDates)
     val scope = rememberCoroutineScope()
     var draft by remember(pageKey) { mutableStateOf<List<Track>?>(null) }
     var savingOrder by remember(pageKey) { mutableStateOf(false) }
@@ -584,7 +604,7 @@ private fun PlaylistContent(
         if (shouldLoadMore) viewModel.loadMoreTracks()
     }
 
-    HoverScrollbarBox(listState) {
+    HoverScrollbarBox(listState, horizontalState = columnState.scrollState) {
         LazyColumn(
             state = listState,
             modifier = modifier.fillMaxSize(),
@@ -621,7 +641,7 @@ private fun PlaylistContent(
                         isShuffleActive = playbackState.isShuffleActive,
                         onToggleShuffle = controller::toggleShuffle,
                         onToggleSubscribe = {
-                            if (hasCloudAccount) viewModel.toggleSubscribePlaylist() else navigator.showMessage("请先登录账号")
+                            if (hasCloudAccount) viewModel.toggleSubscribePlaylist() else navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
                         },
                         onDownload = { level -> viewModel.downloadPlaylist(playlist.id, playlist.name, level) },
                         onPlayNextAll = viewModel::addAllTracksToPlayNext,
@@ -633,8 +653,9 @@ private fun PlaylistContent(
                         canCopyLink = canCopyLink,
                         canDownload = canDownload,
                         onCopyLink = {
-                            navigator.showMessage(if (copyPlaylistLink(isAlbum, playlist.id)) "已复制链接" else "复制失败")
+                            navigator.showMessage(if (copyPlaylistLink(isAlbum, playlist.id)) AppI18n.current.player.share.linkCopiedToast else AppI18n.current.desktop.copyFailedToast)
                         },
+                        onShareCard = shareInfo?.let { info -> { navigator.openCollectionShareCard(info) } },
                         onQueryChange = { query = it },
                         onOrderChange = { order = it },
                         onEnterSelection = { viewModel.enterSelection() }
@@ -644,8 +665,8 @@ private fun PlaylistContent(
                             Modifier.padding(start = HeaderPadding, end = HeaderPadding, bottom = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            PlaylistPill(MelodiaIcons.Plus, "添加") { dialogState.showAddSongs = true }
-                            PlaylistPill(MelodiaIcons.Edit, "名称和详情") { dialogState.showEdit = true }
+                            PlaylistPill(MelodiaIcons.Plus, S.playlist.addAction) { dialogState.showAddSongs = true }
+                            PlaylistPill(MelodiaIcons.Edit, S.desktop.playlistNameAndDetailsTitle) { dialogState.showEdit = true }
                         }
                     }
                 }
@@ -680,7 +701,7 @@ private fun PlaylistContent(
                                 onImportToUnified = { target -> viewModel.batchAddToUnifiedPlaylist(target.id) }
                             )
                         }
-                        TrackColumnHeader(order, hasDates) { order = order.toggled(it) }
+                        TrackColumnHeader(order, hasDates, columns = columnState) { order = order.toggled(it) }
                     }
                 }
             }
@@ -732,13 +753,14 @@ private fun PlaylistContent(
                         null
                     },
                     artistEntityIds = state.artistEntityIds,
-                    albumEntityIds = state.albumEntityIds
+                    albumEntityIds = state.albumEntityIds,
+                    columns = columnState
                 )
             }
             if (shown.isEmpty() && query.isNotBlank() && !state.isLoadingMoreTracks) {
                 item(key = "empty") {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text("未找到匹配的歌曲", color = DesktopColors.TextGray, fontSize = 14.sp)
+                        Text(S.desktop.localMatchStateNotFound, color = DesktopColors.TextGray, fontSize = 14.sp)
                     }
                 }
             }
@@ -749,11 +771,11 @@ private fun PlaylistContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("推荐歌曲", color = DesktopColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            Text("根据歌单里的歌挑选", color = DesktopColors.TextGray, fontSize = 13.sp)
+                            Text(S.playlist.recommendedSongsTitle, color = DesktopColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(S.desktop.playlistPickedFromSongsHint, color = DesktopColors.TextGray, fontSize = 13.sp)
                         }
                         TextButton(onClick = viewModel::refreshRecommendations) {
-                            Text("换一批", color = DesktopColors.TextGray, fontSize = 13.sp)
+                            Text(S.desktop.refreshBatchAction, color = DesktopColors.TextGray, fontSize = 13.sp)
                         }
                     }
                 }
@@ -766,12 +788,12 @@ private fun PlaylistContent(
                         onPlay = { viewModel.playRecommendedTrack(track) },
                         modifier = Modifier.padding(horizontal = 16.dp),
                         trailingAction = {
-                            DesktopTooltip("添加到歌单") {
+                            DesktopTooltip(S.playlist.addToPlaylistTitle) {
                                 IconButton(
                                     onClick = { viewModel.addRecommendSongToPlaylist(playlist.id, track) },
                                     modifier = Modifier.padding(start = 4.dp).size(32.dp)
                                 ) {
-                                    Icon(MelodiaIcons.Plus, "添加到歌单", tint = DesktopColors.TextGray, modifier = Modifier.size(20.dp))
+                                    Icon(MelodiaIcons.Plus, S.playlist.addToPlaylistTitle, tint = DesktopColors.TextGray, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }
@@ -817,20 +839,20 @@ private fun PlaylistHero(
     overlayLikedHeart: Boolean = false
 ) {
     val typeLabel = when {
-        isKugouDiscover -> platformScopedLabel(MusicPlatform.KUGOU, "发现")
-        playlist.id == DAILY_RECOMMEND_ID -> "为你推荐"
-        isAlbum -> "专辑"
-        isKugou -> if (playlist.privacy == PRIVATE_PLAYLIST) "隐私歌单" else "公开歌单"
-        isPluginCollectionId(playlist.id) -> "歌单"
-        playlist.privacy == PRIVATE_PLAYLIST -> "隐私歌单"
-        else -> "公开歌单"
+        isKugouDiscover -> platformScopedLabel(MusicPlatform.KUGOU, S.home.discoverTitle)
+        playlist.id == DAILY_RECOMMEND_ID -> S.desktop.playlistRecommendedForYouLabel
+        isAlbum -> S.playlist.typeAlbum
+        isKugou -> if (playlist.privacy == PRIVATE_PLAYLIST) S.desktop.playlistPrivateLabel else S.desktop.playlistPublicLabel
+        isPluginCollectionId(playlist.id) -> S.playlist.typePlaylist
+        playlist.privacy == PRIVATE_PLAYLIST -> S.desktop.playlistPrivateLabel
+        else -> S.desktop.playlistPublicLabel
     }
     val navigator = LocalDesktopNavigator.current
     val owner = if (isAlbum) playlist.artists.joinToString(" / ") { it.name } else playlist.creator?.nickname.orEmpty()
     val avatarUrl = if (isAlbum) null else playlist.creator?.avatarUrl
     val creatorId = playlist.creator?.userId?.takeIf { !isAlbum && !isKugou && it > 0 }
     val summary = buildString {
-        append("$count 首歌曲")
+        append(S.explore.newWorks.trackCountPrefix(count))
         if (totalMs != null) append("，${formatTotalDuration(totalMs)}")
     }
     Row(Modifier.fillMaxWidth().padding(HeaderPadding), verticalAlignment = Alignment.Bottom) {
@@ -943,7 +965,7 @@ internal fun PlayCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    DesktopTooltip(if (isPlaying) "暂停" else "播放全部") {
+    DesktopTooltip(if (isPlaying) S.playlist.pauseDesc else S.explore.music.playAllDesc) {
         Box(
             modifier.size(size).clip(CircleShape).background(DesktopColors.Accent)
                 .pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick),
@@ -951,7 +973,7 @@ internal fun PlayCircleButton(
         ) {
             Icon(
                 if (isPlaying) MelodiaIcons.Pause else MelodiaIcons.Play,
-                if (isPlaying) "暂停" else "播放全部",
+                if (isPlaying) S.playlist.pauseDesc else S.explore.music.playAllDesc,
                 tint = DesktopColors.OnAccent,
                 modifier = Modifier.size(iconSize)
             )
@@ -987,11 +1009,12 @@ private fun PlaylistActionBar(
     canCopyLink: Boolean,
     canDownload: Boolean,
     onCopyLink: () -> Unit,
+    onShareCard: (() -> Unit)?,
     onQueryChange: (String) -> Unit,
     onOrderChange: (PlaylistSortOrder) -> Unit,
     onEnterSelection: () -> Unit
 ) {
-    val resourceLabel = if (isAlbum) "专辑" else "歌单"
+    val resourceLabel = if (isAlbum) S.playlist.typeAlbum else S.playlist.typePlaylist
     Row(
         Modifier.fillMaxWidth().padding(horizontal = HeaderPadding, vertical = ActionBarVerticalPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1000,14 +1023,14 @@ private fun PlaylistActionBar(
         PlayCircleButton(PlayButtonSize, 24.dp, isPlaying, onPlay)
         ActionIcon(
             MelodiaIcons.Shuffle,
-            if (isShuffleActive) "随机播放已开启" else "随机播放已关闭",
+            if (isShuffleActive) S.desktop.shuffleOnToast else S.desktop.shuffleOffToast,
             tint = if (isShuffleActive) DesktopColors.Accent else DesktopColors.TextGray,
             onClick = onToggleShuffle
         )
         if (canSubscribe) {
             ActionIcon(
                 if (isSubscribed) MelodiaIcons.CheckCircleFilled else MelodiaIcons.AddCircle,
-                if (isSubscribed) "取消收藏$resourceLabel" else "收藏$resourceLabel",
+                if (isSubscribed) S.desktop.resourceUncollectAction(resourceLabel) else S.desktop.resourceCollectAction(resourceLabel),
                 tint = if (isSubscribed) DesktopColors.Accent else DesktopColors.TextGray,
                 onClick = onToggleSubscribe
             )
@@ -1015,7 +1038,7 @@ private fun PlaylistActionBar(
         if (showComments) {
             ActionIcon(
                 MelodiaIcons.Comment,
-                "${resourceLabel}评论",
+                S.desktop.resourceCommentsDesc(resourceLabel),
                 tint = if (commentsOpen) DesktopColors.TextPrimary else DesktopColors.TextGray,
                 onClick = onToggleComments
             )
@@ -1023,7 +1046,7 @@ private fun PlaylistActionBar(
         if (canDownload) {
             var downloadMenuOpen by remember { mutableStateOf(false) }
             Box {
-                ActionIcon(MelodiaIcons.Download, "下载$resourceLabel") { downloadMenuOpen = true }
+                ActionIcon(MelodiaIcons.Download, S.playlist.downloadResourceTitle(resourceLabel)) { downloadMenuOpen = true }
                 DownloadQualityDropdown(
                     expanded = downloadMenuOpen,
                     onDismiss = { downloadMenuOpen = false },
@@ -1033,10 +1056,10 @@ private fun PlaylistActionBar(
         }
         PlaylistMoreMenu(
             resourceLabel, canDelete, canCopyLink, onPlayNextAll,
-            importState, onPrepareImport, onImportTo, onImportToUnified, onCreateImport, onCopyLink, onDelete
+            importState, onPrepareImport, onImportTo, onImportToUnified, onCreateImport, onCopyLink, onShareCard, onDelete
         )
         Spacer(Modifier.weight(1f))
-        ActionIcon(MelodiaIcons.Checklist, "多选", iconSize = 20.dp, onClick = onEnterSelection)
+        ActionIcon(MelodiaIcons.Checklist, S.podcast.multiSelect, iconSize = 20.dp, onClick = onEnterSelection)
         PlaylistSearchBox(query, onQueryChange)
         PlaylistSortMenu(order, showAdded) { key ->
             onOrderChange(if (key == PlaylistSortKey.CUSTOM) PlaylistSortOrder() else PlaylistSortOrder(key, true))
@@ -1071,19 +1094,20 @@ private fun PlaylistMoreMenu(
     onImportToUnified: ((UnifiedUserPlaylist) -> Unit)?,
     onCreateImport: () -> Unit,
     onCopyLink: () -> Unit,
+    onShareCard: (() -> Unit)?,
     onDelete: () -> Unit
 ) {
     val navigator = LocalDesktopNavigator.current
     var expanded by remember { mutableStateOf(false) }
     Box {
-        ActionIcon(MelodiaIcons.MoreHoriz, "更多") { expanded = true }
+        ActionIcon(MelodiaIcons.MoreHoriz, S.playlist.moreDesc) { expanded = true }
         DesktopMenu(expanded = expanded, onDismiss = { expanded = false }) {
-            MenuItem("全部加入下一首播放", icon = MelodiaIcons.Queue, onClick = {
+            MenuItem(S.desktop.playAllNextAction, icon = MelodiaIcons.Queue, onClick = {
                 expanded = false
                 onPlayNextAll()
             })
             if (navigator.hasCloudAccount) {
-                SubMenuItem("添加到歌单", icon = MelodiaIcons.PlaylistAdd, onOpen = onPrepareImport) {
+                SubMenuItem(S.playlist.addToPlaylistTitle, icon = MelodiaIcons.PlaylistAdd, onOpen = onPrepareImport) {
                     ImportSubmenuContent(
                         state = importState,
                         onImportTo = {
@@ -1103,20 +1127,26 @@ private fun PlaylistMoreMenu(
                     )
                 }
             } else {
-                MenuItem("添加到歌单", icon = MelodiaIcons.PlaylistAdd, onClick = {
+                MenuItem(S.playlist.addToPlaylistTitle, icon = MelodiaIcons.PlaylistAdd, onClick = {
                     expanded = false
-                    navigator.showMessage("请先登录账号")
+                    navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
                 })
             }
             if (canCopyLink) {
-                MenuItem("复制${resourceLabel}链接", icon = MelodiaIcons.Link, onClick = {
+                MenuItem(S.desktop.copyResourceLinkAction(resourceLabel), icon = MelodiaIcons.Link, onClick = {
                     expanded = false
                     onCopyLink()
                 })
             }
+            if (onShareCard != null) {
+                MenuItem(S.playlist.shareAction, icon = MelodiaIcons.Share, onClick = {
+                    expanded = false
+                    onShareCard()
+                })
+            }
             if (canDelete) {
                 MenuDivider()
-                MenuItem("删除歌单", icon = MelodiaIcons.Delete, danger = true, onClick = {
+                MenuItem(S.playlist.deletePlaylistTitle, icon = MelodiaIcons.Delete, danger = true, onClick = {
                     expanded = false
                     onDelete()
                 })
@@ -1184,12 +1214,12 @@ internal fun PlaylistSearchBox(query: String, onQueryChange: (String) -> Unit) {
                 onFocusChange = { focused ->
                     if (focused) focusedOnce = true else if (focusedOnce && query.isEmpty()) searching = false
                 },
-                placeholder = "在歌单内搜索"
+                placeholder = S.desktop.searchInPlaylistDesc
             )
         } else {
-            DesktopTooltip("在歌单内搜索", modifier = Modifier.fillMaxSize()) {
+            DesktopTooltip(S.desktop.searchInPlaylistDesc, modifier = Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(MelodiaIcons.Search, "搜索", tint = DesktopColors.TextGray, modifier = Modifier.size(20.dp))
+                    Icon(MelodiaIcons.Search, S.common.search, tint = DesktopColors.TextGray, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -1212,7 +1242,7 @@ internal fun PlaylistSortMenu(order: PlaylistSortOrder, showAdded: Boolean, onSe
             Icon(MelodiaIcons.ListIcon, null, tint = DesktopColors.TextGray, modifier = Modifier.size(18.dp))
         }
         LibraryPopupMenu(expanded, { expanded = false }, anchorWidth, SortMenuWidth) {
-            MenuHeader("排序依据")
+            MenuHeader(S.desktop.playlistSortByHeader)
             PlaylistSortKey.entries.filter { it != PlaylistSortKey.ADDED || showAdded }.forEach { key ->
                 MenuOption(key.label, selected = key == order.key) {
                     expanded = false
@@ -1225,55 +1255,156 @@ internal fun PlaylistSortMenu(order: PlaylistSortOrder, showAdded: Boolean, onSe
 
 // 列宽与 TrackRow 逐项对齐：序号 32、封面槽 56、标题 0.45、专辑 0.35、[添加日期]、红心槽 32、时长 48、更多槽 36
 @Composable
-internal fun TrackColumnHeader(order: PlaylistSortOrder, showAdded: Boolean, onSort: (PlaylistSortKey) -> Unit) {
-    Column(Modifier.fillMaxWidth().paneBackdrop(DesktopColors.Pane)) {
+internal fun TrackColumnHeader(
+    order: PlaylistSortOrder? = null,
+    showAdded: Boolean = false,
+    columns: TrackColumnState? = null,
+    showActionSlots: Boolean = true,
+    onSort: ((PlaylistSortKey) -> Unit)? = null
+) {
+    val density = LocalDensity.current
+    val headerHoverSource = remember { MutableInteractionSource() }
+    val headerHovered by headerHoverSource.collectIsHoveredAsState()
+
+    if (columns != null) {
+        DisposableEffect(columns) {
+            columns.attachHeader()
+            onDispose { columns.detachHeader() }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().paneBackdrop(DesktopColors.Pane).hoverable(headerHoverSource)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "#",
-                color = DesktopColors.TextGray,
-                fontSize = 13.sp,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(32.dp).pointerHoverIcon(PointerIcon.Hand).clickable { onSort(PlaylistSortKey.CUSTOM) }
-            )
-            Spacer(Modifier.width(56.dp))
-            HeaderCell("标题", PlaylistSortKey.TITLE, order, Modifier.weight(0.45f).padding(start = 12.dp), onSort)
-            HeaderCell("专辑", PlaylistSortKey.ALBUM, order, Modifier.weight(0.35f).padding(horizontal = 12.dp), onSort)
-            if (showAdded) HeaderCell("添加日期", PlaylistSortKey.ADDED, order, Modifier.width(ADDED_COLUMN_WIDTH), onSort)
-            Spacer(Modifier.width(32.dp))
+            if (columns != null) {
+                val layout = columns.layout
+                Box(
+                    Modifier.weight(1f)
+                        .onSizeChanged { columns.updateViewportWidth(with(density) { it.width.toDp() }, fromHeader = true) }
+                        .horizontalScroll(columns.scrollState)
+                ) {
+                    Box {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            HeaderIndexCell(order, onSort)
+                            Spacer(Modifier.width(56.dp))
+                            HeaderCell(S.playlist.sortKeyTitle, PlaylistSortKey.TITLE, order, Modifier.width(layout.titleWidth).padding(start = 12.dp), onSort)
+                            HeaderCell(S.playlist.typeAlbum, PlaylistSortKey.ALBUM, order, Modifier.width(layout.albumWidth).padding(horizontal = 12.dp), onSort)
+                            if (showAdded) {
+                                HeaderCell(S.playlist.sortKeyAdded, PlaylistSortKey.ADDED, order, Modifier.width(layout.addedWidth), onSort)
+                            }
+                        }
+                        val titleBoundary = 88.dp + layout.titleWidth
+                        val albumBoundary = titleBoundary + layout.albumWidth
+                        HeaderResizeHandle(
+                            columns = columns,
+                            column = TrackResizableColumn.TITLE,
+                            headerHovered = headerHovered,
+                            modifier = Modifier.align(Alignment.CenterStart)
+                                .offset(x = titleBoundary - COLUMN_RESIZE_HANDLE_WIDTH / 2)
+                                .height(22.dp)
+                        )
+                        val albumHandleOffset = if (showAdded) {
+                            albumBoundary - COLUMN_RESIZE_HANDLE_WIDTH / 2
+                        } else {
+                            albumBoundary - COLUMN_RESIZE_HANDLE_WIDTH
+                        }
+                        HeaderResizeHandle(
+                            columns = columns,
+                            column = TrackResizableColumn.ALBUM,
+                            headerHovered = headerHovered,
+                            modifier = Modifier.align(Alignment.CenterStart)
+                                .offset(x = albumHandleOffset)
+                                .height(22.dp)
+                        )
+                        if (showAdded) {
+                            val addedBoundary = albumBoundary + layout.addedWidth
+                            HeaderResizeHandle(
+                                columns = columns,
+                                column = TrackResizableColumn.ADDED,
+                                headerHovered = headerHovered,
+                                modifier = Modifier.align(Alignment.CenterStart)
+                                    .offset(x = addedBoundary - COLUMN_RESIZE_HANDLE_WIDTH)
+                                    .height(22.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                HeaderIndexCell(order, onSort)
+                Spacer(Modifier.width(56.dp))
+                HeaderCell(S.playlist.sortKeyTitle, PlaylistSortKey.TITLE, order, Modifier.weight(0.45f).padding(start = 12.dp), onSort)
+                HeaderCell(S.playlist.typeAlbum, PlaylistSortKey.ALBUM, order, Modifier.weight(0.35f).padding(horizontal = 12.dp), onSort)
+                if (showAdded) HeaderCell(S.playlist.sortKeyAdded, PlaylistSortKey.ADDED, order, Modifier.width(ADDED_COLUMN_WIDTH), onSort)
+            }
+            if (showActionSlots) Spacer(Modifier.width(32.dp))
             Row(
-                Modifier.width(48.dp).pointerHoverIcon(PointerIcon.Hand).clickable { onSort(PlaylistSortKey.DURATION) },
+                Modifier.width(48.dp).then(
+                    if (onSort != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onSort(PlaylistSortKey.DURATION) } else Modifier
+                ),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SortArrow(order, PlaylistSortKey.DURATION)
                 Icon(
                     MelodiaIcons.Clock,
-                    "时长",
-                    tint = if (order.key == PlaylistSortKey.DURATION) DesktopColors.TextPrimary else DesktopColors.TextGray,
+                    S.playlist.sortDuration,
+                    tint = if (order?.key == PlaylistSortKey.DURATION) DesktopColors.TextPrimary else DesktopColors.TextGray,
                     modifier = Modifier.size(16.dp)
                 )
             }
-            Spacer(Modifier.width(36.dp))
+            if (showActionSlots) Spacer(Modifier.width(36.dp))
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = DesktopColors.SurfaceLight.copy(alpha = 0.6f))
     }
 }
 
 @Composable
+private fun HeaderIndexCell(order: PlaylistSortOrder?, onSort: ((PlaylistSortKey) -> Unit)?) {
+    Text(
+        "#",
+        color = DesktopColors.TextGray,
+        fontSize = 13.sp,
+        textAlign = TextAlign.End,
+        modifier = Modifier.width(32.dp).then(
+            if (onSort != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onSort(PlaylistSortKey.CUSTOM) } else Modifier
+        )
+    )
+}
+
+@Composable
+private fun HeaderResizeHandle(
+    columns: TrackColumnState,
+    column: TrackResizableColumn,
+    headerHovered: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var startWidth by remember(columns, column) { mutableStateOf(0.dp) }
+    TrackColumnResizeHandle(
+        headerHovered = headerHovered,
+        onDragStart = { startWidth = columns.startResize(column) },
+        onDrag = { delta -> columns.resizeBy(column, startWidth, delta) },
+        onDragEnd = { columns.endResize() },
+        onDoubleClick = { columns.resetColumn(column) },
+        modifier = modifier
+    )
+}
+
+@Composable
 private fun HeaderCell(
     label: String,
     key: PlaylistSortKey,
-    order: PlaylistSortOrder,
+    order: PlaylistSortOrder?,
     modifier: Modifier,
-    onSort: (PlaylistSortKey) -> Unit
+    onSort: ((PlaylistSortKey) -> Unit)?
 ) {
-    val active = order.key == key
+    val active = order?.key == key
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.clip(RoundedCornerShape(4.dp)).pointerHoverIcon(PointerIcon.Hand).clickable { onSort(key) },
+            Modifier.clip(RoundedCornerShape(4.dp)).then(
+                if (onSort != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onSort(key) } else Modifier
+            ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -1281,7 +1412,9 @@ private fun HeaderCell(
                 color = if (active) DesktopColors.TextPrimary else DesktopColors.TextGray,
                 fontSize = 13.sp,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             SortArrow(order, key)
         }
@@ -1289,11 +1422,11 @@ private fun HeaderCell(
 }
 
 @Composable
-private fun SortArrow(order: PlaylistSortOrder, key: PlaylistSortKey) {
-    if (order.key != key) return
+private fun SortArrow(order: PlaylistSortOrder?, key: PlaylistSortKey) {
+    if (order == null || order.key != key) return
     Icon(
         if (order.ascending) MelodiaIcons.ArrowUp else MelodiaIcons.ArrowDown,
-        if (order.ascending) "升序" else "降序",
+        if (order.ascending) S.desktop.playlistSortAsc else S.desktop.playlistSortDesc,
         tint = DesktopColors.TextPrimary,
         modifier = Modifier.padding(horizontal = 2.dp).size(14.dp)
     )

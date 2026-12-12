@@ -147,7 +147,7 @@ class UpdateRepository(
     private val releasesUrl: String get() = "https://github.com/$owner/$repo/releases"
 
     companion object {
-        private const val GITHUB_OWNER = "rinchao0721"
+        private const val GITHUB_OWNER = "ShuiGongYU"
         private const val GITHUB_REPO = "Melodia"
 
         // 默认仓库（上游官方）的发布页地址；实例内部会用构造时的 owner/repo 拼自己的

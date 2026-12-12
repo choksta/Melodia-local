@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.feature.listentogether.ui.ListenTogetherPlayerEntry
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlayMode
@@ -43,6 +44,7 @@ fun FullPlayerSheets(
     defaultDownloadQuality: String = "lossless",
     askDownloadQuality: Boolean = true,
     showMiniLyric: Boolean = true,
+    mvBackgroundEnabled: Boolean = false,
     isPodcast: Boolean = false,
     podcastProgress: Map<Long, PodcastProgressEntry> = emptyMap(),
     currentPositionFlow: StateFlow<Long>? = null,
@@ -57,6 +59,7 @@ fun FullPlayerSheets(
     qualityDetail: PlaybackQualityDisplay? = null,
     onQualityDetailDismiss: () -> Unit = {},
     onToggleMiniLyric: (Boolean) -> Unit = {},
+    onToggleMvBackground: (Boolean) -> Unit = {},
     onPlayAtIndex: (Int) -> Unit,
     onRemoveSong: (Long) -> Boolean,
     onMoveQueueItem: (from: Int, to: Int) -> Unit,
@@ -128,7 +131,7 @@ fun FullPlayerSheets(
     )
 
     if (showMoreOptionsSheet) {
-        val albumName = songState.songDetail?.al?.name ?: songState.songWiki?.album ?: "未知专辑"
+        val albumName = songState.songDetail?.al?.name ?: songState.songWiki?.album ?: S.player.core.unknownAlbum
         val currentSongId = songState.songDetail?.id
         SongMoreOptionsSheet(
             title = title,
@@ -148,6 +151,8 @@ fun FullPlayerSheets(
             askDownloadQuality = askDownloadQuality,
             showMiniLyric = showMiniLyric,
             onToggleMiniLyric = onToggleMiniLyric,
+            mvBackgroundEnabled = mvBackgroundEnabled,
+            onToggleMvBackground = onToggleMvBackground,
             onToggleLike = onToggleLike,
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,

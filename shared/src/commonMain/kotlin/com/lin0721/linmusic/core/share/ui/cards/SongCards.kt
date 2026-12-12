@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import com.lin0721.linmusic.core.i18n.AppI18n
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,21 +76,10 @@ internal fun VinylCard(s: CardScope) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(NeteaseRed))
                 Spacer(Modifier.width(8.dp))
-                CardText("正在播放", on.copy(alpha = 0.7f), 12.sp, letterSpacing = 0.3.em)
+                CardText(AppI18n.current.player.share.vinylNowPlayingHeader, on.copy(alpha = 0.7f), 12.sp, letterSpacing = 0.3.em)
             }
             Spacer(Modifier.height(18.dp))
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                // 唱片露出部分 + 封套总宽不超过可用宽度
-                val sleeve = minOf(maxWidth * 0.68f, maxHeight)
-                Box(
-                    Modifier.align(Alignment.CenterStart)
-                        .offset(x = sleeve * 0.42f)
-                        .size(sleeve * 0.96f)
-                ) {
-                    VinylDisc(s, fill)
-                }
-                CoverArt(s.art, Modifier.align(Alignment.CenterStart).size(sleeve), RoundedCornerShape(4.dp))
-            }
+            VinylSleeve(s, fill, Modifier.weight(1f).fillMaxWidth())
             Spacer(Modifier.height(22.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
@@ -105,6 +95,23 @@ internal fun VinylCard(s: CardScope) {
                 }
             }
         }
+    }
+}
+
+// 封套 + 抽出的半张唱片，专辑黑胶卡共用
+@Composable
+internal fun VinylSleeve(s: CardScope, fill: CardFill, modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        // 唱片露出部分 + 封套总宽不超过可用宽度
+        val sleeve = minOf(maxWidth * 0.68f, maxHeight)
+        Box(
+            Modifier.align(Alignment.CenterStart)
+                .offset(x = sleeve * 0.42f)
+                .size(sleeve * 0.96f)
+        ) {
+            VinylDisc(s, fill)
+        }
+        CoverArt(s.art, Modifier.align(Alignment.CenterStart).size(sleeve), RoundedCornerShape(4.dp))
     }
 }
 

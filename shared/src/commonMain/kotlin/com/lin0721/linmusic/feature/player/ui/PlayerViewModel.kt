@@ -21,6 +21,7 @@ import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.download.DownloadTrackInfo
 import com.lin0721.linmusic.core.download.SongDownloader
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.download.toDownloadTrackInfo
 import com.lin0721.linmusic.core.model.getQualityDisplayName
 import com.lin0721.linmusic.core.network.NetworkStateProvider
@@ -51,6 +52,7 @@ import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.feature.player.domain.SongWikiData
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -247,7 +249,7 @@ class PlayerViewModel(
                 return@launch
             }
             if (songId <= 0) {
-                _toastEvent.emit("歌曲信息不完整，无法下载")
+                _toastEvent.emit(AppI18n.current.player.core.toastIncompleteDownloadSongInfo)
                 return@launch
             }
             songDownloadManager.enqueueSingle(
@@ -263,7 +265,7 @@ class PlayerViewModel(
                 ),
                 level
             )
-            _toastEvent.emit("已加入下载队列（${getQualityDisplayName(level)}）")
+            _toastEvent.emit(AppI18n.current.player.core.toastAddedToDownloadQueue(getQualityDisplayName(level)))
         }
     }
 
@@ -290,6 +292,88 @@ class PlayerViewModel(
     fun toggleMiniLyric(show: Boolean) {
         viewModelScope.launch {
             settingsPreferences.saveShowMiniLyric(show)
+        }
+    }
+
+    // 播放页动态封面开关与当前动态封面视频地址
+    val dynamicCoverEnabled: StateFlow<Boolean> = settingsPreferences.dynamicCoverEnabled.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false
+    )
+
+    fun toggleDynamicCover(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsPreferences.saveDynamicCoverEnabled(enabled)
+        }
+    }
+
+    private val _dynamicCoverUrl = MutableStateFlow<String?>(null)
+    val dynamicCoverUrl: StateFlow<String?> = _dynamicCoverUrl.asStateFlow()
+
+    private val _dynamicCoverCacheKey = MutableStateFlow<String?>(null)
+    val dynamicCoverCacheKey: StateFlow<String?> = _dynamicCoverCacheKey.asStateFlow()
+
+    // 内存缓存：songId -> 动态封面视频地址（null 表示该歌曲无动态封面），切账号时清空
+    private var dynamicCoverCachedUid: Long? = null
+    private val dynamicCoverCache = object : LinkedHashMap<Long, String?>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, String?>): Boolean = size > 200
+    }
+
+    // 视频地址带签名会过期，播放失败时淘汰对应缓存，下次切回重新请求
+    fun onDynamicCoverPlaybackFailed(videoUrl: String) {
+        dynamicCoverCache.entries.removeAll { it.value == videoUrl }
+        if (_dynamicCoverUrl.value == videoUrl) {
+            _dynamicCoverUrl.value = null
+            _dynamicCoverCacheKey.value = null
+        }
+    }
+
+    // 播放页 MV 背景开关、清晰度与当前 MV 播放地址
+    val mvBackgroundEnabled: StateFlow<Boolean> = settingsPreferences.mvBackgroundEnabled.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false
+    )
+
+    val mvBackgroundResolution: StateFlow<Int> = settingsPreferences.mvBackgroundResolution.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = SettingsPreferences.MV_RESOLUTION_720
+    )
+
+    val mvBackgroundDisplayMode: StateFlow<String> = settingsPreferences.mvBackgroundDisplayMode.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = SettingsPreferences.MV_DISPLAY_MODE_FILL
+    )
+
+    fun toggleMvBackground(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsPreferences.saveMvBackgroundEnabled(enabled)
+        }
+    }
+
+    private val _mvUrl = MutableStateFlow<String?>(null)
+    val mvUrl: StateFlow<String?> = _mvUrl.asStateFlow()
+
+    private val _mvCacheKey = MutableStateFlow<String?>(null)
+    val mvCacheKey: StateFlow<String?> = _mvCacheKey.asStateFlow()
+
+    private data class MvCacheKey(val songId: Long, val resolution: Int)
+
+    // 内存缓存：(songId, resolution) -> MV 地址（null 表示该歌曲无 MV），切账号时清空
+    private var mvCachedUid: Long? = null
+    private val mvCache = object : LinkedHashMap<MvCacheKey, String?>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<MvCacheKey, String?>): Boolean = size > 200
+    }
+
+    // MV 地址带签名会过期，播放失败时淘汰对应缓存，下次切回重新请求
+    fun onMvPlaybackFailed(videoUrl: String) {
+        mvCache.entries.removeAll { it.value == videoUrl }
+        if (_mvUrl.value == videoUrl) {
+            _mvUrl.value = null
+            _mvCacheKey.value = null
         }
     }
 
@@ -390,8 +474,147 @@ class PlayerViewModel(
         loadLikedSongIds()
         observeLikedState()
         observeTrackChanges()
+        observeDynamicCover()
+        observeMvBackground()
         observePosition()
     }
+
+    private fun observeDynamicCover() {
+        viewModelScope.launch {
+            combine(
+                settingsPreferences.dynamicCoverEnabled.distinctUntilChanged(),
+                playerManager.nowPlaying.map { it?.songId ?: -1L }.distinctUntilChanged(),
+                userPreferences.userProfile.map { it?.uid }.distinctUntilChanged()
+            ) { enabled, songId, uid -> Triple(enabled, songId, uid) }
+                .collectLatest { (enabled, songId, uid) ->
+                    if (uid != dynamicCoverCachedUid) {
+                        dynamicCoverCache.clear()
+                        dynamicCoverCachedUid = uid
+                        _dynamicCoverUrl.value = null
+                        _dynamicCoverCacheKey.value = null
+                    }
+                    if (!enabled || songId <= 0L) {
+                        _dynamicCoverUrl.value = null
+                        _dynamicCoverCacheKey.value = null
+                        return@collectLatest
+                    }
+                    val currentItem = playerManager.currentQueueItem.value?.takeIf { it.songId == songId }
+                        ?: playerManager.queue.value.firstOrNull { it.songId == songId }
+                    if (!isNeteaseDynamicCoverCandidate(songId, currentItem, playerManager.playContext.value)) {
+                        _dynamicCoverUrl.value = null
+                        _dynamicCoverCacheKey.value = null
+                        return@collectLatest
+                    }
+                    if (dynamicCoverCache.containsKey(songId)) {
+                        val cachedUrl = dynamicCoverCache[songId]
+                        _dynamicCoverUrl.value = cachedUrl
+                        _dynamicCoverCacheKey.value = if (cachedUrl != null) dynamicCoverCacheKey(songId) else null
+                        return@collectLatest
+                    }
+                    // 切歌请求未命中缓存时先保留上一首视频，超时未返回再置空以免旧视频长时间滞留
+                    coroutineScope {
+                        val timeoutJob = if (_dynamicCoverUrl.value != null) {
+                            launch {
+                                delay(DYNAMIC_COVER_TIMEOUT_MS)
+                                _dynamicCoverUrl.value = null
+                                _dynamicCoverCacheKey.value = null
+                            }
+                        } else {
+                            null
+                        }
+                        try {
+                            playerRepository.getDynamicCover(songId).collect { result ->
+                                timeoutJob?.cancel()
+                                result.onSuccess { url ->
+                                    dynamicCoverCache[songId] = url
+                                    _dynamicCoverUrl.value = url
+                                    _dynamicCoverCacheKey.value = if (url != null) dynamicCoverCacheKey(songId) else null
+                                }.onFailure {
+                                    _dynamicCoverUrl.value = null
+                                    _dynamicCoverCacheKey.value = null
+                                }
+                            }
+                        } finally {
+                            timeoutJob?.cancel()
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun observeMvBackground() {
+        viewModelScope.launch {
+            combine(
+                settingsPreferences.mvBackgroundEnabled.distinctUntilChanged(),
+                settingsPreferences.mvBackgroundResolution.distinctUntilChanged(),
+                playerManager.nowPlaying.map { it?.songId ?: -1L }.distinctUntilChanged(),
+                userPreferences.userProfile.map { it?.uid }.distinctUntilChanged()
+            ) { enabled, resolution, songId, uid ->
+                MvRequestParams(enabled, resolution, songId, uid)
+            }
+                .collectLatest { (enabled, resolution, songId, uid) ->
+                    if (uid != mvCachedUid) {
+                        mvCache.clear()
+                        mvCachedUid = uid
+                        _mvUrl.value = null
+                        _mvCacheKey.value = null
+                    }
+                    if (!enabled || songId <= 0L) {
+                        _mvUrl.value = null
+                        _mvCacheKey.value = null
+                        return@collectLatest
+                    }
+                    val currentItem = playerManager.currentQueueItem.value?.takeIf { it.songId == songId }
+                        ?: playerManager.queue.value.firstOrNull { it.songId == songId }
+                    if (!isNeteaseDynamicCoverCandidate(songId, currentItem, playerManager.playContext.value)) {
+                        _mvUrl.value = null
+                        _mvCacheKey.value = null
+                        return@collectLatest
+                    }
+                    val cacheKey = MvCacheKey(songId, resolution)
+                    if (mvCache.containsKey(cacheKey)) {
+                        val cachedUrl = mvCache[cacheKey]
+                        _mvUrl.value = cachedUrl
+                        _mvCacheKey.value = if (cachedUrl != null) mvVideoCacheKey(songId, resolution) else null
+                        return@collectLatest
+                    }
+                    // 切歌请求未命中缓存时先保留上一段 MV，超时未返回再置空以免旧视频长时间滞留
+                    coroutineScope {
+                        val timeoutJob = if (_mvUrl.value != null) {
+                            launch {
+                                delay(DYNAMIC_COVER_TIMEOUT_MS)
+                                _mvUrl.value = null
+                                _mvCacheKey.value = null
+                            }
+                        } else {
+                            null
+                        }
+                        try {
+                            playerRepository.getMvUrl(songId, resolution).collect { result ->
+                                timeoutJob?.cancel()
+                                result.onSuccess { url ->
+                                    mvCache[cacheKey] = url
+                                    _mvUrl.value = url
+                                    _mvCacheKey.value = if (url != null) mvVideoCacheKey(songId, resolution) else null
+                                }.onFailure {
+                                    _mvUrl.value = null
+                                    _mvCacheKey.value = null
+                                }
+                            }
+                        } finally {
+                            timeoutJob?.cancel()
+                        }
+                    }
+                }
+        }
+    }
+
+    private data class MvRequestParams(
+        val enabled: Boolean,
+        val resolution: Int,
+        val songId: Long,
+        val uid: Long?
+    )
 
     private fun observeLikedState() {
         viewModelScope.launch {
@@ -912,7 +1135,7 @@ class PlayerViewModel(
             MusicPlatform.KUGOU -> {
                 val account = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
                 if (account == null) {
-                    _toastEvent.emit("请先登录酷狗账号")
+                    _toastEvent.emit(AppI18n.current.home.toastLoginKugouFirst)
                     null
                 } else {
                     CommentUser(
@@ -926,7 +1149,7 @@ class PlayerViewModel(
             else -> {
                 val profile = userProfile.value
                 if (profile == null) {
-                    _toastEvent.emit("请先登录账号")
+                    _toastEvent.emit(AppI18n.current.home.toastLoginAccountFirst)
                     null
                 } else {
                     CommentUser(userId = profile.uid, nickname = profile.nickname, avatarUrl = profile.avatarUrl)
@@ -942,7 +1165,7 @@ class PlayerViewModel(
                 return@launch
             }
             if (userProfile.value == null) {
-                _toastEvent.emit("请先登录账号")
+                _toastEvent.emit(AppI18n.current.home.toastLoginAccountFirst)
                 return@launch
             }
             commentsController.like(comment)
@@ -1111,9 +1334,9 @@ class PlayerViewModel(
                         }
                         val roamingQueue = listOf(currentItem) + simiItems
                         playerManager.playQueue(roamingQueue, 0, playContext = "similar_roaming")
-                        _toastEvent.emit("已开启相似歌曲漫游")
+                        _toastEvent.emit(AppI18n.current.home.toastRoamingStarted)
                     } else {
-                        _toastEvent.emit("未找到相关相似歌曲")
+                        _toastEvent.emit(AppI18n.current.home.toastRoamingNoSimilar)
                     }
                 }.onFailure {
                     _toastEvent.emit(it.toUserMessage(resourceProvider))
@@ -1139,9 +1362,9 @@ class PlayerViewModel(
                         }
                         playerManager.setIntelligencePreferred(true)
                         playerManager.playQueue(items, 0, playContext = PlaybackController.CONTEXT_INTELLIGENCE)
-                        _toastEvent.emit("已开启心动模式")
+                        _toastEvent.emit(AppI18n.current.home.toastHeartModeStarted)
                     } else {
-                        _toastEvent.emit("获取心动推荐失败")
+                        _toastEvent.emit(AppI18n.current.home.toastHeartModeFailed)
                     }
                 }.onFailure {
                     _toastEvent.emit(it.toUserMessage(resourceProvider))
@@ -1164,9 +1387,9 @@ class PlayerViewModel(
                             coverUrl = firstSong.al.picUrl
                         )
                         playerManager.addToPlayNext(listOf(simiItem))
-                        _toastEvent.emit("已成功插播相似歌曲《${firstSong.name}》到下一首")
+                        _toastEvent.emit(AppI18n.current.player.core.toastInsertedSimilarSong(firstSong.name))
                     } else {
-                        _toastEvent.emit("暂无相似歌曲可插播")
+                        _toastEvent.emit(AppI18n.current.player.core.toastNoSimilarToInsert)
                     }
                 }.onFailure {
                     _toastEvent.emit(it.toUserMessage(resourceProvider))
@@ -1191,12 +1414,12 @@ class PlayerViewModel(
         viewModelScope.launch {
             val targetPlatform = resolveEffectiveBrowsePlatform()
             if (targetPlatform == MusicPlatform.LOCAL) {
-                _toastEvent.emit("本地模式下不可用")
+                _toastEvent.emit(AppI18n.current.player.core.toastUnavailableInLocalMode)
                 return@launch
             }
             if (targetPlatform == MusicPlatform.KUGOU && platformDiscoverRouter != null) {
                 if (userPreferences.activeAccountOf(MusicPlatform.KUGOU).first() == null) {
-                    _toastEvent.emit("请先登录酷狗账号")
+                    _toastEvent.emit(AppI18n.current.home.toastLoginKugouFirst)
                     return@launch
                 }
                 val targetMode = mode ?: settingsPreferences.personalFmMode.first()
@@ -1208,7 +1431,7 @@ class PlayerViewModel(
                         if (items.isNotEmpty()) {
                             playerManager.startPersonalFm(items, MusicPlatform.KUGOU)
                         } else {
-                            _toastEvent.emit("暂无可播放的私人FM歌曲")
+                            _toastEvent.emit(AppI18n.current.home.toastPersonalFmEmpty)
                         }
                     },
                     onFailure = { _toastEvent.emit(it.toUserMessage(resourceProvider)) }
@@ -1217,7 +1440,7 @@ class PlayerViewModel(
             }
 
             if (userPreferences.userProfile.first() == null) {
-                _toastEvent.emit("请先登录账号")
+                _toastEvent.emit(AppI18n.current.home.toastLoginAccountFirst)
                 return@launch
             }
             if (playerManager.playContext.value == PlaybackController.CONTEXT_PERSONAL_FM && mode != null) {
@@ -1244,7 +1467,7 @@ class PlayerViewModel(
                         }
                         playerManager.startPersonalFm(items, MusicPlatform.NETEASE)
                     } else {
-                        _toastEvent.emit("暂无可播放的私人FM歌曲")
+                        _toastEvent.emit(AppI18n.current.home.toastPersonalFmEmpty)
                     }
                 }.onFailure {
                     _toastEvent.emit(it.toUserMessage(resourceProvider))
@@ -1258,11 +1481,11 @@ class PlayerViewModel(
             val targetPlatform = resolveEffectiveBrowsePlatform()
             if (targetPlatform == MusicPlatform.KUGOU) {
                 if (userPreferences.activeAccountOf(MusicPlatform.KUGOU).first() == null) {
-                    _toastEvent.emit("请先登录酷狗账号")
+                    _toastEvent.emit(AppI18n.current.home.toastLoginKugouFirst)
                     return@launch
                 }
             } else if (userPreferences.userProfile.first() == null) {
-                _toastEvent.emit("请先登录账号")
+                _toastEvent.emit(AppI18n.current.home.toastLoginAccountFirst)
                 return@launch
             }
             if (playerManager.playContext.value == PlaybackController.CONTEXT_PERSONAL_FM) {
@@ -1280,4 +1503,27 @@ class PlayerViewModel(
     fun disablePersonalFm() {
         playerManager.disablePersonalFm()
     }
+}
+
+internal const val DYNAMIC_COVER_TIMEOUT_MS = 1500L
+
+internal fun mvVideoCacheKey(songId: Long, resolution: Int): String? =
+    if (songId > 0L) "mv_${songId}_${resolution}" else null
+
+internal fun dynamicCoverCacheKey(songId: Long): String? =
+    if (songId > 0L) "dcover_${songId}" else null
+
+// 仅网易云在线歌曲允许请求动态封面，排除播客、本地及外部平台曲目
+internal fun isNeteaseDynamicCoverCandidate(
+    songId: Long,
+    queueItem: QueueItem?,
+    playContext: String?
+): Boolean {
+    if (songId <= 0L) return false
+    if (playContext == PlaybackController.CONTEXT_PODCAST) return false
+    if (queueItem == null) return true
+    if (queueItem.radioId > 0L) return false
+    if (!queueItem.localUri.isNullOrBlank()) return false
+    if (queueItem.external != null) return false
+    return queueItem.effectivePlatform == MusicPlatform.NETEASE
 }

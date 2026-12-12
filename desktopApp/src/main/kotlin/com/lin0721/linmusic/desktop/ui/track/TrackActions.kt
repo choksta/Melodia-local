@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectItem
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectState
@@ -29,6 +31,7 @@ class TrackActions(
     val onCreateAndAdd: (Track, String) -> Unit,
     val onCreateCollect: (Track) -> Unit,
     val onDownloadAt: (Track, String) -> Unit,
+    val canDownload: (Track) -> Boolean = { it.id > 0L },
     // 仅自建歌单传入，菜单才出现“从歌单中删除”
     val onRemove: ((Track) -> Unit)? = null,
     // 仅每日推荐传入，菜单才出现“减少推荐”
@@ -48,6 +51,7 @@ fun rememberTrackActions(
     onSaveCollect: (songId: Long, items: List<PlaylistCollectItem>) -> Unit,
     onCreateAndAdd: (name: String, songId: Long) -> Unit,
     onDownloadAt: ((Track, String) -> Unit)? = null,
+    canDownload: (Track) -> Boolean = { it.id > 0L },
     onRemove: ((Track) -> Unit)? = null,
     onReduceRecommend: ((Track) -> Unit)? = null,
     extraMenuItems: (@Composable MenuScope.(Track, dismiss: () -> Unit) -> Unit)? = null
@@ -68,7 +72,7 @@ fun rememberTrackActions(
     }
 
     val requireLogin: (() -> Unit) -> Unit = { action ->
-        if (navigator.hasCloudAccount) action() else navigator.showMessage("请先登录账号")
+        if (navigator.hasCloudAccount) action() else navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
     }
     return TrackActions(
         likedSongIds = likedSongIds,
@@ -82,6 +86,7 @@ fun rememberTrackActions(
         onCreateAndAdd = { track, name -> onCreateAndAdd(name, track.id) },
         onCreateCollect = { track -> requireLogin { creatingFor = track } },
         onDownloadAt = onDownloadAt ?: navigator.downloadTrackAt,
+        canDownload = canDownload,
         onRemove = onRemove,
         onReduceRecommend = onReduceRecommend,
         extraMenuItems = extraMenuItems

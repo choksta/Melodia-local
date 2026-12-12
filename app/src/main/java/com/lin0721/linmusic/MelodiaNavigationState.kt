@@ -49,6 +49,15 @@ sealed class Screen {
     data class PodcastCategory(val id: Long, val name: String) : Screen()
     @Serializable
     data class PlaylistCategory(val category: String) : Screen()
+    // 酷狗歌单二级分类详情
+    @Serializable
+    data class KugouCategory(
+        val categoryId: Int,
+        val categoryName: String,
+        val parentCategoryId: Int,
+        val parentCategoryName: String,
+        val colorIndex: Int
+    ) : Screen()
     // 「音乐」tab 的曲风详情
     @Serializable
     data class Style(val id: Long, val name: String) : Screen()
@@ -90,6 +99,8 @@ sealed class Screen {
     data class PrivateChat(val uid: Long) : Screen()
     @Serializable
     data object MyProfile : Screen()
+    @Serializable
+    data object KugouProfile : Screen()
     // 个人主页与关注/粉丝列表
     @Serializable
     data class Profile(val uid: Long) : Screen()
@@ -399,6 +410,24 @@ class MelodiaNavigationState(
         navigateTo(Screen.PlaylistCategory(category))
     }
 
+    fun openKugouCategory(
+        categoryId: Int,
+        categoryName: String,
+        parentCategoryId: Int,
+        parentCategoryName: String,
+        colorIndex: Int
+    ) {
+        navigateTo(
+            Screen.KugouCategory(
+                categoryId = categoryId,
+                categoryName = categoryName,
+                parentCategoryId = parentCategoryId,
+                parentCategoryName = parentCategoryName,
+                colorIndex = colorIndex
+            )
+        )
+    }
+
     fun openRecentPlay() {
         navigateTo(Screen.RecentPlay)
     }
@@ -431,6 +460,10 @@ class MelodiaNavigationState(
 
     fun openMyProfile() {
         navigateTo(Screen.MyProfile)
+    }
+
+    fun openKugouProfile() {
+        navigateTo(Screen.KugouProfile)
     }
 
     fun openProfile(uid: Long) {

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.LocalBottomOverlayInset
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.back.MelodiaBackHandler
@@ -539,7 +540,7 @@ fun PlaylistContent(
                 } else {
                     Icon(
                         imageVector = MelodiaIcons.Locate,
-                        contentDescription = "定位到正在播放的歌曲",
+                        contentDescription = S.playlist.locatePlayingDesc,
                         tint = MaterialTheme.colorScheme.onPrimary
                     )
                 }
@@ -582,7 +583,7 @@ fun PlaylistContent(
             onRequireLogin = onRequireLogin,
             canRemoveFromPlaylist = canRemoveFromPlaylist,
             onRemoveFromPlaylist = onRemoveFromPlaylist,
-            onDownloadClick = onDownloadSongClick.takeIf { !isKugouOrExternal },
+            onDownloadClick = onDownloadSongClick.takeIf { !isExternal && (isKugou || track.id > 0L) },
             showArtistOption = if (isKugou) hasLinkedArtist else !isExternal,
             showAlbumOption = if (isKugou) hasLinkedAlbum else !isExternal,
             onReduceRecommend = if (playlist.id == -1L && selectedHistoryDate == "今天" && isLoggedIn) {

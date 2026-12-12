@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.lin0721.linmusic.core.auth.UserProfile
+import com.lin0721.linmusic.core.auth.resolveCurrentPlatformAvatarUrl
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.platform.PlatformCapabilities
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.interaction.pressable
@@ -80,15 +82,18 @@ fun HomeSharedHeader(
     showSearchButton: Boolean = true,
     onSearchClick: () -> Unit = {},
     browsePlatform: MusicPlatform = MusicPlatform.NETEASE,
-    kugouAvatarUrl: String? = null
+    kugouAvatarUrl: String? = null,
+    isKugouEnabled: Boolean = true
 ) {
     val capabilities = PlatformCapabilities.of(browsePlatform)
-    val avatarModel = when {
-        browsePlatform == MusicPlatform.KUGOU && !kugouAvatarUrl.isNullOrBlank() -> kugouAvatarUrl
-        userProfile != null -> "${userProfile.avatarUrl}?param=200y200"
-        !kugouAvatarUrl.isNullOrBlank() -> kugouAvatarUrl
-        else -> null
-    }
+    val h = S.home
+    val avatarModel = resolveCurrentPlatformAvatarUrl(
+        currentPlatform = browsePlatform,
+        neteaseAvatarUrl = userProfile?.avatarUrl,
+        kugouAvatarUrl = kugouAvatarUrl,
+        isKugouEnabled = isKugouEnabled,
+        neteaseSizeParam = "200y200"
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -106,7 +111,7 @@ fun HomeSharedHeader(
                 if (avatarModel != null) {
                     AsyncImage(
                         model = avatarModel,
-                        contentDescription = "用户头像",
+                        contentDescription = h.userAvatarDesc,
                         modifier = Modifier
                             .size(36.dp)
                             .pressable(MelodiaPress.Icon) { onAvatarClick() }
@@ -124,7 +129,7 @@ fun HomeSharedHeader(
                     ) {
                         Icon(
                             MelodiaIcons.Person,
-                            contentDescription = "未登录",
+                            contentDescription = h.notLoggedInDesc,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -133,19 +138,18 @@ fun HomeSharedHeader(
             }
 
             if (browsePlatform == MusicPlatform.KUGOU) {
-                LazyRow(
+                FilterPills(
+                    selectedIndex = selectedTab,
+                    onSelected = onTabSelected,
+                    secondarySelected = secondarySelected,
+                    onSecondarySelected = onSecondarySelected,
+                    showPodcastTab = false,
+                    discoverLabel = h.discoverTitle,
+                    secondaryLabel = h.filterFollowNew,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    item(key = "kugou_discover") {
-                        FilterPillChip(
-                            text = "发现",
-                            selected = true,
-                            onClick = { onTabSelected(TAB_ALL) }
-                        )
-                    }
-                }
+                    trailing = null
+                )
             } else if (browsePlatform == MusicPlatform.LOCAL) {
                 Spacer(modifier = Modifier.weight(1f))
             } else {
@@ -186,7 +190,7 @@ private fun HomeSearchButton(onClick: () -> Unit) {
     ) {
         Icon(
             imageVector = MelodiaIcons.Search,
-            contentDescription = "搜索",
+            contentDescription = S.common.search,
             tint = MelodiaColors.PillContent,
             modifier = Modifier.size(20.dp)
         )
@@ -237,12 +241,15 @@ fun FilterPills(
     secondarySelected: Boolean,
     onSecondarySelected: () -> Unit,
     showPodcastTab: Boolean = true,
+    discoverLabel: String = S.home.filterAll,
+    secondaryLabel: String = S.home.filterLatest,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp),
     trailing: (@Composable () -> Unit)? = null
 ) {
-    val labels = remember(showPodcastTab) {
-        if (showPodcastTab) listOf("全部", "音乐", "播客") else listOf("全部", "音乐")
+    val h = S.home
+    val labels = remember(showPodcastTab, discoverLabel, h) {
+        if (showPodcastTab) listOf(discoverLabel, h.filterMusic, h.filterPodcast) else listOf(discoverLabel, h.filterMusic)
     }
     val secondaryTarget = selectedIndex == SecondaryPillTriggerIndex
     var secondaryMounted by remember { mutableStateOf(secondaryTarget) }
@@ -300,7 +307,7 @@ fun FilterPills(
                     ) {
                         // 未点击是标准未激活灰底，点击后颜色比主药丸的强调色更深，两者区分开
                         FilterPillChip(
-                            text = "最新",
+                            text = secondaryLabel,
                             selected = secondarySelected,
                             shape = PillShapeJoinEnd,
                             pressStyle = MelodiaPress.None,

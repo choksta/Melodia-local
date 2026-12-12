@@ -78,6 +78,20 @@ class SettingsPreferences(
         private val KEY_STREAM_CACHE_ENABLED = booleanPreferencesKey("stream_cache_enabled")
         // 音频缓存上限大小 KEY，默认 512MB
         private val KEY_AUDIO_CACHE_MAX_SIZE = longPreferencesKey("audio_cache_max_size")
+        // 视频缓存上限大小 KEY，默认 512MB
+        private val KEY_VIDEO_CACHE_MAX_SIZE = longPreferencesKey("video_cache_max_size")
+        const val VIDEO_CACHE_SIZE_256_MB = 256L * 1024L * 1024L
+        const val VIDEO_CACHE_SIZE_512_MB = 512L * 1024L * 1024L
+        const val VIDEO_CACHE_SIZE_1_GB = 1024L * 1024L * 1024L
+        const val VIDEO_CACHE_SIZE_2_GB = 2L * 1024L * 1024L * 1024L
+        val VIDEO_CACHE_SIZE_OPTIONS = listOf(
+            VIDEO_CACHE_SIZE_256_MB,
+            VIDEO_CACHE_SIZE_512_MB,
+            VIDEO_CACHE_SIZE_1_GB,
+            VIDEO_CACHE_SIZE_2_GB
+        )
+        fun normalizeVideoCacheMaxSize(size: Long): Long =
+            if (size in VIDEO_CACHE_SIZE_OPTIONS) size else VIDEO_CACHE_SIZE_512_MB
         // 自定义下载目录（SAF tree Uri）
         private val KEY_DOWNLOAD_FOLDER_URI = stringPreferencesKey("download_folder_uri")
         // 下载时是否附带歌词
@@ -138,6 +152,8 @@ class SettingsPreferences(
         private val KEY_SIDE_PLAYER_POSITION = stringPreferencesKey("side_player_position")
         // 平板全局沉浸，默认 false
         private val KEY_TABLET_IMMERSIVE_MODE = booleanPreferencesKey("tablet_immersive_mode")
+        // 平板双卡片延伸至手势条，默认 false
+        private val KEY_TABLET_EDGE_TO_EDGE_CARDS = booleanPreferencesKey("tablet_edge_to_edge_cards")
         // 界面缩放百分比，默认 100
         private val KEY_UI_SCALE_PERCENT = intPreferencesKey("ui_scale_percent")
         // 主题模式与深浅两套主色，默认深色网易红
@@ -255,11 +271,33 @@ class SettingsPreferences(
         private val KEY_FLYME_STATUS_BAR_LYRIC_ENABLED = booleanPreferencesKey("flyme_status_bar_lyric_enabled")
         // 播放页小歌词显隐，默认 true
         private val KEY_SHOW_MINI_LYRIC = booleanPreferencesKey("show_mini_lyric")
+        // 播放页动态封面开关，默认 false
+        private val KEY_DYNAMIC_COVER_ENABLED = booleanPreferencesKey("dynamic_cover_enabled")
+        // 播放页 MV 背景开关，默认 false
+        private val KEY_MV_BACKGROUND_ENABLED = booleanPreferencesKey("mv_background_enabled")
+        // 播放页 MV 背景清晰度（480 / 720 / 1080），默认 720
+        private val KEY_MV_BACKGROUND_RESOLUTION = intPreferencesKey("mv_background_resolution")
+        const val MV_RESOLUTION_480 = 480
+        const val MV_RESOLUTION_720 = 720
+        const val MV_RESOLUTION_1080 = 1080
+        val MV_RESOLUTION_OPTIONS = listOf(MV_RESOLUTION_480, MV_RESOLUTION_720, MV_RESOLUTION_1080)
+        fun normalizeMvResolution(resolution: Int): Int =
+            if (resolution in MV_RESOLUTION_OPTIONS) resolution else MV_RESOLUTION_720
+
+        // 播放页 MV 显示方式（"fill" 铺满 / "fit" 完整），默认 "fill"
+        private val KEY_MV_BACKGROUND_DISPLAY_MODE = stringPreferencesKey("mv_background_display_mode")
+        const val MV_DISPLAY_MODE_FILL = "fill"
+        const val MV_DISPLAY_MODE_FIT = "fit"
+        val MV_DISPLAY_MODE_OPTIONS = listOf(MV_DISPLAY_MODE_FILL, MV_DISPLAY_MODE_FIT)
+        fun normalizeMvDisplayMode(mode: String?): String =
+            if (mode in MV_DISPLAY_MODE_OPTIONS) mode!! else MV_DISPLAY_MODE_FILL
         // 播放页显示实际音质，默认 false
         private val KEY_SHOW_PLAYBACK_QUALITY = booleanPreferencesKey("show_playback_quality")
         private val KEY_SHOW_PLAYBACK_SOURCE = booleanPreferencesKey("show_playback_source")
         // 歌曲列表显示最高音质徽标，默认 false
         private val KEY_SHOW_SONG_MAX_QUALITY = booleanPreferencesKey("show_song_max_quality")
+        // 歌曲列表显示 VIP 徽标，默认 true
+        private val KEY_SHOW_SONG_VIP_BADGE = booleanPreferencesKey("show_song_vip_badge")
         // 自动识别剪贴板中的网易云链接，默认 true
         private val KEY_CLIPBOARD_LINK_ENABLED = booleanPreferencesKey("clipboard_link_enabled")
         // 上次已提示或应用内自己复制的剪贴板链接原文，避免反复打扰
@@ -429,6 +467,18 @@ class SettingsPreferences(
     suspend fun saveAudioCacheMaxSize(size: Long) {
         dataStore.edit { prefs ->
             prefs[KEY_AUDIO_CACHE_MAX_SIZE] = size
+        }
+    }
+
+    // 视频缓存最大容量设置 Flow，默认 512MB
+    val videoCacheMaxSize: Flow<Long> = dataStore.data.map { prefs ->
+        normalizeVideoCacheMaxSize(prefs[KEY_VIDEO_CACHE_MAX_SIZE] ?: VIDEO_CACHE_SIZE_512_MB)
+    }.distinctUntilChanged()
+
+    suspend fun saveVideoCacheMaxSize(size: Long) {
+        val normalized = normalizeVideoCacheMaxSize(size)
+        dataStore.edit { prefs ->
+            prefs[KEY_VIDEO_CACHE_MAX_SIZE] = normalized
         }
     }
 
@@ -808,6 +858,17 @@ class SettingsPreferences(
     suspend fun saveTabletImmersiveMode(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_TABLET_IMMERSIVE_MODE] = enabled
+        }
+    }
+
+    // 平板双卡片延伸至手势条 Flow
+    val tabletEdgeToEdgeCards: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_TABLET_EDGE_TO_EDGE_CARDS] ?: false
+    }
+
+    suspend fun saveTabletEdgeToEdgeCards(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_TABLET_EDGE_TO_EDGE_CARDS] = enabled
         }
     }
 
@@ -1376,6 +1437,52 @@ class SettingsPreferences(
         }
     }
 
+    // 播放页动态封面开关 Flow，默认关闭
+    val dynamicCoverEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_DYNAMIC_COVER_ENABLED] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun saveDynamicCoverEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DYNAMIC_COVER_ENABLED] = enabled
+        }
+    }
+
+    // 播放页 MV 背景开关 Flow，默认关闭
+    val mvBackgroundEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_MV_BACKGROUND_ENABLED] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun saveMvBackgroundEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_MV_BACKGROUND_ENABLED] = enabled
+        }
+    }
+
+    // 播放页 MV 背景清晰度 Flow，默认 720
+    val mvBackgroundResolution: Flow<Int> = dataStore.data.map { prefs ->
+        normalizeMvResolution(prefs[KEY_MV_BACKGROUND_RESOLUTION] ?: MV_RESOLUTION_720)
+    }.distinctUntilChanged()
+
+    suspend fun saveMvBackgroundResolution(resolution: Int) {
+        val normalized = normalizeMvResolution(resolution)
+        dataStore.edit { prefs ->
+            prefs[KEY_MV_BACKGROUND_RESOLUTION] = normalized
+        }
+    }
+
+    // 播放页 MV 显示方式 Flow，默认 "fill"
+    val mvBackgroundDisplayMode: Flow<String> = dataStore.data.map { prefs ->
+        normalizeMvDisplayMode(prefs[KEY_MV_BACKGROUND_DISPLAY_MODE])
+    }.distinctUntilChanged()
+
+    suspend fun saveMvBackgroundDisplayMode(mode: String) {
+        val normalized = normalizeMvDisplayMode(mode)
+        dataStore.edit { prefs ->
+            prefs[KEY_MV_BACKGROUND_DISPLAY_MODE] = normalized
+        }
+    }
+
     // 播放页实际音质显隐 Flow
     val showPlaybackQuality: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_SHOW_PLAYBACK_QUALITY] ?: false
@@ -1406,6 +1513,17 @@ class SettingsPreferences(
     suspend fun saveShowSongMaxQuality(show: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_SHOW_SONG_MAX_QUALITY] = show
+        }
+    }
+
+    // 歌曲列表 VIP 徽标显隐 Flow
+    val showSongVipBadge: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_SHOW_SONG_VIP_BADGE] ?: true
+    }
+
+    suspend fun saveShowSongVipBadge(show: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SHOW_SONG_VIP_BADGE] = show
         }
     }
 

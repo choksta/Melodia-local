@@ -10,6 +10,9 @@ import java.io.File
 import org.koin.android.ext.koin.androidContext
 import com.lin0721.linmusic.feature.home.ui.DailyRecommendViewModel
 import com.lin0721.linmusic.feature.home.ui.HomeViewModel
+import com.lin0721.linmusic.feature.music.ui.KugouCategoryPlaylistsViewModel
+import com.lin0721.linmusic.feature.music.ui.KugouFollowNewViewModel
+import com.lin0721.linmusic.feature.music.ui.KugouMusicViewModel
 import com.lin0721.linmusic.feature.music.ui.MusicViewModel
 import com.lin0721.linmusic.feature.music.ui.StyleDetailViewModel
 import com.lin0721.linmusic.feature.podcast.ui.PodcastCategoryViewModel
@@ -31,6 +34,7 @@ import com.lin0721.linmusic.feature.listentogether.ui.RoomSongPickerViewModel
 import com.lin0721.linmusic.feature.message.ui.MessageViewModel
 import com.lin0721.linmusic.feature.message.ui.PrivateChatViewModel
 import com.lin0721.linmusic.feature.message.ui.ShareToFriendViewModel
+import com.lin0721.linmusic.feature.profile.ui.KugouProfileViewModel
 import com.lin0721.linmusic.feature.profile.ui.ProfileViewModel
 import com.lin0721.linmusic.feature.recent.ui.RecentPlayViewModel
 import com.lin0721.linmusic.feature.cloud.ui.CloudViewModel
@@ -82,6 +86,9 @@ val viewModelModule = module {
         )
     }
     viewModelOf(::MusicViewModel)
+    viewModel { KugouMusicViewModel(get(), get(), get(), getOrNull()) }
+    viewModel { KugouFollowNewViewModel(get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
+    viewModel { KugouCategoryPlaylistsViewModel(get(), get(), get(), getOrNull()) }
     viewModel { DailyRecommendViewModel(get(), get(), get(), get(), get(), getOrNull()) }
     viewModelOf(::StyleDetailViewModel)
     viewModelOf(::PodcastHomeViewModel)
@@ -211,6 +218,7 @@ val viewModelModule = module {
     viewModelOf(::ListenTogetherViewModel)
     viewModelOf(::RoomSongPickerViewModel)
     viewModelOf(::ProfileViewModel)
+    viewModel { KugouProfileViewModel(get(), get<KugouAuthProvider>(), get()) }
     viewModelOf(::FollowListViewModel)
 
 }

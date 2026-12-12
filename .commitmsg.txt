@@ -1,0 +1,48 @@
+merge: 同步上游 v2.5.4（MV 背景 / 动态封面）+ 上游改名与 GPL v3 合规
+
+上游 ed0fda27 到 5ea9df2d（tag v2.5.4），57 提交 / 611 文件 / +36459 -7135。
+上次同步点仍在 main 历史里，属线性增量。8 处冲突全解，Android debug + release 编译通过。
+
+【上游 v2.5.1-v2.5.4 主要内容】
+- 播放页 MV 背景（铺满/完整两种模式，进度跟随歌曲同步），动态封面移回封面框
+- MV 与动态封面视频磁盘缓存 + 存储管理入口
+- 歌单/专辑/歌手分享卡片（Android + 桌面）
+- 酷狗歌单/专辑/排行榜支持下载；酷狗首页新增音乐页
+- 歌手页歌曲列表直接展示全部；桌面端表头拖动调整列宽
+- 歌曲行 VIP 徽标可关闭；播客电台队列默认按时间正序
+- 歌词修复：卡拉 OK 行尾平滑高亮、跳转间隙保持锚点、活动索引为空时恢复高亮
+- 修平板播放面板点击穿透、播放页底部操作栏对称与图标配色、酷狗收藏歌单显示 0 首、
+  切换平台后音乐库头像不刷新、私信会话页闪退
+
+【冲突决策】
+- PlaySourceText：整体取上游（i18n 版，上游已自带 CONTEXT_PERSONAL_FM 分支）
+- PlayerManager.skipToNextOnError：保留本地 reason 形参（第 1748 行在传业务错误原文），
+  默认文案改用上游 i18n
+- FullPlayerPlaybackSection：采用上游新增的 Box + onSizeChanged 包裹（MV 背景测高需要），
+  补回本地 isBuffering 缓冲环；修正上游末项缺逗号
+- MelodiaApp：明暗一键切换定制与上游 tabletEdgeToEdgeCards 并存；imports 二者都留
+- PlaybackDownloadSettingsScreen：保留本地「拔出耳机时暂停」（上游无此功能），
+  自动播放文案用上游 i18n
+- UpdateDialog：整体保留本地实现——应用内下载安装是本仓库独有（commit b1243560），
+  上游只提供「跳浏览器」；本地 apkAssetApiUrl 优先逻辑保留
+- UpdateChecker：保留 alwaysAllowPrerelease（自定义仓库放开预发布），文案用上游 i18n
+- AboutSettingsScreen：继续删除（本地无关于页）
+
+【上游改名：rinchao0721 改为 ShuiGongYU】
+- 三仓库全部改名（Melodia / melodia-plugins / mpv-winbuild-cmake），GitHub 301 重定向
+- 生产代码与文档共替换 15 处：UpdateRepository.GITHUB_OWNER、SongShareLink 与
+  CollectionShareLink 的 SHARE_BRIDGE_BASE_URL、PluginCatalog 默认索引地址、
+  README（8 处）、docs/plugin-catalog.md、desktopApp/build.gradle.kts、
+  plugin-sample/catalog-example.json
+- 分享域名实测：旧 rinchao0721.github.io 已 404，新 shuigongyu.github.io 返回 200
+- NeteaseLink 正则改为同时匹配新旧域名，保证历史分享链接仍可识别（测试文件保留旧域名用例）
+
+【GPL v3 合规】
+- 上游 9b47a72d 将许可证由 MIT 改为 GNU GPL v3.0，LICENSE 文件本地已是 GPL v3（未冲突）
+- README「关于本仓库」纠正错误的 MIT 表述，改为遵循上游 GPL v3.0，
+  并补充 GPL 分发要求说明
+
+【本地定制】
+私人 FM（底栏入口 + 播放自文案）、音效调节、耳机断开暂停、切歌预取、明暗切换、
+应用内更新（asset API 端点）、纯版本号发版、无关于页、arm64-only 全部保留。
+另：ZhCnPlayerStrings.sourcePersonalFm 与 personalFmTitle 统一为「私人 FM」（上游写作「私人FM」）。

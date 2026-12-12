@@ -30,9 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.SubcomposeAsyncImage
+import com.lin0721.linmusic.feature.home.ui.withCoverParam
 import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.LocalBottomOverlayInset
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.PlaylistDetail
 import com.lin0721.linmusic.core.ui.components.DiscoverySectionSkeleton
 import com.lin0721.linmusic.core.ui.components.EmptyState
@@ -47,13 +49,6 @@ import org.koin.androidx.compose.koinViewModel
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Play
 import com.lin0721.linmusic.core.ui.icons.ArrowBack
-
-// 精品歌单播放量简易格式化，与 feature/playlist 的同名函数逻辑一致但不跨域引用，保持模块边界干净
-private fun formatPlayCount(count: Long): String = when {
-    count >= 100000000 -> "${(count / 10000000) / 10.0}亿"
-    count >= 10000 -> "${(count / 1000) / 10.0}万"
-    else -> count.toString()
-}
 
 private val HEADER_HEIGHT = 220.dp
 private val SIMPLE_HEADER_HEIGHT = 56.dp
@@ -93,7 +88,7 @@ fun PlaylistCategoryScreen(
                 PlaylistCategoryUiState.Empty -> {
                     SimpleHeader(category)
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        EmptyState(icon = MelodiaIcons.Library, title = "该分类下暂时没有歌单")
+                        EmptyState(icon = MelodiaIcons.Library, title = S.search.categoryEmptyTitle)
                     }
                 }
                 is PlaylistCategoryUiState.Error -> {
@@ -159,27 +154,31 @@ fun PlaylistCategoryScreen(
             }
         }
 
-        MelodiaIconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(MelodiaSpacing.xs)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.3f))
-        ) {
-            Icon(
-                MelodiaIcons.ArrowBack,
-                contentDescription = "返回",
-                tint = Color.White
-            )
-        }
+        CategoryBackButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart))
+    }
+}
+
+@Composable
+internal fun CategoryBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    MelodiaIconButton(
+        onClick = onClick,
+        modifier = modifier
+            .statusBarsPadding()
+            .padding(MelodiaSpacing.xs)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.3f))
+    ) {
+        Icon(
+            MelodiaIcons.ArrowBack,
+            contentDescription = S.common.back,
+            tint = Color.White
+        )
     }
 }
 
 // 无背景图数据时（加载中/空态/错误态）的简化顶部占位，保持返回箭头下方有足够留白且分类名始终可见
 @Composable
-private fun SimpleHeader(category: String) {
+internal fun SimpleHeader(category: String) {
     Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
         Spacer(Modifier.height(SIMPLE_HEADER_HEIGHT))
         Text(
@@ -210,7 +209,7 @@ private fun CategoryHeroHeader(
     ) {
         if (coverUrl.isNotBlank()) {
             SubcomposeAsyncImage(
-                model = "${coverUrl}?param=500y500",
+                model = coverUrl.withCoverParam("500y500"),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 loading = { CoverPlaceholder() },
@@ -245,7 +244,7 @@ private fun CategoryHeroHeader(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "共 $total 个精品歌单",
+                text = S.search.categoryTotalPlaylists(total),
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 13.sp
             )
@@ -292,7 +291,7 @@ private fun PlaylistCategoryCard(playlist: PlaylistDetail, onClick: () -> Unit) 
                     modifier = Modifier.size(12.dp)
                 )
                 Text(
-                    text = formatPlayCount(playlist.playCount),
+                    text = S.search.formatCompactCount(playlist.playCount),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     maxLines = 1

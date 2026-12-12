@@ -3,6 +3,7 @@ package com.lin0721.linmusic.desktop.ui.shell
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.lin0721.linmusic.core.download.toDownloadTrackInfo
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.share.ShareCardKind
 import com.lin0721.linmusic.core.source.MusicPlatform
@@ -35,7 +36,7 @@ internal fun desktopNavigator(
             track.toDownloadTrackInfo(),
             level
         )
-        state.showMessage("已加入下载队列")
+        state.showMessage(AppI18n.current.playlist.toastAddedToDownloadQueue)
     }
     DesktopNavigator(
         isLoggedIn = isLoggedIn,
@@ -70,13 +71,14 @@ internal fun desktopNavigator(
         isCommentsPanelOpen = state::isCommentsPanelOpen,
         openShareCard = { kind -> state.shareCardTarget = DesktopAppState.ShareCardTarget(kind) },
         openSongShareCard = { song -> state.shareCardTarget = DesktopAppState.ShareCardTarget(ShareCardKind.SONG, song) },
+        openCollectionShareCard = { info -> state.collectionShareTarget = info },
         openListenTogether = { state.navigate(DesktopRoute.ListenTogether) },
         checkListenTogetherOpen = { state.backStack.current == DesktopRoute.ListenTogether },
         openMessages = { peerUid, peerName, peerAvatar ->
             if (isLoggedIn) {
                 state.navigate(DesktopRoute.Messages(peerUid, peerName, peerAvatar))
             } else {
-                state.showMessage("请先登录账号")
+                state.showMessage(AppI18n.current.playlist.toastLoginRequired)
                 state.showLogin = true
             }
         },

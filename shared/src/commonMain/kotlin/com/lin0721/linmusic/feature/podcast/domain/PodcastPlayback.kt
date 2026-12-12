@@ -2,6 +2,7 @@ package com.lin0721.linmusic.feature.podcast.domain
 
 import com.lin0721.linmusic.core.download.DownloadTrackInfo
 import com.lin0721.linmusic.core.download.yearFromEpochMillis
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.player.PlaySource
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
@@ -50,25 +51,30 @@ fun PodcastProgram.toDownloadTrackInfo(): DownloadTrackInfo = DownloadTrackInfo(
 )
 
 // 从指定一期起播，整段节目列表作为队列；起播那期有未听完的进度则续播
+// reverseQueue 为真时（例如电台详情页处于「最新 · 倒序」展示），队列反转为从旧到新排列，
+// 并同步映射起播下标，使下一集指向更新的一期而非更早的一期
 fun PlaybackController.playPodcastPrograms(
     programs: List<PodcastProgram>,
     index: Int,
-    progress: Map<Long, PodcastProgressEntry>
+    progress: Map<Long, PodcastProgressEntry>,
+    reverseQueue: Boolean = false
 ) {
     if (programs.isEmpty()) return
-    val start = index.coerceIn(programs.indices)
-    val startProgram = programs[start]
+    val safeIndex = index.coerceIn(programs.indices)
+    val startProgram = programs[safeIndex]
+    val queuePrograms = if (reverseQueue) programs.asReversed() else programs
+    val startIndex = if (reverseQueue) programs.lastIndex - safeIndex else safeIndex
     val source = startProgram.radioId.takeIf { it > 0L }?.let { rid ->
         PlaySource(
             kind = PlaySource.Kind.RADIO,
             id = rid,
-            name = startProgram.radioName.ifBlank { "播客" },
+            name = startProgram.radioName.ifBlank { AppI18n.current.podcast.podcastFallbackName },
             coverUrl = startProgram.coverUrl
         )
     }
     playQueue(
-        items = programs.map { it.toQueueItem() },
-        startIndex = start,
+        items = queuePrograms.map { it.toQueueItem() },
+        startIndex = startIndex,
         playContext = PlaybackController.CONTEXT_PODCAST,
         source = source,
         startPositionMs = resumePositionOf(startProgram.songId, progress)
@@ -81,7 +87,7 @@ fun PlaybackController.resumePodcast(entry: PodcastProgressEntry) {
         PlaySource(
             kind = PlaySource.Kind.RADIO,
             id = rid,
-            name = entry.subtitle.substringBefore(" · ").ifBlank { "播客" },
+            name = entry.subtitle.substringBefore(" · ").ifBlank { AppI18n.current.podcast.podcastFallbackName },
             coverUrl = entry.coverUrl
         )
     }

@@ -1,9 +1,15 @@
 ﻿package com.lin0721.linmusic.desktop.ui.home
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -34,6 +40,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -55,6 +62,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -82,6 +91,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.theme.LocalCoverColorMemory
 import com.lin0721.linmusic.core.ui.theme.rememberCoverBase
 import com.lin0721.linmusic.core.ui.theme.styledCardRadius
@@ -122,6 +133,9 @@ import com.lin0721.linmusic.feature.home.domain.HomeSectionCard
 import com.lin0721.linmusic.feature.home.ui.HomeFeedData
 import com.lin0721.linmusic.feature.home.ui.HomeUiState
 import com.lin0721.linmusic.feature.home.ui.HomeViewModel
+import com.lin0721.linmusic.feature.music.ui.KugouFollowNewViewModel
+import com.lin0721.linmusic.feature.music.ui.KugouMusicUiState
+import com.lin0721.linmusic.feature.music.ui.KugouMusicViewModel
 import com.lin0721.linmusic.feature.music.ui.MusicViewModel
 import com.lin0721.linmusic.feature.newworks.ui.NewWorksViewModel
 import com.lin0721.linmusic.feature.podcast.ui.PodcastHomeViewModel
@@ -180,12 +194,24 @@ private const val HOME_GRADIENT_DARKEN_FRACTION = 0.35f
 private val HomeGradientHeight = 300.dp
 private const val HOME_GRADIENT_ANIM_MS = 350
 
+// 按分类 id 保存各自的滚动位置
+private val CategoryGridStatesSaver = Saver<MutableMap<Int, LazyGridState>, List<Int>>(
+    save = { states ->
+        states.flatMap { (id, state) -> listOf(id, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
+    },
+    restore = { saved ->
+        saved.chunked(3).associateTo(mutableMapOf()) { (id, index, offset) -> id to LazyGridState(index, offset) }
+    }
+)
+
 // 顶部固定「全部 / 音乐 / 播客」胶囊，下方按选中项切换内容；各 tab 的数据切过去才拉，
 // 滚动位置在首页内按 tab 各自保留
 @Composable
 fun HomePage(
     viewModel: HomeViewModel,
     musicViewModel: MusicViewModel,
+    kugouMusicViewModel: KugouMusicViewModel,
+    kugouFollowNewViewModel: KugouFollowNewViewModel,
     podcastViewModel: PodcastHomeViewModel,
     newWorksViewModel: NewWorksViewModel,
     selectedTab: Int,
@@ -194,12 +220,23 @@ fun HomePage(
     onNewWorksSelectedChange: (Boolean) -> Unit,
     onPlaylistClick: (id: Long, title: String) -> Unit,
     onStyleClick: (id: Long, name: String) -> Unit,
+    onKugouCategoryClick: (
+        categoryId: Int,
+        categoryName: String,
+        parentCategoryId: Int,
+        parentCategoryName: String,
+        colorIndex: Int
+    ) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navigator = LocalDesktopNavigator.current
     val homeUiState by viewModel.uiState.collectAsState()
     val browsePlatform by viewModel.browsePlatform.collectAsState()
     val musicState by musicViewModel.uiState.collectAsState()
+    val kugouMusicState by kugouMusicViewModel.uiState.collectAsState()
+    val kugouFollowNewState by kugouFollowNewViewModel.uiState.collectAsState()
+    val kugouFollowNewStatus by kugouFollowNewViewModel.status.collectAsState()
+    val kugouFollowNewImportState by kugouFollowNewViewModel.importState.collectAsState()
     val podcastState by podcastViewModel.state.collectAsState()
     val newWorksState by newWorksViewModel.uiState.collectAsState()
     val newWorksCollectState by newWorksViewModel.collectState.collectAsState()
@@ -207,6 +244,10 @@ fun HomePage(
     val newWorksStatus by newWorksViewModel.releaseStatus.collectAsState()
     val allListState = rememberLazyListState()
     val musicListState = rememberLazyListState()
+    val kugouGridStates = rememberSaveable(saver = CategoryGridStatesSaver) { mutableMapOf<Int, LazyGridState>() }
+    val kugouCategoryId = (kugouMusicState as? KugouMusicUiState.Success)?.selectedCategoryId ?: 0
+    val kugouMusicGridState = kugouGridStates.getOrPut(kugouCategoryId) { LazyGridState() }
+    val kugouFollowNewGridState = rememberLazyGridState()
     val podcastListState = rememberLazyListState()
     val newWorksGridState = rememberLazyGridState()
 
@@ -242,9 +283,17 @@ fun HomePage(
         label = "homeTopGradient"
     )
 
-    val currentScrollOffset by remember(selectedTab, newWorksSelected) {
+    val currentScrollOffset by remember(selectedTab, newWorksSelected, browsePlatform, kugouMusicGridState) {
         derivedStateOf {
             when {
+                browsePlatform == MusicPlatform.KUGOU && selectedTab == HOME_TAB_MUSIC && newWorksSelected -> {
+                    if (kugouFollowNewGridState.firstVisibleItemIndex == 0) kugouFollowNewGridState.firstVisibleItemScrollOffset.toFloat()
+                    else 10000f
+                }
+                browsePlatform == MusicPlatform.KUGOU && selectedTab == HOME_TAB_MUSIC -> {
+                    if (kugouMusicGridState.firstVisibleItemIndex == 0) kugouMusicGridState.firstVisibleItemScrollOffset.toFloat()
+                    else 10000f
+                }
                 selectedTab == HOME_TAB_MUSIC && newWorksSelected -> {
                     if (newWorksGridState.firstVisibleItemIndex == 0) newWorksGridState.firstVisibleItemScrollOffset.toFloat()
                     else 10000f
@@ -265,23 +314,38 @@ fun HomePage(
         }
     }
 
-    // 酷狗与本地模式只有「发现/全部」一页
-    val singleFeed = browsePlatform == MusicPlatform.KUGOU || browsePlatform == MusicPlatform.LOCAL
+    // 本地模式只有单页；酷狗模式只有「发现」与「音乐」
+    val singleFeed = browsePlatform == MusicPlatform.LOCAL
+    val isNetease = browsePlatform == MusicPlatform.NETEASE
+    val isKugou = browsePlatform == MusicPlatform.KUGOU
     LaunchedEffect(browsePlatform) {
-        if (singleFeed && selectedTab != HOME_TAB_ALL) {
+        if (singleFeed && (selectedTab != HOME_TAB_ALL || newWorksSelected)) {
+            onTabSelected(HOME_TAB_ALL)
+            onNewWorksSelectedChange(false)
+        } else if (isKugou && selectedTab == HOME_TAB_PODCAST) {
             onTabSelected(HOME_TAB_ALL)
         }
     }
     LaunchedEffect(selectedTab, browsePlatform) {
-        if (singleFeed) return@LaunchedEffect
-        when (selectedTab) {
-            HOME_TAB_MUSIC -> musicViewModel.loadIfNeeded()
-            HOME_TAB_PODCAST -> podcastViewModel.loadIfNeeded()
+        when (browsePlatform) {
+            MusicPlatform.NETEASE -> when (selectedTab) {
+                HOME_TAB_MUSIC -> musicViewModel.loadIfNeeded()
+                HOME_TAB_PODCAST -> podcastViewModel.loadIfNeeded()
+            }
+            MusicPlatform.KUGOU -> if (selectedTab == HOME_TAB_MUSIC) {
+                kugouMusicViewModel.loadIfNeeded()
+            }
+            else -> Unit
         }
     }
+    LaunchedEffect(kugouFollowNewViewModel) {
+        kugouFollowNewViewModel.toastEvent.collect(navigator.showMessage)
+    }
+
     LaunchedEffect(selectedTab, newWorksSelected, browsePlatform) {
-        if (!singleFeed && selectedTab == HOME_TAB_MUSIC && newWorksSelected) {
-            newWorksViewModel.loadIfNeeded()
+        when {
+            isNetease && selectedTab == HOME_TAB_MUSIC && newWorksSelected -> newWorksViewModel.loadIfNeeded()
+            isKugou && selectedTab == HOME_TAB_MUSIC && newWorksSelected -> kugouFollowNewViewModel.loadIfNeeded()
         }
     }
 
@@ -303,7 +367,48 @@ fun HomePage(
                     .background(Brush.verticalGradient(listOf(gradientColor, DesktopColors.PageFill)))
             )
                 when {
-                    selectedTab == HOME_TAB_MUSIC && newWorksSelected -> NewWorksTab(
+                    isKugou && selectedTab == HOME_TAB_MUSIC -> {
+                        val fadeSpec = uiTween<Float>(200)
+                        val slideSpec = uiTween<androidx.compose.ui.unit.IntOffset>(220)
+                        AnimatedContent(
+                            targetState = newWorksSelected,
+                            transitionSpec = {
+                                val enterOffset = { _: Int -> if (targetState) 24 else -24 }
+                                val exitOffset = { _: Int -> if (targetState) -24 else 24 }
+                                (fadeIn(fadeSpec) + slideInHorizontally(slideSpec, enterOffset))
+                                    .togetherWith(fadeOut(fadeSpec) + slideOutHorizontally(slideSpec, exitOffset))
+                            },
+                            label = "kugou_desktop_music_subtab"
+                        ) { showFollowNew ->
+                            if (showFollowNew) {
+                                KugouFollowNewTab(
+                                    uiState = kugouFollowNewState,
+                                    status = kugouFollowNewStatus,
+                                    importState = kugouFollowNewImportState,
+                                    gridState = kugouFollowNewGridState,
+                                    onRetry = kugouFollowNewViewModel::load,
+                                    onLoadMore = kugouFollowNewViewModel::loadMore,
+                                    onAlbumClick = { album ->
+                                        navigator.openPlaylistEntity(album.id.canonical, album.name, true)
+                                    },
+                                    onTogglePlay = kugouFollowNewViewModel::togglePlayAlbum,
+                                    onAddToPlayNext = kugouFollowNewViewModel::addToPlayNext,
+                                    onPrepareImportTargets = kugouFollowNewViewModel::prepareImportTargets,
+                                    onAddToPlaylist = kugouFollowNewViewModel::addToPlaylist,
+                                    onCreatePlaylistAndAdd = kugouFollowNewViewModel::createPlaylistAndAdd
+                                )
+                            } else {
+                                KugouMusicTab(
+                                    uiState = kugouMusicState,
+                                    gridState = kugouMusicGridState,
+                                    onSelectCategory = kugouMusicViewModel::selectCategory,
+                                    onSubCategoryClick = onKugouCategoryClick,
+                                    onRetryCategories = kugouMusicViewModel::loadCategories
+                                )
+                            }
+                        }
+                    }
+                    isNetease && selectedTab == HOME_TAB_MUSIC && newWorksSelected -> NewWorksTab(
                         uiState = newWorksState,
                         gridState = newWorksGridState,
                         collectState = newWorksCollectState,
@@ -326,14 +431,14 @@ fun HomePage(
                             )
                         }
                     )
-                    selectedTab == HOME_TAB_MUSIC -> MusicTab(
+                    isNetease && selectedTab == HOME_TAB_MUSIC -> MusicTab(
                         uiState = musicState,
                         listState = musicListState,
                         onStyleClick = onStyleClick,
                         onRequestStyleCover = musicViewModel::requestStyleCover,
                         onRetry = musicViewModel::loadStyles
                     )
-                    selectedTab == HOME_TAB_PODCAST -> PodcastTab(
+                    isNetease && selectedTab == HOME_TAB_PODCAST -> PodcastTab(
                         state = podcastState,
                         listState = podcastListState,
                         actions = remember(podcastViewModel, navigator) {
@@ -385,7 +490,7 @@ internal fun HomeTabError(message: String, onRetry: () -> Unit, modifier: Modifi
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(message, color = DesktopColors.TextGray)
             TextButton(onClick = onRetry) {
-                Text("重试", color = DesktopColors.TextPrimary)
+                Text(S.common.retry, color = DesktopColors.TextPrimary)
             }
         }
     }
@@ -597,7 +702,7 @@ private fun RecentGridContent(
     )
     val heightModifier = if (gridHeight != targetHeight) Modifier.height(gridHeight).clipToBounds() else Modifier
     Column(Modifier.padding(horizontal = RecentGridPadding), verticalArrangement = Arrangement.spacedBy(RecentGridGap)) {
-        SectionTitle("最近播放", horizontalPadding = 0)
+        SectionTitle(S.explore.recent.title, horizontalPadding = 0)
         FlowRow(
             modifier = Modifier.fillMaxWidth().then(heightModifier),
             horizontalArrangement = Arrangement.spacedBy(RecentGridGap),
@@ -608,7 +713,7 @@ private fun RecentGridContent(
                 key("${card.platform}_${card.entityId}") {
                     val neteaseId = if (card.platform == MusicPlatform.NETEASE) card.entityId.toLongOrNull() else null
                     val isSubscribed = neteaseId != null && neteaseId in subscribedPlaylistIds
-                    val playCard: () -> Unit = { viewModel.playCard(card, section.items, "最近播放") }
+                    val playCard: () -> Unit = { viewModel.playCard(card, section.items, AppI18n.current.explore.recent.title) }
                     RecentTile(
                         card = card,
                         viewModel = viewModel,
@@ -715,7 +820,7 @@ private fun RecentTile(
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
             )
             HoverReveal(revealed = hovered, modifier = Modifier.padding(end = 12.dp)) {
-                HomePlayButton(size = 32.dp, description = "播放${card.title}", onClick = onPlay)
+                HomePlayButton(size = 32.dp, description = S.desktop.homePlayTitleDesc(card.title), onClick = onPlay)
             }
         }
 
@@ -725,22 +830,22 @@ private fun RecentTile(
                 offset = contextMenuOffset ?: DpOffset.Zero,
                 onDismiss = { contextMenuOffset = null }
             ) {
-                MenuItem("立即播放", icon = MelodiaIcons.Play, onClick = {
+                MenuItem(S.home.playNow, icon = MelodiaIcons.Play, onClick = {
                     contextMenuOffset = null
                     onPlay()
                 })
-                MenuItem("全部加入下一首播放", icon = MelodiaIcons.Queue, onClick = {
+                MenuItem(S.desktop.playAllNextAction, icon = MelodiaIcons.Queue, onClick = {
                     contextMenuOffset = null
                     viewModel.addCardToPlayNext(card)
                 })
                 if (neteaseId != null) {
                     if (!isSubscribed) {
-                        MenuItem("收藏歌单", icon = MelodiaIcons.PlaylistAdd, onClick = {
+                        MenuItem(S.desktop.collectPlaylistAction, icon = MelodiaIcons.PlaylistAdd, onClick = {
                             contextMenuOffset = null
                             if (navigator.isLoggedIn) {
                                 viewModel.subscribePlaylist(neteaseId)
                             } else {
-                                navigator.showMessage("请先登录账号")
+                                navigator.showMessage(AppI18n.current.home.toastLoginAccountFirst)
                             }
                         })
                     }
@@ -748,10 +853,10 @@ private fun RecentTile(
                         onDismissParent = { contextMenuOffset = null },
                         onSelectQuality = { level -> viewModel.downloadCollection(neteaseId, isAlbum = false, level = level) }
                     )
-                    MenuItem("复制链接", icon = MelodiaIcons.Link, onClick = {
+                    MenuItem(S.player.share.copyLinkChip, icon = MelodiaIcons.Link, onClick = {
                         contextMenuOffset = null
                         val ok = copyTextToClipboard("https://music.163.com/playlist?id=$neteaseId")
-                        navigator.showMessage(if (ok) "已复制链接" else "复制失败")
+                        navigator.showMessage(if (ok) AppI18n.current.player.share.linkCopiedToast else AppI18n.current.desktop.copyFailedToast)
                     })
                 }
             }
@@ -776,7 +881,7 @@ private fun DailySpotlight(section: HomeSection.Daily, onOpen: () -> Unit, onPla
     val trackLine = remember(section.items, countColor) {
         buildAnnotatedString {
             withStyle(SpanStyle(color = countColor, fontWeight = FontWeight.Bold)) {
-                append("${section.items.size} 首")
+                append(AppI18n.current.home.songCountBadge(section.items.size))
             }
             section.items.take(SPOTLIGHT_TRACK_PREVIEW_COUNT).forEach { song ->
                 append(" · ")
@@ -786,7 +891,7 @@ private fun DailySpotlight(section: HomeSection.Daily, onOpen: () -> Unit, onPla
     }
 
     Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle("今日为你推荐", horizontalPadding = 0)
+        SectionTitle(S.home.todayForYouTitle, horizontalPadding = 0)
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(styledCardRadius(8.dp))).background(containerColor)
                 .clickable(onClick = onOpen).padding(16.dp),
@@ -794,9 +899,9 @@ private fun DailySpotlight(section: HomeSection.Daily, onOpen: () -> Unit, onPla
         ) {
             Cover(coverUrl, SpotlightCoverSize, shape = RoundedCornerShape(4.dp))
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                Text("每日推荐", color = DesktopColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(S.home.dailyRecommendTitle, color = DesktopColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "根据你的口味 · ${today.monthValue}月${today.dayOfMonth}日",
+                    S.home.dailyRecommendDateSubtitle(today.monthValue, today.dayOfMonth),
                     color = DesktopColors.TextPrimary.copy(alpha = 0.7f),
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 2.dp)
@@ -813,7 +918,7 @@ private fun DailySpotlight(section: HomeSection.Daily, onOpen: () -> Unit, onPla
             }
             HomePlayButton(
                 size = 48.dp,
-                description = "播放每日推荐",
+                description = S.home.playDailyRecommendDesc,
                 containerColor = DesktopColors.TextPrimary,
                 iconTint = DesktopColors.InverseText,
                 onClick = onPlay
@@ -839,11 +944,11 @@ private fun HomePlayButton(
 }
 
 private fun HomeSectionCard.typeLabel(): String = when (kind) {
-    HomeCardKind.PLAYLIST -> "歌单"
-    HomeCardKind.ALBUM -> "专辑"
-    HomeCardKind.SONG -> "单曲"
-    HomeCardKind.VOICE -> "播客"
-    HomeCardKind.RANK -> "榜单"
+    HomeCardKind.PLAYLIST -> AppI18n.current.home.kindPlaylist
+    HomeCardKind.ALBUM -> AppI18n.current.home.kindAlbum
+    HomeCardKind.SONG -> AppI18n.current.home.kindSong
+    HomeCardKind.VOICE -> AppI18n.current.home.filterPodcast
+    HomeCardKind.RANK -> AppI18n.current.home.kindRank
 }
 
 @Composable
@@ -859,14 +964,14 @@ private fun ServerShelf(
         val play: () -> Unit = { viewModel.playCard(card, shelf.cards, shelf.title) }
         val neteaseId = if (card.platform == MusicPlatform.NETEASE) card.entityId.toLongOrNull() else null
         val contextMenuContent: (@Composable MenuScope.(onDismiss: () -> Unit) -> Unit) = { onDismiss ->
-            MenuItem("立即播放", icon = MelodiaIcons.Play, onClick = {
+            MenuItem(S.home.playNow, icon = MelodiaIcons.Play, onClick = {
                 onDismiss()
                 play()
             })
             val nextLabel = if (card.kind == HomeCardKind.SONG || card.kind == HomeCardKind.VOICE) {
-                "下一首播放"
+                S.home.playNext
             } else {
-                "全部加入下一首播放"
+                S.desktop.playAllNextAction
             }
             MenuItem(nextLabel, icon = MelodiaIcons.Queue, onClick = {
                 onDismiss()
@@ -876,12 +981,12 @@ private fun ServerShelf(
                 when (card.kind) {
                     HomeCardKind.PLAYLIST -> {
                         if (neteaseId !in subscribedPlaylistIds) {
-                            MenuItem("收藏歌单", icon = MelodiaIcons.PlaylistAdd, onClick = {
+                            MenuItem(S.desktop.collectPlaylistAction, icon = MelodiaIcons.PlaylistAdd, onClick = {
                                 onDismiss()
                                 if (navigator.isLoggedIn) {
                                     viewModel.subscribePlaylist(neteaseId)
                                 } else {
-                                    navigator.showMessage("请先登录账号")
+                                    navigator.showMessage(AppI18n.current.home.toastLoginAccountFirst)
                                 }
                             })
                         }
@@ -889,10 +994,10 @@ private fun ServerShelf(
                             onDismissParent = onDismiss,
                             onSelectQuality = { level -> viewModel.downloadCollection(neteaseId, isAlbum = false, level = level) }
                         )
-                        MenuItem("复制链接", icon = MelodiaIcons.Link, onClick = {
+                        MenuItem(S.player.share.copyLinkChip, icon = MelodiaIcons.Link, onClick = {
                             onDismiss()
                             val ok = copyTextToClipboard("https://music.163.com/playlist?id=$neteaseId")
-                            navigator.showMessage(if (ok) "已复制链接" else "复制失败")
+                            navigator.showMessage(if (ok) AppI18n.current.player.share.linkCopiedToast else AppI18n.current.desktop.copyFailedToast)
                         })
                     }
                     HomeCardKind.ALBUM -> {
@@ -900,15 +1005,15 @@ private fun ServerShelf(
                             onDismissParent = onDismiss,
                             onSelectQuality = { level -> viewModel.downloadCollection(neteaseId, isAlbum = true, level = level) }
                         )
-                        MenuItem("复制链接", icon = MelodiaIcons.Link, onClick = {
+                        MenuItem(S.player.share.copyLinkChip, icon = MelodiaIcons.Link, onClick = {
                             onDismiss()
                             val ok = copyTextToClipboard("https://music.163.com/album?id=$neteaseId")
-                            navigator.showMessage(if (ok) "已复制链接" else "复制失败")
+                            navigator.showMessage(if (ok) AppI18n.current.player.share.linkCopiedToast else AppI18n.current.desktop.copyFailedToast)
                         })
                     }
                     HomeCardKind.SONG -> {
                         if (neteaseId > 0L) {
-                            MenuItem("分享", icon = MelodiaIcons.Share, onClick = {
+                            MenuItem(S.explore.newWorks.shareAction, icon = MelodiaIcons.Share, onClick = {
                                 onDismiss()
                                 navigator.openSongShareCard(
                                     DesktopAppState.ShareSongInfo(
@@ -920,18 +1025,18 @@ private fun ServerShelf(
                                 )
                             })
                         }
-                        MenuItem("复制歌曲链接", icon = MelodiaIcons.Link, onClick = {
+                        MenuItem(S.desktop.copySongLink, icon = MelodiaIcons.Link, onClick = {
                             onDismiss()
                             val ok = copyTextToClipboard("https://music.163.com/song?id=$neteaseId")
-                            navigator.showMessage(if (ok) "已复制链接" else "复制失败")
+                            navigator.showMessage(if (ok) AppI18n.current.player.share.linkCopiedToast else AppI18n.current.desktop.copyFailedToast)
                         })
                     }
                     HomeCardKind.VOICE -> {
                         val programId = card.voiceSongId ?: neteaseId
-                        MenuItem("复制节目链接", icon = MelodiaIcons.Link, onClick = {
+                        MenuItem(S.desktop.copyProgramLink, icon = MelodiaIcons.Link, onClick = {
                             onDismiss()
                             val ok = copyTextToClipboard("https://music.163.com/program?id=$programId")
-                            navigator.showMessage(if (ok) "已复制链接" else "复制失败")
+                            navigator.showMessage(if (ok) AppI18n.current.player.share.linkCopiedToast else AppI18n.current.desktop.copyFailedToast)
                         })
                     }
                     HomeCardKind.RANK -> Unit
@@ -983,13 +1088,13 @@ internal fun <T> ShelfRow(title: String, items: List<T>, itemContent: @Composabl
             ScrollArrow(
                 revealed = hovered && listState.canScrollBackward,
                 left = true,
-                description = "上一页",
+                description = S.desktop.homePrevPageDesc,
                 modifier = Modifier
             ) { pageScroll(-1) }
             ScrollArrow(
                 revealed = hovered && listState.canScrollForward,
                 left = false,
-                description = "下一页",
+                description = S.desktop.homeNextPageDesc,
                 modifier = Modifier
             ) { pageScroll(1) }
         }
@@ -1056,7 +1161,7 @@ internal fun CardTile(
                 Cover(coverUrl, CardCoverSize, shape = RoundedCornerShape(TileRadius))
                 if (onPlay != null) {
                     HoverReveal(revealed = hovered, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                        HomePlayButton(size = 40.dp, description = "播放$title", onClick = onPlay)
+                        HomePlayButton(size = 40.dp, description = S.desktop.homePlayTitleDesc(title), onClick = onPlay)
                     }
                 }
             }

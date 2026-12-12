@@ -6,20 +6,22 @@
 [![GitHub Release](https://img.shields.io/github/v/release/choksta/Melodia-local?style=flat-square&color=blue)](https://github.com/choksta/Melodia-local/releases)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-green?style=flat-square)](https://github.com/choksta/Melodia-local/releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x-purple?style=flat-square)](https://kotlinlang.org)
-[![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/License-GPLv3-green?style=flat-square)](LICENSE)
 
-[上游官网](https://rinchao0721.github.io/Melodia/) · [插件格式](docs/plugin-format.md) · [皮肤格式](docs/skin-format.md)
+[上游官网](https://shuigongyu.github.io/Melodia/) · [插件格式](docs/plugin-format.md) · [皮肤格式](docs/skin-format.md)
 </div>
 
 ---
 
 ## 关于本仓库
 
-本仓库是 [rinchao0721/Melodia](https://github.com/rinchao0721/Melodia) 的一个修改版本，基于原作者以 MIT License 发布的代码构建。
+本仓库是 [ShuiGongYU/Melodia](https://github.com/ShuiGongYU/Melodia) 的一个修改版本，遵循上游的 **GNU GPL v3.0** 许可证发布。
 
+- 上游自 2026-12 起由 MIT License 更换为 GNU GPL v3.0，本仓库同步采用同一许可证（见 [LICENSE](LICENSE)）
 - 项目的主体设计、功能与代码版权均归原作者所有，本仓库仅在其基础上做了少量与本地使用相关的调整
+- 按 GPL v3 要求，本仓库的分发同样开源，任何人可获取、修改并再分发本仓库代码（需保留同一许可证）
 - 本仓库不是官方发布渠道，所发布内容不代表原作者的立场，也不构成对原项目的替代
-- 若需要官方版本、桌面端安装包或最新功能，建议优先访问[上游仓库](https://github.com/rinchao0721/Melodia)
+- 若需要官方版本、桌面端安装包或最新功能，建议优先访问[上游仓库](https://github.com/ShuiGongYU/Melodia)
 - 每次更新的具体改动见 [Releases](https://github.com/choksta/Melodia-local/releases)
 
 ## 与上游的差异
@@ -119,8 +121,8 @@
 
 插件系统、皮肤系统及其规范均来自上游项目，本仓库同步支持。规范文档随仓库一同维护：
 
-- **插件仓库**：[rinchao0721/melodia-plugins](https://github.com/rinchao0721/melodia-plugins)
-- **在线浏览与下载**：<https://rinchao0721.github.io/melodia-plugins/>
+- **插件仓库**：[ShuiGongYU/melodia-plugins](https://github.com/ShuiGongYU/melodia-plugins)
+- **在线浏览与下载**：<https://shuigongyu.github.io/melodia-plugins/>
 - **插件规范**：[docs/plugin-format.md](docs/plugin-format.md)，目录格式见 [docs/plugin-catalog.md](docs/plugin-catalog.md)
 - **皮肤规范**：[docs/skin-format.md](docs/skin-format.md)
 
@@ -216,7 +218,7 @@ Repository 边界统一产出 Kotlin `Result<T>`，异常类型抽象为领域�
 - **IDE**：Android Studio Ladybug（2024.2.1）或更高版本
 - **桌面端（仅在需要运行或打包时）**：
   - 64 位 Windows 10 及以上
-  - `libmpv-2.dll`：使用定制的精简音频版（[mpv-winbuild-cmake](https://github.com/rinchao0721/mpv-winbuild-cmake) 的 `AUDIO_ONLY` 构建），运行或打包前由 Gradle 按 `gradle.properties` 中固定的 Release 自动下载到 `desktopApp/native/` 并校验 SHA256（不入库）；也可单独执行 `./gradlew :desktopApp:downloadLibmpv`
+  - `libmpv-2.dll`：使用定制的精简音频版（[mpv-winbuild-cmake](https://github.com/ShuiGongYU/mpv-winbuild-cmake) 的 `AUDIO_ONLY` 构建），运行或打包前由 Gradle 按 `gradle.properties` 中固定的 Release 自动下载到 `desktopApp/native/` 并校验 SHA256（不入库）；也可单独执行 `./gradlew :desktopApp:downloadLibmpv`
   - SMTC 桥接 DLL 由 Gradle 在运行与打包前自动调用 CMake 编译，需安装 CMake 与 Visual Studio（含「使用 C++ 的桌面开发」工作负载及 Windows 10/11 SDK）；本地缺少时跳过编译，运行时退回全局媒体键（发版构建传 `-PrequireSmtc=true`，编译失败则直接终止）
   - 打包安装程序需安装 [WiX Toolset 3.14](https://github.com/wixtoolset/wix3/releases) 并将其 `bin` 目录加入 `PATH`（用于生成内嵌在 `setup.exe` 中的 MSI），安装与卸载程序同样由 CMake 编译；打包所用 JDK 21 由 Gradle 工具链自动下载
 

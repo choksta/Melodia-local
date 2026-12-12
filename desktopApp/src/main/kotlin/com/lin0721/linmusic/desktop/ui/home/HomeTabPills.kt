@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.platform.PlatformCapabilities
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
@@ -57,7 +59,7 @@ internal const val HOME_TAB_PODCAST = 2
 // 二级胶囊展开/折叠动画时长，需与折叠后卸载的 delay 保持一致
 private const val SECONDARY_ANIM_MS = 280
 
-private val HomeTabLabels = listOf("全部", "音乐", "播客")
+private val HomeTabLabels: List<String> get() = listOf(AppI18n.current.home.filterAll, AppI18n.current.home.filterMusic, AppI18n.current.home.filterPodcast)
 private val PillRadius = 16.dp
 private val PillShape = RoundedCornerShape(PillRadius)
 private val JoinEndShape = RoundedCornerShape(topEnd = PillRadius, bottomEnd = PillRadius)
@@ -74,7 +76,7 @@ fun HomeTabPills(
 ) {
     val capabilities = PlatformCapabilities.of(browsePlatform)
     val isKugouMode = browsePlatform == MusicPlatform.KUGOU
-    val secondaryTarget = !isKugouMode && selectedTab == HOME_TAB_MUSIC
+    val secondaryTarget = browsePlatform != MusicPlatform.LOCAL && selectedTab == HOME_TAB_MUSIC
     var secondaryMounted by remember { mutableStateOf(secondaryTarget) }
     var secondaryVisible by remember { mutableStateOf(secondaryTarget) }
 
@@ -92,10 +94,12 @@ fun HomeTabPills(
     }
 
     Row(modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (isKugouMode) {
-            HomePill(text = "发现", selected = true, onClick = { onSelect(HOME_TAB_ALL) })
-        } else if (browsePlatform != MusicPlatform.LOCAL) {
-            val labels = if (capabilities.supportsPodcast) HomeTabLabels else HomeTabLabels.take(2)
+        if (browsePlatform != MusicPlatform.LOCAL) {
+            val labels = when {
+                isKugouMode -> listOf(S.home.discoverTitle, S.home.filterMusic)
+                capabilities.supportsPodcast -> HomeTabLabels
+                else -> HomeTabLabels.take(2)
+            }
             labels.forEachIndexed { index, label ->
                 val joinsSecondary = index == HOME_TAB_MUSIC && secondaryMounted
                 HomePill(
@@ -118,7 +122,7 @@ fun HomeTabPills(
                         modifier = Modifier.overlapStart(PillRadius)
                     ) {
                         HomePill(
-                            text = "最新",
+                            text = if (isKugouMode) S.home.filterFollowNew else S.home.filterLatest,
                             selected = newWorksSelected,
                             onClick = onNewWorksSelect,
                             shape = JoinEndShape,
@@ -134,7 +138,7 @@ fun HomeTabPills(
 }
 
 @Composable
-private fun HomePill(
+internal fun HomePill(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,

@@ -11,6 +11,7 @@ import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
+import com.lin0721.linmusic.core.share.ShareCollectionKind
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.source.SourceHttpClient
 import com.lin0721.linmusic.feature.artist.data.ArtistRepository
@@ -64,7 +65,7 @@ class LinkPreviewResolver(
                     .joinToString(" · ")
                 LinkPreview(
                     target = target,
-                    title = track.name.ifBlank { "未知歌曲" },
+                    title = track.name.ifBlank { com.lin0721.linmusic.core.i18n.AppI18n.current.common.unknownSong },
                     subtitle = subtitle,
                     coverUrl = track.al.picUrl,
                     typeLabel = target.typeLabel,
@@ -83,11 +84,11 @@ class LinkPreviewResolver(
                     val count = detail.trackCount.takeIf { it > 0 } ?: detail.tracks.size
                     val subtitle = listOfNotNull(
                         artists.takeIf { it.isNotBlank() },
-                        count.takeIf { it > 0 }?.let { "${it} 首" }
+                        count.takeIf { it > 0 }?.let { com.lin0721.linmusic.core.i18n.AppI18n.current.common.linkSongCount(it) }
                     ).joinToString(" · ")
                     LinkPreview(
                         target = target,
-                        title = detail.name.ifBlank { "未知专辑" },
+                        title = detail.name.ifBlank { com.lin0721.linmusic.core.i18n.AppI18n.current.common.unknownAlbum },
                         subtitle = subtitle,
                         coverUrl = detail.coverImgUrl,
                         typeLabel = target.typeLabel
@@ -100,12 +101,12 @@ class LinkPreviewResolver(
                         ?: detail.trackCount
                     val creator = detail.creator?.nickname.orEmpty()
                     val subtitle = listOfNotNull(
-                        count.takeIf { it > 0 }?.let { "${it} 首" },
+                        count.takeIf { it > 0 }?.let { com.lin0721.linmusic.core.i18n.AppI18n.current.common.linkSongCount(it) },
                         creator.takeIf { it.isNotBlank() }
                     ).joinToString(" · ")
                     LinkPreview(
                         target = target,
-                        title = detail.name.ifBlank { "未知歌单" },
+                        title = detail.name.ifBlank { com.lin0721.linmusic.core.i18n.AppI18n.current.common.unknownPlaylist },
                         subtitle = subtitle,
                         coverUrl = detail.coverImgUrl,
                         typeLabel = target.typeLabel
@@ -118,18 +119,28 @@ class LinkPreviewResolver(
                     ?: return null
                 val tags = detail.identifyTag?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.joinToString(" · ")
                 val counts = listOfNotNull(
-                    detail.musicSize.takeIf { it > 0 }?.let { "${it} 首单曲" },
-                    detail.albumSize.takeIf { it > 0 }?.let { "${it} 张专辑" }
+                    detail.musicSize.takeIf { it > 0 }?.let { com.lin0721.linmusic.core.i18n.AppI18n.current.common.linkArtistSongCount(it) },
+                    detail.albumSize.takeIf { it > 0 }?.let { com.lin0721.linmusic.core.i18n.AppI18n.current.common.linkArtistAlbumCount(it) }
                 ).joinToString(" · ")
                 LinkPreview(
                     target = target,
-                    title = detail.name.ifBlank { "未知歌手" },
+                    title = detail.name.ifBlank { com.lin0721.linmusic.core.i18n.AppI18n.current.common.unknownArtist },
                     subtitle = tags ?: counts,
                     coverUrl = detail.avatar.ifBlank { detail.cover },
                     typeLabel = target.typeLabel,
                     isCircleCover = true
                 )
             }
+
+            // 酷狗合集暂无详情接口，仅以链接携带的名称展示
+            is SongLinkTarget.ExternalCollection -> LinkPreview(
+                target = target,
+                title = target.title?.takeIf { it.isNotBlank() } ?: target.typeLabel,
+                subtitle = target.artist.orEmpty(),
+                coverUrl = "",
+                typeLabel = target.typeLabel,
+                isCircleCover = target.kind == ShareCollectionKind.ARTIST
+            )
         }
     } catch (e: CancellationException) {
         throw e
@@ -213,7 +224,7 @@ class LinkPreviewResolver(
 
         val unified = UnifiedTrack(
             id = TrackId.kugou(hash),
-            name = resolvedTitle.ifBlank { "未知歌曲" },
+            name = resolvedTitle.ifBlank { com.lin0721.linmusic.core.i18n.AppI18n.current.common.unknownSong },
             artists = resolvedArtist.split(" / ", "/", "、", ",")
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
@@ -261,7 +272,7 @@ class LinkPreviewResolver(
                 .joinToString(" · ")
             return LinkPreview(
                 target = target,
-                title = fetched.name.ifBlank { target.title?.trim().orEmpty() }.ifBlank { "未知歌曲" },
+                title = fetched.name.ifBlank { target.title?.trim().orEmpty() }.ifBlank { com.lin0721.linmusic.core.i18n.AppI18n.current.common.unknownSong },
                 subtitle = subtitle,
                 coverUrl = fetched.coverUrl,
                 typeLabel = target.typeLabel,
@@ -273,7 +284,7 @@ class LinkPreviewResolver(
         if (fallbackTitle.isBlank() && fallbackArtist.isBlank()) return null
         return LinkPreview(
             target = target,
-            title = fallbackTitle.ifBlank { "未知歌曲" },
+            title = fallbackTitle.ifBlank { com.lin0721.linmusic.core.i18n.AppI18n.current.common.unknownSong },
             subtitle = fallbackArtist,
             coverUrl = "",
             typeLabel = target.typeLabel,

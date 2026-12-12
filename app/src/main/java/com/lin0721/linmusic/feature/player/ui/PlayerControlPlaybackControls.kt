@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.plugin.CONTROL_BUTTONS
 import com.lin0721.linmusic.core.preferences.PlayerButton
 import com.lin0721.linmusic.core.preferences.PlayerButtonLayout
@@ -230,11 +231,12 @@ internal fun PlayerSlotButton(
     activeTint: Color = MelodiaColors.TextPrimary,
     inactiveTint: Color = MelodiaColors.TextSecondary
 ) {
+    val coreStrings = S.player.core
     when (buttonKey) {
         PlayerButton.SHUFFLE.key -> MelodiaIconButton(onClick = onToggleShuffle, modifier = modifier) {
             Icon(
                 MelodiaIcons.Shuffle,
-                contentDescription = "随机播放",
+                contentDescription = coreStrings.shuffleDesc,
                 tint = if (playMode == PlayMode.SHUFFLE) activeTint else inactiveTint,
                 modifier = Modifier.size(iconSize)
             )
@@ -242,7 +244,7 @@ internal fun PlayerSlotButton(
         PlayerButton.REPEAT.key -> MelodiaIconButton(onClick = onToggleRepeat, modifier = modifier) {
             Icon(
                 if (playMode == PlayMode.SINGLE_LOOP) MelodiaIcons.RepeatOne else MelodiaIcons.Repeat,
-                contentDescription = "循环模式",
+                contentDescription = coreStrings.repeatDesc,
                 tint = if (playMode == PlayMode.SINGLE_LOOP) activeTint else inactiveTint,
                 modifier = Modifier.size(iconSize)
             )
@@ -257,11 +259,7 @@ internal fun PlayerSlotButton(
                     PlayMode.SINGLE_LOOP -> MelodiaIcons.RepeatOne
                     PlayMode.SHUFFLE -> MelodiaIcons.Shuffle
                 },
-                contentDescription = when (playMode) {
-                    PlayMode.LIST_LOOP -> "列表循环"
-                    PlayMode.SINGLE_LOOP -> "单曲循环"
-                    PlayMode.SHUFFLE -> "随机播放"
-                },
+                contentDescription = coreStrings.playModeLabel(playMode),
                 tint = activeTint,
                 modifier = Modifier.size(iconSize)
             )
@@ -295,7 +293,7 @@ internal fun PlayerSlotButton(
             MelodiaIconButton(onClick = onToggleIntelligence, modifier = modifier) {
                 Icon(
                     MelodiaIcons.Sparkle,
-                    contentDescription = "心动模式",
+                    contentDescription = coreStrings.heartModeDesc,
                     tint = animatedTint,
                     modifier = Modifier
                         .size(iconSize)
@@ -309,7 +307,7 @@ internal fun PlayerSlotButton(
         PlayerButton.LIKE.key -> MelodiaIconButton(onClick = onToggleLike, modifier = modifier) {
             Icon(
                 if (isLiked) MelodiaIcons.FavoriteFilled else MelodiaIcons.Favorite,
-                contentDescription = if (isLiked) "取消喜欢" else "喜欢",
+                contentDescription = if (isLiked) coreStrings.unlikeActionDesc else coreStrings.likeActionDesc,
                 tint = if (isLiked) MaterialTheme.colorScheme.primary else inactiveTint,
                 modifier = Modifier.size(iconSize)
             )
@@ -320,7 +318,7 @@ internal fun PlayerSlotButton(
         ) {
             Icon(
                 if (isPersonalFm) MelodiaIcons.Delete else MelodiaIcons.ThumbDown,
-                contentDescription = "不喜欢",
+                contentDescription = coreStrings.dislikeActionDesc,
                 tint = if (isPersonalFm) inactiveTint else inactiveTint.copy(alpha = 0.65f),
                 modifier = Modifier.size(iconSize)
             )
@@ -328,7 +326,7 @@ internal fun PlayerSlotButton(
         PlayerButton.SEEK_BACK.key -> MelodiaIconButton(onClick = onSeekBack, modifier = modifier) {
             Icon(
                 MelodiaIcons.Replay15,
-                contentDescription = "快退 15 秒",
+                contentDescription = coreStrings.seekBack15Desc,
                 tint = inactiveTint,
                 modifier = Modifier.size(iconSize)
             )
@@ -336,7 +334,7 @@ internal fun PlayerSlotButton(
         PlayerButton.SEEK_FORWARD.key -> MelodiaIconButton(onClick = onSeekForward, modifier = modifier) {
             Icon(
                 MelodiaIcons.Forward15,
-                contentDescription = "快进 15 秒",
+                contentDescription = coreStrings.seekForward15Desc,
                 tint = inactiveTint,
                 modifier = Modifier.size(iconSize)
             )
@@ -344,7 +342,7 @@ internal fun PlayerSlotButton(
         PlayerButton.SLEEP_TIMER.key -> MelodiaIconButton(onClick = onSleepTimerClick, modifier = modifier) {
             Icon(
                 MelodiaIcons.Moon,
-                contentDescription = "定时关闭",
+                contentDescription = coreStrings.sleepTimerDesc,
                 tint = if (sleepTimerActive) MaterialTheme.colorScheme.primary else inactiveTint,
                 modifier = Modifier.size(iconSize)
             )
@@ -468,7 +466,7 @@ fun PlaybackControlRow(
                 ) {
                     Icon(
                         MelodiaIcons.SkipPrevious,
-                        contentDescription = "上一首",
+                        contentDescription = S.player.core.previousDesc,
                         tint = if (isPersonalFm) MelodiaColors.TextSecondary.copy(alpha = 0.35f) else MelodiaColors.TextPrimary,
                         modifier = Modifier.size(46.dp * scale)
                     )
@@ -482,7 +480,7 @@ fun PlaybackControlRow(
                     PlayPauseFab(isPlaying, onTogglePlay, scale, outlined)
                 }
                 "next" -> MelodiaIconButton(onClick = onPlayNext, style = MelodiaPress.Transport, modifier = transportOutline) {
-                    Icon(MelodiaIcons.SkipNext, contentDescription = "下一首", tint = MelodiaColors.TextPrimary, modifier = Modifier.size(46.dp * scale))
+                    Icon(MelodiaIcons.SkipNext, contentDescription = S.player.core.nextDesc, tint = MelodiaColors.TextPrimary, modifier = Modifier.size(46.dp * scale))
                 }
                 else -> PlayerSlotButton(
                     buttonKey = button,
@@ -511,7 +509,7 @@ fun PlaybackControlRow(
 // 与图标按钮同宽的占位
 private val ModeButtonSlot = 40.dp
 
-// 播客倍速胶囊：置于底部操作行正中，原速保持柔和描边质感，非原速以主题强调色点亮
+// 播客倍速胶囊：与输出设备图标成组靠左展示，保持中性白系配色，非原速适度提亮以与原速区分
 @Composable
 fun PodcastSpeedChipButton(
     speed: Float,
@@ -519,16 +517,15 @@ fun PodcastSpeedChipButton(
     modifier: Modifier = Modifier
 ) {
     val active = PodcastSpeedPolicy.toTenth(speed) != PodcastSpeedPolicy.DEFAULT_TENTH
-    val accent = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp)
             .pressable(MelodiaPress.Pill, shape = CircleShape, onClick = onClick)
             .clip(CircleShape)
-            .background(if (active) MelodiaColors.AccentContainer else MelodiaColors.Fill)
+            .background(if (active) MelodiaColors.Selected else MelodiaColors.Fill)
             .border(
                 width = 1.dp,
-                color = if (active) accent.copy(alpha = 0.72f) else MelodiaColors.Outline,
+                color = if (active) MelodiaColors.TextSecondary.copy(alpha = 0.45f) else MelodiaColors.Outline,
                 shape = CircleShape
             )
             .padding(horizontal = 11.dp, vertical = 5.dp),
@@ -536,7 +533,7 @@ fun PodcastSpeedChipButton(
     ) {
         Text(
             text = PodcastSpeedPolicy.format(speed),
-            color = if (active) MelodiaColors.AccentText else MelodiaColors.TextSecondary,
+            color = if (active) MelodiaColors.TextPrimary else MelodiaColors.TextSecondary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1

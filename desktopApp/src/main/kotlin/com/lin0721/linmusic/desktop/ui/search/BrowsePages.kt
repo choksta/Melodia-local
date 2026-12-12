@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
 import com.lin0721.linmusic.desktop.ui.components.sizedCoverUrl
@@ -54,7 +55,7 @@ import com.lin0721.linmusic.feature.search.ui.PlaylistCategoryViewModel
 import com.lin0721.linmusic.feature.search.ui.SearchViewModel
 
 // 分类卡片底色轮换，无封面时也能区分
-private val TagColors = listOf(
+internal val TagColors = listOf(
     Color(0xFF8C1932), Color(0xFF1E3264), Color(0xFF477D95), Color(0xFFAF2896),
     Color(0xFF148A08), Color(0xFFE8115B), Color(0xFF503750), Color(0xFFBA5D07)
 )
@@ -114,7 +115,7 @@ fun BrowsePage(
             is DiscoveryUiState.Error -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(s.message, color = DesktopColors.TextGray)
-                    TextButton(onClick = viewModel::retryDiscovery) { Text("重试", color = DesktopColors.TextPrimary) }
+                    TextButton(onClick = viewModel::retryDiscovery) { Text(S.common.retry, color = DesktopColors.TextPrimary) }
                 }
             }
             is DiscoveryUiState.Success -> HoverScrollbarBox(discoveryGridState) {
@@ -127,13 +128,13 @@ fun BrowsePage(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (s.hotSearches.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { PageTitle("热搜榜") }
+                        item(span = { GridItemSpan(maxLineSpan) }) { PageTitle(S.search.hotSearchHeader) }
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             HotSearchColumns(s.hotSearches.take(HOT_SEARCH_SHOWN), onHotSearchClick)
                         }
                     }
                     if (s.playlistTags.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { PageTitle("歌单分类") }
+                        item(span = { GridItemSpan(maxLineSpan) }) { PageTitle(S.settings.playlistTagsTitle) }
                         itemsIndexed(s.playlistTags, key = { _, tag -> tag.name }) { index, tag ->
                             TagTile(tag, TagColors[index % TagColors.size]) { onCategoryClick(tag.name) }
                         }
@@ -179,7 +180,7 @@ private fun HotSearchColumns(items: List<HotSearch>, onClick: (String) -> Unit) 
 }
 
 @Composable
-private fun TagTile(tag: PlaylistTag, color: Color, onClick: () -> Unit) {
+internal fun TagTile(tag: PlaylistTag, color: Color, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(8.dp)).background(color).clickable(onClick = onClick)
     ) {
@@ -218,12 +219,12 @@ fun PlaylistCategoryPage(
             CircularProgressIndicator(color = DesktopColors.Accent)
         }
         PlaylistCategoryUiState.Empty -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("这个分类下暂时没有歌单", color = DesktopColors.TextGray)
+            Text(S.desktop.categoryEmptyPlaylistsHint, color = DesktopColors.TextGray)
         }
         is PlaylistCategoryUiState.Error -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(s.message, color = DesktopColors.TextGray)
-                TextButton(onClick = viewModel::retry) { Text("重试", color = DesktopColors.TextPrimary) }
+                TextButton(onClick = viewModel::retry) { Text(S.common.retry, color = DesktopColors.TextPrimary) }
             }
         }
         is PlaylistCategoryUiState.Success -> {
@@ -267,6 +268,6 @@ fun PlaylistCategoryPage(
 }
 
 @Composable
-private fun PageTitle(text: String) {
+internal fun PageTitle(text: String) {
     Text(text, color = DesktopColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 }

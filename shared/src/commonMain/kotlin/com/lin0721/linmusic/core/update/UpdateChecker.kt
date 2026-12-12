@@ -52,41 +52,37 @@ class UpdateChecker(
     // 手动检查发现新版本直接弹窗；自动检查默认只亮横幅，showDialogOnAutoFound 为 true 时也弹窗
     fun checkForUpdate(manual: Boolean, showDialogOnAutoFound: Boolean = false) {
         if (checkJob?.isActive == true) {
-            if (manual) _messages.tryEmit("正在检查更新…")
+            if (manual) _messages.tryEmit(com.lin0721.linmusic.core.i18n.AppI18n.current.coreUi.updateCheckingToast)
             return
         }
         checkJob = scope.launch {
             val versionCode = currentVersionCode
             if (versionCode == null) {
-                if (manual) _messages.tryEmit("开发版本不支持检查更新")
+                if (manual) _messages.tryEmit(com.lin0721.linmusic.core.i18n.AppI18n.current.coreUi.updateDevUnsupportedToast)
                 return@launch
             }
             if (!manual && !settingsPreferences.autoCheckUpdateEnabled.first()) return@launch
 
-            _isChecking.value = true
-            try {
-                val allowPrerelease = alwaysAllowPrerelease || settingsPreferences.allowPrereleaseChannel.first()
-                updateRepository.fetchLatestUpdate(versionCode, allowPrerelease)
-                    .onSuccess { info ->
-                        if (info == null) {
-                            _availableUpdate.value = null
-                            _isBannerVisible.value = false
-                            if (manual) _messages.tryEmit("当前已是最新版本")
-                            return@onSuccess
-                        }
-                        val ignoredTag = settingsPreferences.ignoredUpdateTag.first()
-                        if (!manual && info.versionName == ignoredTag) return@onSuccess
-                        _availableUpdate.value = info
-                        _isBannerVisible.value = true
-                        if (manual || showDialogOnAutoFound) _isDialogVisible.value = true
+            // 本地 fork 强制放开预发布：自己打的包按需以 prerelease 发布时也能查到
+            val allowPrerelease = alwaysAllowPrerelease || settingsPreferences.allowPrereleaseChannel.first()
+            updateRepository.fetchLatestUpdate(versionCode, allowPrerelease)
+                .onSuccess { info ->
+                    if (info == null) {
+                        _availableUpdate.value = null
+                        _isBannerVisible.value = false
+                        if (manual) _messages.tryEmit(com.lin0721.linmusic.core.i18n.AppI18n.current.coreUi.updateAlreadyLatestToast)
+                        return@onSuccess
                     }
-                    .onFailure { e ->
-                        AppLogger.e(TAG, "检查更新失败", e)
-                        if (manual) _messages.tryEmit("检查更新失败，请稍后重试")
-                    }
-            } finally {
-                _isChecking.value = false
-            }
+                    val ignoredTag = settingsPreferences.ignoredUpdateTag.first()
+                    if (!manual && info.versionName == ignoredTag) return@onSuccess
+                    _availableUpdate.value = info
+                    _isBannerVisible.value = true
+                    if (manual || showDialogOnAutoFound) _isDialogVisible.value = true
+                }
+                .onFailure { e ->
+                    AppLogger.e(TAG, "检查更新失败", e)
+                    if (manual) _messages.tryEmit(com.lin0721.linmusic.core.i18n.AppI18n.current.coreUi.updateCheckFailedToast)
+                }
         }
     }
 

@@ -19,11 +19,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
 import com.lin0721.linmusic.core.ui.components.SelectionAction
 import com.lin0721.linmusic.core.ui.components.TrackSelectionUi
 import com.lin0721.linmusic.core.download.ui.DownloadQualityPickerSheet
+import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.share.SongShareLink
+import com.lin0721.linmusic.feature.player.share.CollectionShareRequest
+import com.lin0721.linmusic.feature.player.share.CollectionShareSheet
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.uiTween
 import com.lin0721.linmusic.feature.playlist.ui.PlaylistImportTargetSheet
@@ -55,6 +59,9 @@ fun ArtistScreen(
     onPlaylistEntityClick: ((String) -> Unit)? = null,
     onAlbumEntityClick: ((String) -> Unit)? = null
 ) {
+    val a = S.artist
+    val p = S.playlist
+    val common = S.common
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val likedSongIds by viewModel.likedSongIds.collectAsStateWithLifecycle()
     val collectState by viewModel.collectState.collectAsStateWithLifecycle()
@@ -82,6 +89,7 @@ fun ArtistScreen(
     var showWebViewLogin by remember { mutableStateOf(false) }
     var showBatchTargetSheet by remember { mutableStateOf(false) }
     var showBatchDownloadSheet by remember { mutableStateOf(false) }
+    var shareRequest by remember { mutableStateOf<CollectionShareRequest?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.toastEvent.collect { ToastManager.showToast(it) }
@@ -101,7 +109,7 @@ fun ArtistScreen(
             is ArtistUiState.Error -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("加载失败", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                        Text(a.loadFailed, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(MelodiaSpacing.sm))
                         Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         Spacer(Modifier.height(MelodiaSpacing.md))
@@ -112,9 +120,9 @@ fun ArtistScreen(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
-                            Text("重试", color = MaterialTheme.colorScheme.onPrimary)
+                            Text(common.retry, color = MaterialTheme.colorScheme.onPrimary)
                         }
-                        MelodiaTextButton(onClick = onBack) { Text("返回", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        MelodiaTextButton(onClick = onBack) { Text(common.back, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
@@ -131,11 +139,13 @@ fun ArtistScreen(
                 } else {
                     val isKugou = state.platform == MusicPlatform.KUGOU
                     val blockedArtistIds by viewModel.blockedArtistIds.collectAsStateWithLifecycle()
+                    val shareRawId = state.shareRawId()
                     ArtistContent(
                         artist = state.artist,
                         isFollowed = state.isFollowed,
                         fansCount = state.fansCount,
-                        topSongs = state.topSongs,
+                        songs = state.displaySongs,
+                        songsLoadingMore = state.allSongsLoadingMore,
                         albums = state.albums,
                         albumsHasMore = state.albumsHasMore,
                         albumsLoadingMore = state.albumsLoadingMore,
@@ -173,8 +183,9 @@ fun ArtistScreen(
                             viewModel.createPlaylistAndAddSong(name, songId)
                         },
                         onRequireLogin = {
-                            if (isKugou) ToastManager.showToast("请先登录账号") else showLoginSheet = true
+                            if (isKugou) ToastManager.showToast(a.toastLoginRequired) else showLoginSheet = true
                         },
+                        onLoadMoreSongs = { viewModel.loadMoreAllSongs() },
                         onLoadMoreAlbums = { viewModel.loadMoreAlbums() },
                         songSearch = songSearch,
                         onSongSearchQueryChange = viewModel::updateSongSearchQuery,
@@ -186,30 +197,33 @@ fun ArtistScreen(
                             onToggle = viewModel::toggleSelected
                         ),
                         selectionActions = buildList {
-                            add(SelectionAction("下一首播放", MelodiaIcons.Queue) { viewModel.batchPlayNext() })
-                            add(SelectionAction("添加到歌单", MelodiaIcons.PlaylistAdd) {
+                            add(SelectionAction(p.playNext, MelodiaIcons.Queue) { viewModel.batchPlayNext() })
+                            add(SelectionAction(p.addToPlaylistTitle, MelodiaIcons.PlaylistAdd) {
                                 if (!hasCloudAccount) {
-                                    if (isKugou) ToastManager.showToast("请先登录账号") else showLoginSheet = true
+                                    if (isKugou) ToastManager.showToast(a.toastLoginRequired) else showLoginSheet = true
                                 } else {
                                     viewModel.prepareImportTargets()
                                     showBatchTargetSheet = true
                                 }
                             })
-                            add(SelectionAction("喜欢", MelodiaIcons.Favorite) {
+                            add(SelectionAction(p.likeAction, MelodiaIcons.Favorite) {
                                 if (!hasCloudAccount) {
-                                    if (isKugou) ToastManager.showToast("请先登录账号") else showLoginSheet = true
+                                    if (isKugou) ToastManager.showToast(a.toastLoginRequired) else showLoginSheet = true
                                 } else {
                                     viewModel.batchLike()
                                 }
                             })
                             if (!isKugou) {
-                                add(SelectionAction("下载", MelodiaIcons.Download) { showBatchDownloadSheet = true })
+                                add(SelectionAction(common.download, MelodiaIcons.Download) { showBatchDownloadSheet = true })
                             }
                         },
                         onToggleSelectAll = viewModel::toggleSelectAll,
                         onExitSelection = viewModel::exitSelection,
                         onNavigateToPrivateChat = onNavigateToPrivateChat,
                         isKugou = isKugou,
+                        onShareArtistClick = shareRawId?.let {
+                            { shareRequest = CollectionShareRequest.forArtist(state.platform, it, state.artist, state.displaySongs) }
+                        },
                         albumEntityIds = state.albumEntityIds,
                         similarArtistEntityIds = state.similarArtistEntityIds,
                         onArtistEntityClick = onArtistEntityClick,
@@ -255,10 +269,14 @@ fun ArtistScreen(
                     showBatchDownloadSheet = false
                 },
                 onDismiss = { showBatchDownloadSheet = false },
-                headline = "批量下载",
-                supportingText = "共 ${selection.count} 首",
+                headline = p.batchDownloadHeadline,
+                supportingText = p.batchCountSupporting(selection.count),
                 batchSongIds = selection.selectedIds.toList()
             )
+        }
+
+        shareRequest?.let { request ->
+            CollectionShareSheet(request = request, onDismiss = { shareRequest = null })
         }
 
         if (showLoginSheet) {
@@ -290,4 +308,11 @@ fun ArtistScreen(
             )
         }
     }
+}
+
+// 分享用的平台 id：网易云取数字 id，酷狗取 artistEntityId 中的原始 id
+private fun ArtistUiState.Success.shareRawId(): String? = when (platform) {
+    MusicPlatform.NETEASE -> artist.id.takeIf { it > 0L }?.toString()
+    MusicPlatform.KUGOU -> ArtistId.parseOrNull(artistEntityId)?.takeIf { it.platform == MusicPlatform.KUGOU }?.rawId
+    else -> null
 }

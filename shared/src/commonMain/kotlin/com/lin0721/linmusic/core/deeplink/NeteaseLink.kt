@@ -1,5 +1,7 @@
 package com.lin0721.linmusic.core.deeplink
 
+import com.lin0721.linmusic.core.share.CollectionShareLink
+import com.lin0721.linmusic.core.share.ShareCollectionKind
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.source.SourceHttpClient
 import kotlinx.coroutines.Dispatchers
@@ -21,14 +23,30 @@ sealed interface SongLinkTarget {
     ) : SongLinkTarget
     data class Playlist(val id: Long, val isAlbum: Boolean) : SongLinkTarget
     data class Artist(val id: Long) : SongLinkTarget
+    // 酷狗等非网易云平台的歌单、专辑、歌手，id 为平台原始标识
+    data class ExternalCollection(
+        val platform: MusicPlatform,
+        val kind: ShareCollectionKind,
+        val id: String,
+        val title: String? = null,
+        val artist: String? = null
+    ) : SongLinkTarget
 }
 
 val SongLinkTarget.typeLabel: String
-    get() = when (this) {
-        is SongLinkTarget.Song,
-        is SongLinkTarget.ExternalSong -> "单曲"
-        is SongLinkTarget.Playlist -> if (isAlbum) "专辑" else "歌单"
-        is SongLinkTarget.Artist -> "歌手"
+    get() {
+        val common = com.lin0721.linmusic.core.i18n.AppI18n.current.common
+        return when (this) {
+            is SongLinkTarget.Song,
+            is SongLinkTarget.ExternalSong -> common.linkTypeSong
+            is SongLinkTarget.Playlist -> if (isAlbum) common.linkTypeAlbum else common.linkTypePlaylist
+            is SongLinkTarget.Artist -> common.linkTypeArtist
+            is SongLinkTarget.ExternalCollection -> when (kind) {
+                ShareCollectionKind.PLAYLIST -> common.linkTypePlaylist
+                ShareCollectionKind.ALBUM -> common.linkTypeAlbum
+                ShareCollectionKind.ARTIST -> common.linkTypeArtist
+            }
+        }
     }
 
 val SongLinkTarget.isSongTarget: Boolean
@@ -68,7 +86,18 @@ object NeteaseLink {
     private val ORPHEUS_LINK = Regex("""orpheus://(song|playlist|album|artist)/(\d+)""", RegexOption.IGNORE_CASE)
 
     private val MELODIA_SHARE_BRIDGE_LINK = Regex(
-        """(?:^|[^A-Za-z0-9.])((?:https?://)?rinchao0721\.github\.io/Melodia/share/?\?[^\s#]+)""",
+        """(?:^|[^A-Za-z0-9.])((?:https?://)?(?:rinchao0721|shuigongyu)\.github\.io/Melodia/share/?\?[^\s#]+)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // 合集中转页 share/c/，与 share/? 互不包含
+    private val MELODIA_COLLECTION_BRIDGE_LINK = Regex(
+        """(?:^|[^A-Za-z0-9.])((?:https?://)?(?:rinchao0721|shuigongyu)\.github\.io/Melodia/share/c/?\?[^\s#]+)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val MELODIA_COLLECTION_SCHEME_LINK = Regex(
+        """melodia://(playlist|album|artist)/?(\?[^\s#]+)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -123,6 +152,29 @@ object NeteaseLink {
         }
     }
 
+    // 合集中转链接与深链：k 取自参数，深链则取自 host；网易云复用既有目标，其余仅支持酷狗
+    private fun parseCollectionUrl(httpUrl: HttpUrl?, kindOverride: ShareCollectionKind? = null): SongLinkTarget? {
+        if (httpUrl == null) return null
+        val kind = kindOverride ?: ShareCollectionKind.fromCode(httpUrl.queryParameter("k")) ?: return null
+        val platform = when (httpUrl.queryParameter("p")?.trim()?.lowercase()) {
+            "netease" -> MusicPlatform.NETEASE
+            "kugou" -> MusicPlatform.KUGOU
+            else -> return null
+        }
+        val id = CollectionShareLink.cleanId(platform, httpUrl.queryParameter("id")) ?: return null
+        val title = httpUrl.queryParameter("t")?.trim()?.takeIf { it.isNotEmpty() }
+        val artist = httpUrl.queryParameter("ar")?.trim()?.takeIf { it.isNotEmpty() }
+        if (platform == MusicPlatform.NETEASE) {
+            val numericId = id.toLongOrNull() ?: return null
+            return when (kind) {
+                ShareCollectionKind.PLAYLIST -> SongLinkTarget.Playlist(numericId, isAlbum = false)
+                ShareCollectionKind.ALBUM -> SongLinkTarget.Playlist(numericId, isAlbum = true)
+                ShareCollectionKind.ARTIST -> SongLinkTarget.Artist(numericId)
+            }
+        }
+        return SongLinkTarget.ExternalCollection(platform, kind, id, title, artist)
+    }
+
     private fun parseKugouFragment(fragment: String): SongLinkTarget.ExternalSong? {
         val parsed = "https://kugou.local/song?$fragment".toHttpUrlOrNull() ?: return null
         val hash = parsed.queryParameter("hash")
@@ -158,11 +210,21 @@ object NeteaseLink {
     // 从链接或整段分享文案里取歌曲 id，取不到说明不是网易云单曲链接
     fun songId(text: String?): Long? = (target(text) as? SongLinkTarget.Song)?.id
 
-    // 解析链接或分享文案中的目标（支持网易云、QQ、酷狗、中转页与 melodia://song）
+    // 解析链接或分享文案中的目标（支持网易云、QQ、酷狗、单曲与合集中转页、melodia:// 深链）
     fun target(text: String?): SongLinkTarget? {
         if (text.isNullOrBlank()) return null
         if (!hasSupportedSchemeOrBareDomain(text)) return null
 
+        MELODIA_COLLECTION_SCHEME_LINK.find(text)?.let { match ->
+            val kind = ShareCollectionKind.fromCode(match.groupValues[1])
+            val url = "https://melodia.local/collection${match.groupValues[2]}".toHttpUrlOrNull()
+            parseCollectionUrl(url, kind)?.let { return it }
+        }
+        MELODIA_COLLECTION_BRIDGE_LINK.find(text)?.let { match ->
+            val rawUrl = match.groupValues[1]
+            val normalized = if (rawUrl.contains("://")) rawUrl else "https://$rawUrl"
+            parseCollectionUrl(normalized.toHttpUrlOrNull())?.let { return it }
+        }
         MELODIA_SCHEME_LINK.find(text)?.let { match ->
             val normalized = match.groupValues[1].replaceFirst(
                 Regex("""^melodia://song/?""", RegexOption.IGNORE_CASE),

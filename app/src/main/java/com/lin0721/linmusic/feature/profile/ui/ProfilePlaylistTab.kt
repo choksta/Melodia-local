@@ -27,6 +27,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.i18n.strings.ProfileStrings
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
@@ -38,6 +40,7 @@ import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 fun LazyListScope.profilePlaylistItems(
     playlists: List<ProfilePlaylistInfo>,
     isLoading: Boolean,
+    strings: ProfileStrings,
     onPlaylistClick: (id: Long) -> Unit
 ) {
     if (playlists.isEmpty()) {
@@ -47,15 +50,22 @@ fun LazyListScope.profilePlaylistItems(
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                 }
             } else {
-                EmptyState(icon = MelodiaIcons.Library, title = "暂无歌单")
+                EmptyState(icon = MelodiaIcons.Library, title = strings.emptyPlaylistsTitle)
             }
         }
         return
     }
 
     items(playlists, key = { it.id }) { playlist ->
+        val subtitle = if (playlist.trackCount > 0) {
+            strings.playlistTrackCount(playlist.trackCount)
+        } else {
+            playlist.creatorName
+        }
         ProfilePlaylistRow(
-            playlist = playlist,
+            name = playlist.name,
+            coverImgUrl = if (playlist.coverImgUrl.isBlank()) "" else "${playlist.coverImgUrl}?param=150y150",
+            subtitle = subtitle,
             onClick = { onPlaylistClick(playlist.id) }
         )
     }
@@ -73,8 +83,10 @@ fun LazyListScope.profilePlaylistItems(
 }
 
 @Composable
-private fun ProfilePlaylistRow(
-    playlist: ProfilePlaylistInfo,
+internal fun ProfilePlaylistRow(
+    name: String,
+    coverImgUrl: String,
+    subtitle: String,
     onClick: () -> Unit
 ) {
     Row(
@@ -85,8 +97,8 @@ private fun ProfilePlaylistRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
-            model = "${playlist.coverImgUrl}?param=150y150",
-            contentDescription = playlist.name,
+            model = coverImgUrl.ifBlank { null },
+            contentDescription = name,
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(RadiusCompact)),
@@ -97,7 +109,7 @@ private fun ProfilePlaylistRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = playlist.name,
+                text = name,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
@@ -106,7 +118,7 @@ private fun ProfilePlaylistRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = if (playlist.trackCount > 0) "${playlist.trackCount}首" else playlist.creatorName,
+                text = subtitle,
                 color = MelodiaColors.TextSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,

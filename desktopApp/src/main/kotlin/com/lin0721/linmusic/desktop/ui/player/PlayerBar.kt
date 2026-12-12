@@ -52,31 +52,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.TextUnit
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.player.NowPlaying
 import com.lin0721.linmusic.core.ui.icons.Tv
 import com.lin0721.linmusic.core.player.PersonalFmMode
@@ -109,6 +103,7 @@ import com.lin0721.linmusic.core.plugin.PlayerLayoutArea
 import com.lin0721.linmusic.core.plugin.PlayerLayoutNode
 import com.lin0721.linmusic.core.plugin.PlayerLayoutSpec
 import com.lin0721.linmusic.core.plugin.PlayerLayoutView
+import com.lin0721.linmusic.core.plugin.horizontalArrangement
 import com.lin0721.linmusic.core.plugin.layoutShape
 import com.lin0721.linmusic.core.format.formatDuration
 import com.lin0721.linmusic.core.player.PlayMode
@@ -123,7 +118,6 @@ import com.lin0721.linmusic.desktop.ui.components.DesktopMenu
 import com.lin0721.linmusic.desktop.ui.components.DesktopTooltip
 import com.lin0721.linmusic.desktop.ui.components.LocalUiMotion
 import com.lin0721.linmusic.desktop.ui.components.PlayPauseIcon
-import com.lin0721.linmusic.desktop.ui.components.TooltipLabel
 import com.lin0721.linmusic.desktop.ui.components.uiTween
 import com.lin0721.linmusic.desktop.ui.icons.PlayerBarIcons
 import com.lin0721.linmusic.desktop.ui.nowplaying.NowPlayingArtists
@@ -135,7 +129,6 @@ import com.lin0721.linmusic.desktop.ui.theme.numericTextStyle
 import com.lin0721.linmusic.desktop.ui.theme.DesktopDimens
 import com.lin0721.linmusic.desktop.ui.track.CollectToPlaylistPopup
 import com.lin0721.linmusic.feature.player.ui.PlayerViewModel
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
@@ -153,8 +146,6 @@ import com.lin0721.linmusic.core.ui.icons.RepeatOne
 import com.lin0721.linmusic.core.ui.icons.Shuffle
 import com.lin0721.linmusic.core.ui.icons.SkipNext
 import com.lin0721.linmusic.core.ui.icons.SkipPrevious
-import com.lin0721.linmusic.core.ui.icons.VolumeDown
-import com.lin0721.linmusic.core.ui.icons.VolumeOff
 import com.lin0721.linmusic.core.ui.icons.VolumeUp
 import com.lin0721.linmusic.core.ui.icons.AddCircle
 import com.lin0721.linmusic.core.ui.icons.CheckCircle
@@ -236,15 +227,14 @@ internal fun resolveDesktopControlButtons(
 private const val HOVER_SCALE = 1.1f
 private const val HOVER_SCALE_MS = 150
 private val TransportButtonSize = 36.dp
-private val SideButtonSize = 32.dp
+internal val SideButtonSize = 32.dp
 
 // 自绘图标字形占满格子，切歌与右侧统一 20dp 才与圆形播放键比例协调
-private val SideIconSize = 20.dp
+internal val SideIconSize = 20.dp
 private val PlayIconSize = 18.dp
-private val VolumeSliderWidth = 120.dp
+private val PlainPlayIconSize = 24.dp
 private val DeviceNameMaxWidth = 160.dp
 private const val DEVICE_ANIM_MS = 220
-private val VolumeTooltipGap = 8.dp
 // mpv 每秒上报几十次播放位置，进度条与秒级时间无需这么密，按此粒度取整去重
 private const val POSITION_STEP_MS = 250L
 
@@ -398,7 +388,7 @@ private fun RemotePlaybackStrip(deviceName: String, onClick: (() -> Unit)?) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         val label = @Composable { RemotePlaybackLabel(deviceName, onClick) }
-        if (onClick != null) DesktopTooltip("打开设备面板") { label() } else label()
+        if (onClick != null) DesktopTooltip(S.desktop.audioDeviceOpenPanelTooltip) { label() } else label()
     }
 }
 
@@ -435,7 +425,7 @@ private fun RemotePlaybackLabel(deviceName: String, onClick: (() -> Unit)?) {
             modifier = Modifier.size(15.dp)
         )
         Text(
-            "在 $deviceName 上播放",
+            S.nav.playingOnDevice(deviceName),
             color = DesktopColors.OnAccent,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
@@ -533,7 +523,11 @@ internal class PlayerBarParts(
                 Artists((12 * scale).sp)
             }
             LayoutNodeType.LIKE_BUTTON -> LikeButton(modifier)
-            LayoutNodeType.CONTROLS -> Controls(node.buttons, modifier, scale, node.variant)
+            LayoutNodeType.CONTROLS -> if (node.arrange == null) {
+                Controls(node.buttons, modifier, scale, node.variant)
+            } else {
+                Controls(node.buttons, modifier, scale, node.variant, node.horizontalArrangement())
+            }
             LayoutNodeType.PROGRESS -> Box(modifier) { Progress(node.showTime) }
             LayoutNodeType.ACTIONS -> Actions(node.buttons, modifier)
             LayoutNodeType.TIME -> LayoutTimeText(node, { position }, duration, modifier)
@@ -611,7 +605,8 @@ internal class PlayerBarParts(
             playing = isPlaying,
             liked = if (podcast.isPodcast) podcast.subscribed else songDetail.isLiked,
             isPodcast = podcast.isPodcast,
-            hasLyrics = lyrics.isNotEmpty() && !(lyrics.size == 1 && lyrics[0].text == "纯音乐"),
+            // 加载中按有歌词算，切歌时布局不会先落到无歌词版再跳回来
+            hasLyrics = songDetail.isLyricsLoading || (lyrics.isNotEmpty() && !(lyrics.size == 1 && lyrics[0].text == "纯音乐")),
             playMode = playMode
         )
     }
@@ -619,7 +614,7 @@ internal class PlayerBarParts(
     @Composable
     fun CoverButton(size: Dp, shape: Shape? = null) {
         val track = nowPlaying ?: return
-        DesktopTooltip(if (nowPlayingOpen) "隐藏“正在播放”" else "显示“正在播放”") {
+        DesktopTooltip(if (nowPlayingOpen) S.desktop.hideNowPlayingTooltip else S.desktop.showNowPlayingTooltip) {
             Box(Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onToggleNowPlaying)) {
                 if (shape == null) Cover(track.artworkUri, size) else Cover(track.artworkUri, size, shape = shape)
             }
@@ -663,7 +658,7 @@ internal class PlayerBarParts(
         if (localPath != null && localLibrary != null) {
             BarIconButton(
                 icon = if (isLocalLiked) MelodiaIcons.CheckCircleFilled else MelodiaIcons.AddCircle,
-                description = if (isLocalLiked) "取消喜欢" else "添加到“我喜欢的音乐”",
+                description = if (isLocalLiked) S.playlist.unlikeAction else S.desktop.addToMyFavoritesAction,
                 active = isLocalLiked,
                 size = size, iconSize = SideIconSize,
                 modifier = modifier,
@@ -675,7 +670,7 @@ internal class PlayerBarParts(
             if (podcast.canSubscribe) {
                 BarIconButton(
                     icon = if (podcast.subscribed) MelodiaIcons.FavoriteFilled else MelodiaIcons.Favorite,
-                    description = if (podcast.subscribed) "取消订阅电台" else "订阅电台",
+                    description = if (podcast.subscribed) S.player.core.unsubscribeRadioDesc else S.nav.miniSubscribeRadioDesc,
                     active = podcast.subscribed,
                     size = size, iconSize = SideIconSize,
                     modifier = modifier,
@@ -690,13 +685,13 @@ internal class PlayerBarParts(
         Box {
             BarIconButton(
                 icon = if (songDetail.isLiked) MelodiaIcons.CheckCircleFilled else MelodiaIcons.AddCircle,
-                description = if (songDetail.isLiked) "收藏到歌单" else "添加到“已点赞的歌曲”",
+                description = if (songDetail.isLiked) S.playlist.collectToPlaylist else S.desktop.addToLikedSongsAction,
                 active = songDetail.isLiked,
                 size = size, iconSize = SideIconSize,
                 modifier = modifier,
                 onClick = {
                     if (!navigator.hasCloudAccount) {
-                        navigator.showMessage("请先登录账号")
+                        navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
                     } else {
                         track.songId?.let { songId ->
                             if (songDetail.isLiked) {
@@ -731,9 +726,16 @@ internal class PlayerBarParts(
 
     // 播客没有模式按钮，私人 FM 保留左 FM 模式、右不喜欢，其余按用户槽位偏好渲染
     @Composable
-    fun Controls(buttons: List<String>, modifier: Modifier = Modifier, scale: Float = 1f, variant: ControlVariant = ControlVariant.DEFAULT) {
+    fun Controls(
+        buttons: List<String>,
+        modifier: Modifier = Modifier,
+        scale: Float = 1f,
+        variant: ControlVariant = ControlVariant.DEFAULT,
+        arrangement: Arrangement.Horizontal = Arrangement.spacedBy(8.dp * scale)
+    ) {
         val navigator = LocalDesktopNavigator.current
         val transportSize = TransportButtonSize * scale
+        val transportIconSize = SideIconSize * scale
         val resolvedButtons = remember(buttons, playerButtonLayout, isPersonalFm, isPodcast) {
             resolveDesktopControlButtons(
                 buttons = buttons,
@@ -742,7 +744,7 @@ internal class PlayerBarParts(
                 isPodcast = isPodcast
             )
         }
-        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp * scale)) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = arrangement) {
             val outlined = variant == ControlVariant.OUTLINED || (variant == ControlVariant.DEFAULT && outlinedControls)
             val transportOutline = if (outlined) Modifier.border(1.dp, DesktopColors.Outline, CircleShape) else Modifier
             resolvedButtons.forEach { button ->
@@ -750,28 +752,30 @@ internal class PlayerBarParts(
                     DESKTOP_CONTROL_FM_MODE -> FmModeButton(size = transportSize)
                     DESKTOP_CONTROL_FM_DISLIKE -> BarIconButton(
                         MelodiaIcons.Delete,
-                        "不喜欢",
+                        S.player.core.dislikeActionDesc,
                         enabled = hasTrack,
                         size = transportSize,
                         onClick = playerViewModel::trashCurrentFmSong
                     )
                     PlayerButton.SHUFFLE.key -> BarIconButton(
                         MelodiaIcons.Shuffle,
-                        "随机播放",
+                        S.playlist.shufflePlay,
                         enabled = hasTrack,
                         active = playMode == PlayMode.SHUFFLE,
                         showDot = true,
                         size = transportSize,
+                        iconSize = transportIconSize,
                         onClick = controller::toggleShuffle
                     )
                     "previous" -> BarIconButton(
-                        MelodiaIcons.SkipPrevious, "上一首", enabled = hasTrack && !isPersonalFm, size = transportSize,
+                        MelodiaIcons.SkipPrevious, S.desktop.hotkeyPrevious, enabled = hasTrack && !isPersonalFm, size = transportSize,
+                        iconSize = transportIconSize,
                         onClick = controller::skipToPrevious, modifier = transportOutline
                     )
                     CONTROL_PLAY_PAUSE -> if (variant == ControlVariant.PLAIN) {
                         Box(Modifier.size(transportSize), contentAlignment = Alignment.Center) {
                             IconButton(onClick = controller::togglePlayPause, enabled = hasTrack) {
-                                PlayPauseIcon(isPlaying, DesktopColors.TextPrimary, contentDescription = if (isPlaying) "暂停" else "播放")
+                                PlayPauseIcon(isPlaying, DesktopColors.TextPrimary, size = PlainPlayIconSize * scale, contentDescription = if (isPlaying) S.playlist.pauseDesc else S.playlist.playDesc)
                             }
                         }
                     } else {
@@ -785,25 +789,27 @@ internal class PlayerBarParts(
                             PlayMode.SHUFFLE -> MelodiaIcons.Shuffle
                         },
                         when (playMode) {
-                            PlayMode.LIST_LOOP -> "列表循环"
-                            PlayMode.SINGLE_LOOP -> "单曲循环"
-                            PlayMode.SHUFFLE -> "随机播放"
+                            PlayMode.LIST_LOOP -> S.player.core.playModeListLoop
+                            PlayMode.SINGLE_LOOP -> S.player.core.playModeSingleLoop
+                            PlayMode.SHUFFLE -> S.playlist.shufflePlay
                         },
                         enabled = hasTrack,
                         size = transportSize,
                         onClick = if (playMode == PlayMode.LIST_LOOP) controller::toggleRepeat else controller::toggleShuffle
                     )
                     "next" -> BarIconButton(
-                        MelodiaIcons.SkipNext, "下一首", enabled = hasTrack, size = transportSize,
+                        MelodiaIcons.SkipNext, S.desktop.hotkeyNext, enabled = hasTrack, size = transportSize,
+                        iconSize = transportIconSize,
                         onClick = controller::playNext, modifier = transportOutline
                     )
                     PlayerButton.REPEAT.key -> BarIconButton(
                         if (playMode == PlayMode.SINGLE_LOOP) MelodiaIcons.RepeatOne else MelodiaIcons.Repeat,
-                        "循环模式",
+                        S.desktop.miniPlayerPlayModeDesc,
                         enabled = hasTrack,
                         active = playMode == PlayMode.SINGLE_LOOP,
                         showDot = true,
                         size = transportSize,
+                        iconSize = transportIconSize,
                         onClick = controller::toggleRepeat
                     )
                     PlayerButton.HEART_MODE.key -> {
@@ -819,7 +825,7 @@ internal class PlayerBarParts(
                         }
                         BarIconButton(
                             MelodiaIcons.Sparkle,
-                            if (isHeartModeActive) "关闭心动模式" else "心动模式",
+                            if (isHeartModeActive) S.player.core.disableHeartMode else S.desktop.shortcutHeartMode,
                             enabled = hasTrack && (isHeartModeActive || isHeartModeAvailable),
                             active = isHeartModeActive,
                             showDot = true,
@@ -836,21 +842,21 @@ internal class PlayerBarParts(
                     PlayerButton.LIKE.key -> LikeButton(size = transportSize)
                     PlayerButton.DISLIKE.key -> BarIconButton(
                         MelodiaIcons.ThumbDown,
-                        "不喜欢",
+                        S.player.core.dislikeActionDesc,
                         enabled = hasTrack,
                         size = transportSize,
-                        onClick = { navigator.showMessage("仅私人 FM 支持不喜欢") }
+                        onClick = { navigator.showMessage(AppI18n.current.player.core.fmOnlyDislikeToast) }
                     )
                     PlayerButton.SEEK_BACK.key -> BarIconButton(
                         MelodiaIcons.Replay15,
-                        "快退 15 秒",
+                        S.player.core.seekBack15Desc,
                         enabled = hasTrack && duration > 0,
                         size = transportSize,
                         onClick = { controller.seekTo(PodcastSeekPolicy.seekBackTarget(controller.currentPositionNow())) }
                     )
                     PlayerButton.SEEK_FORWARD.key -> BarIconButton(
                         MelodiaIcons.Forward15,
-                        "快进 15 秒",
+                        S.player.core.seekForward15Desc,
                         enabled = hasTrack && duration > 0,
                         size = transportSize,
                         onClick = { controller.seekTo(PodcastSeekPolicy.seekForwardTarget(controller.currentPositionNow(), controller.duration.value)) }
@@ -868,7 +874,7 @@ internal class PlayerBarParts(
         Box {
             BarIconButton(
                 MelodiaIcons.Moon,
-                if (sleepActive) "定时关闭 (${formatSleepTimerRemaining(sleepTimerRemaining)})" else "定时关闭",
+                if (sleepActive) S.player.queue.sleepTimerActiveTitle(formatSleepTimerRemaining(sleepTimerRemaining)) else S.player.core.sleepTimerDesc,
                 active = sleepActive,
                 showDot = true,
                 size = size,
@@ -892,7 +898,7 @@ internal class PlayerBarParts(
         Box {
             BarIconButton(
                 MelodiaIcons.Tune,
-                "私人FM模式：${personalFmMode.displayName}",
+                S.desktop.personalFmMode(personalFmMode.displayName),
                 enabled = hasTrack,
                 highlighted = true,
                 size = size,
@@ -924,7 +930,7 @@ internal class PlayerBarParts(
             contentAlignment = Alignment.Center
         ) {
             IconButton(onClick = controller::togglePlayPause, enabled = hasTrack) {
-                PlayPauseIcon(isPlaying, if (outlined) playActive else DesktopColors.Pane, size = PlayIconSize, contentDescription = if (isPlaying) "暂停" else "播放")
+                PlayPauseIcon(isPlaying, if (outlined) playActive else DesktopColors.Pane, size = PlayIconSize, contentDescription = if (isPlaying) S.playlist.pauseDesc else S.playlist.playDesc)
             }
         }
     }
@@ -941,7 +947,7 @@ internal class PlayerBarParts(
                 when (button) {
                     "desktopLyric" -> if (!isPodcast) BarIconButton(
                         PlayerBarIcons.DesktopLyric,
-                        if (lyricVisible) "关闭桌面歌词" else "开启桌面歌词",
+                        if (lyricVisible) S.desktop.desktopLyricCloseDesc else S.desktop.desktopLyricOpenDesc,
                         active = lyricVisible,
                         showDot = true,
                         size = SideButtonSize, iconSize = SideIconSize,
@@ -949,7 +955,7 @@ internal class PlayerBarParts(
                     )
                     "lyricsView" -> if (!isPodcast) BarIconButton(
                         PlayerBarIcons.Lyrics,
-                        if (lyricsViewOpen) "收起全屏歌词" else "全屏歌词",
+                        if (lyricsViewOpen) S.desktop.lyricsViewCollapseFullscreenDesc else S.player.core.fullscreenLyricsDesc,
                         enabled = hasTrack,
                         active = lyricsViewOpen,
                         showDot = true,
@@ -958,7 +964,7 @@ internal class PlayerBarParts(
                     )
                     "queue" -> BarIconButton(
                         MelodiaIcons.Queue,
-                        "播放队列",
+                        S.player.core.queueDesc,
                         enabled = hasTrack,
                         active = queueOpen,
                         showDot = true,
@@ -979,12 +985,12 @@ internal class PlayerBarParts(
                     // 占位播放器没有音量能力时不显示
                     "volume" -> if (volume != null) VolumeControl(volume, lastAudibleVolume, onVolumeChange)
                     "miniPlayer" -> BarIconButton(
-                        MelodiaIcons.MiniPlayer, "迷你播放器", size = SideButtonSize, iconSize = SideIconSize,
+                        MelodiaIcons.MiniPlayer, S.desktop.trayMiniPlayer, size = SideButtonSize, iconSize = SideIconSize,
                         onClick = onEnterMiniPlayer
                     )
                     "fullscreen" -> BarIconButton(
                         if (isFullscreen) MelodiaIcons.FullscreenExit else MelodiaIcons.Fullscreen,
-                        if (isFullscreen) "退出全屏" else "全屏",
+                        if (isFullscreen) S.desktop.lyricsViewExitFullscreenDesc else S.desktop.lyricsViewFullscreenDesc,
                         size = SideButtonSize, iconSize = SideIconSize,
                         onClick = onToggleFullscreen
                     )
@@ -995,174 +1001,6 @@ internal class PlayerBarParts(
 
     private companion object {
         const val PLUGIN_COVER_SIZE = 56f
-    }
-}
-
-private const val VOLUME_THROTTLE_MS = 100L
-private const val VOLUME_HOLD_MS = 450L
-
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-private fun VolumeControl(volume: Int, lastAudible: Int, onVolumeChange: (Int) -> Unit) {
-    var scrollDeltaAccumulator by remember { mutableStateOf(0f) }
-    var isScrollingVolume by remember { mutableStateOf(false) }
-    var lastScrollPosition by remember { mutableStateOf<Offset?>(null) }
-    var controlWidthPx by remember { mutableStateOf(0) }
-
-    var dragVolume by remember { mutableStateOf<Int?>(null) }
-    var isDragging by remember { mutableStateOf(false) }
-    var lastSentAtMs by remember { mutableStateOf(0L) }
-    var pendingEmitVolume by remember { mutableStateOf<Int?>(null) }
-    var holdGeneration by remember { mutableStateOf(0) }
-
-    val displayVolume = dragVolume ?: volume
-    val currentDisplayVolume by rememberUpdatedState(displayVolume)
-    val currentLastAudible by rememberUpdatedState(lastAudible)
-    val currentOnVolumeChange by rememberUpdatedState(onVolumeChange)
-
-    LaunchedEffect(isDragging, volume, dragVolume) {
-        if (!isDragging && dragVolume != null && volume == dragVolume) {
-            dragVolume = null
-        }
-    }
-
-    LaunchedEffect(holdGeneration, isDragging) {
-        if (!isDragging && dragVolume != null) {
-            delay(VOLUME_HOLD_MS)
-            dragVolume = null
-        }
-    }
-
-    LaunchedEffect(pendingEmitVolume, isDragging) {
-        val pending = pendingEmitVolume ?: return@LaunchedEffect
-        if (!isDragging) return@LaunchedEffect
-        val waitMs = (VOLUME_THROTTLE_MS - (System.currentTimeMillis() - lastSentAtMs)).coerceAtLeast(0L)
-        if (waitMs > 0L) delay(waitMs)
-        if (isDragging && pendingEmitVolume != null) {
-            val latest = pendingEmitVolume!!
-            pendingEmitVolume = null
-            lastSentAtMs = System.currentTimeMillis()
-            currentOnVolumeChange(latest)
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .onSizeChanged { controlWidthPx = it.width }
-            .onPointerEvent(PointerEventType.Scroll) { event ->
-                val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: return@onPointerEvent
-                if (deltaY == 0f) return@onPointerEvent
-                event.changes.forEach { it.consume() }
-
-                isScrollingVolume = true
-                lastScrollPosition = event.changes.firstOrNull()?.position
-
-                scrollDeltaAccumulator += deltaY
-                val steps = scrollDeltaAccumulator.toInt()
-                if (steps != 0) {
-                    scrollDeltaAccumulator -= steps
-                    val currentVol = currentDisplayVolume
-                    val audible = currentLastAudible
-                    val newVolume = if (steps < 0) {
-                        if (currentVol == 0) {
-                            val base = if (audible > 0) audible else 0
-                            (base + (-steps - 1) * 5 + if (base == 0) 5 else 0).coerceIn(0, 100)
-                        } else {
-                            (currentVol - steps * 5).coerceIn(0, 100)
-                        }
-                    } else {
-                        (currentVol - steps * 5).coerceIn(0, 100)
-                    }
-                    if (newVolume != currentVol) {
-                        isDragging = false
-                        pendingEmitVolume = null
-                        dragVolume = newVolume
-                        holdGeneration++
-                        lastSentAtMs = System.currentTimeMillis()
-                        currentOnVolumeChange(newVolume)
-                    }
-                }
-            }
-            .onPointerEvent(PointerEventType.Move) { event ->
-                val currentPos = event.changes.firstOrNull()?.position
-                val anchor = lastScrollPosition
-                if (anchor != null && currentPos != null && (currentPos - anchor).getDistance() > 3f) {
-                    isScrollingVolume = false
-                    lastScrollPosition = null
-                }
-            }
-            .onPointerEvent(PointerEventType.Exit) {
-                isScrollingVolume = false
-                lastScrollPosition = null
-            },
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BarIconButton(
-                icon = when {
-                    displayVolume == 0 -> MelodiaIcons.VolumeOff
-                    displayVolume < 50 -> MelodiaIcons.VolumeDown
-                    else -> MelodiaIcons.VolumeUp
-                },
-                description = if (displayVolume == 0) "取消静音" else "静音",
-                size = SideButtonSize, iconSize = SideIconSize,
-                onClick = {
-                    val newVol = if (displayVolume > 0) 0 else lastAudible
-                    isDragging = false
-                    pendingEmitVolume = null
-                    dragVolume = newVol
-                    holdGeneration++
-                    lastSentAtMs = System.currentTimeMillis()
-                    currentOnVolumeChange(newVol)
-                }
-            )
-            PlayerSlider(
-                value = displayVolume / 100f,
-                onValueChange = { fraction ->
-                    val target = (fraction * 100).roundToInt().coerceIn(0, 100)
-                    isDragging = true
-                    dragVolume = target
-                    val now = System.currentTimeMillis()
-                    if (now - lastSentAtMs >= VOLUME_THROTTLE_MS) {
-                        lastSentAtMs = now
-                        pendingEmitVolume = null
-                        currentOnVolumeChange(target)
-                    } else {
-                        pendingEmitVolume = target
-                    }
-                },
-                onValueChangeFinished = {
-                    val finalVol = pendingEmitVolume ?: dragVolume
-                    pendingEmitVolume = null
-                    isDragging = false
-                    holdGeneration++
-                    if (finalVol != null) {
-                        lastSentAtMs = System.currentTimeMillis()
-                        currentOnVolumeChange(finalVol)
-                    }
-                },
-                modifier = Modifier.width(VolumeSliderWidth),
-                previewLabel = { "${(it * 100).roundToInt()}%" },
-                externalActive = isScrollingVolume
-            )
-        }
-
-        if (isScrollingVolume && controlWidthPx > 0) {
-            val scrollX = lastScrollPosition?.x ?: (controlWidthPx / 2f)
-            Box(
-                Modifier.align(Alignment.TopStart).layout { measurable, _ ->
-                    val placeable = measurable.measure(Constraints())
-                    val minX = 0
-                    val maxX = (controlWidthPx - placeable.width).coerceAtLeast(0)
-                    val left = (scrollX.roundToInt() - placeable.width / 2).coerceIn(minX, maxX)
-                    layout(0, 0) {
-                        placeable.place(left, -placeable.height - VolumeTooltipGap.roundToPx())
-                    }
-                }
-            ) {
-                TooltipLabel("$displayVolume%")
-            }
-        }
     }
 }
 
@@ -1185,9 +1023,9 @@ private fun OutputDeviceButton(
         else -> MelodiaIcons.Devices
     }
     val tooltip = when {
-        isRemote -> "在 $remoteDeviceName 上播放"
-        device != null -> "输出设备：${device.description}"
-        else -> "输出设备"
+        isRemote -> S.nav.playingOnDevice(remoteDeviceName)
+        device != null -> S.desktop.audioDeviceCurrentLabel(device.description)
+        else -> S.desktop.audioDevicePanelTitle
     }
     // 多台设备主标题都叫“扬声器”，优先显示括号里的型号
     val name = remoteDeviceName ?: device?.let { it.subtitle ?: it.title }
@@ -1273,7 +1111,7 @@ private fun hoverScale(hovered: Boolean) =
 // 底栏统一的图标按钮：悬停时变亮并放大；showDot 为真且处于激活态时，图标下方加指示点；highlighted 只着色不加点；
 // animateIcon 为真时图标与颜色渐变切换
 @Composable
-private fun BarIconButton(
+internal fun BarIconButton(
     icon: ImageVector,
     description: String,
     onClick: () -> Unit,
@@ -1364,7 +1202,7 @@ internal fun PlayerBarControlsPreview(
             Box(Modifier.size(TransportButtonSize).then(transportOutline), contentAlignment = Alignment.Center) {
                 Icon(
                     MelodiaIcons.SkipPrevious,
-                    contentDescription = "上一首",
+                    contentDescription = S.desktop.hotkeyPrevious,
                     modifier = Modifier.size(SideIconSize),
                     tint = DesktopColors.TextGray
                 )
@@ -1382,13 +1220,13 @@ internal fun PlayerBarControlsPreview(
                     isPlaying = false,
                     tint = if (outlined) DesktopColors.TextPrimary else DesktopColors.Pane,
                     size = PlayIconSize,
-                    contentDescription = "播放"
+                    contentDescription = S.playlist.playDesc
                 )
             }
             Box(Modifier.size(TransportButtonSize).then(transportOutline), contentAlignment = Alignment.Center) {
                 Icon(
                     MelodiaIcons.SkipNext,
-                    contentDescription = "下一首",
+                    contentDescription = S.desktop.hotkeyNext,
                     modifier = Modifier.size(SideIconSize),
                     tint = DesktopColors.TextGray
                 )

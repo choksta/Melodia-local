@@ -65,6 +65,7 @@ fun MelodiaNavHost(
     onNavigateToArtistEntity: (entityId: String) -> Unit = {},
     onNavigateToRadio: (Long) -> Unit,
     onNavigateToPlaylistCategory: (String) -> Unit,
+    onNavigateToKugouCategory: (Int, String, Int, String, Int) -> Unit = { _, _, _, _, _ -> },
     onNavigateToProfile: (Long) -> Unit,
     onNavigateToFollowList: (Long, FollowListMode) -> Unit,
     onNavigateToPrivateChat: (Long) -> Unit,
@@ -98,6 +99,8 @@ fun MelodiaNavHost(
         )
     }
     val userProfile by homeViewModel.userProfile.collectAsStateWithLifecycle()
+    val browsePlatform by homeViewModel.browsePlatform.collectAsStateWithLifecycle()
+    val isKugouEnabled by homeViewModel.isKugouEnabled.collectAsStateWithLifecycle()
     val saveableStateHolder = rememberSaveableStateHolder()
     val frameStores = viewModel<NavFrameStores>()
     val scope = rememberCoroutineScope()
@@ -173,6 +176,7 @@ fun MelodiaNavHost(
                             onPodcastToplistClick = { onNavigateToScreen(Screen.PodcastToplist) },
                             onPodcastCategoryClick = { id, name -> onNavigateToScreen(Screen.PodcastCategory(id, name)) },
                             onStyleClick = { id, name -> onNavigateToScreen(Screen.Style(id, name)) },
+                            onKugouCategoryClick = onNavigateToKugouCategory,
                             onDailyRecommendClick = { onNavigateToScreen(Screen.DailyRecommend) },
                             onSearchClick = onNavigateToSearch,
                             onCloudClick = { onNavigateToScreen(Screen.Cloud) },
@@ -345,27 +349,51 @@ fun MelodiaNavHost(
                     )
                 }
                 is Screen.MyProfile -> {
-                    val profile = userProfile
-                    if (profile != null) {
-                        com.lin0721.linmusic.feature.profile.ui.ProfileScreen(
-                            uid = profile.uid,
+                    if (browsePlatform == com.lin0721.linmusic.core.source.MusicPlatform.KUGOU && isKugouEnabled) {
+                        com.lin0721.linmusic.feature.profile.ui.KugouProfileScreen(
                             onBack = onBack,
-                            onNavigateToFollowList = onNavigateToFollowList,
-                            onPlaylistClick = { playlistId -> onNavigateToPlaylist(playlistId, false) }
+                            onPlaylistEntityClick = { entityId -> onNavigateToPlaylistEntity(entityId, false) }
                         )
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MelodiaColors.PageFill)
-                        )
+                        val profile = userProfile
+                        if (profile != null) {
+                            com.lin0721.linmusic.feature.profile.ui.ProfileScreen(
+                                uid = profile.uid,
+                                onBack = onBack,
+                                onNavigateToFollowList = onNavigateToFollowList,
+                                onPlaylistClick = { playlistId -> onNavigateToPlaylist(playlistId, false) }
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MelodiaColors.PageFill)
+                            )
+                        }
                     }
+                }
+                is Screen.KugouProfile -> {
+                    com.lin0721.linmusic.feature.profile.ui.KugouProfileScreen(
+                        onBack = onBack,
+                        onPlaylistEntityClick = { entityId -> onNavigateToPlaylistEntity(entityId, false) }
+                    )
                 }
                 is Screen.PlaylistCategory -> {
                     com.lin0721.linmusic.feature.search.ui.PlaylistCategoryScreen(
                         category = screen.category,
                         onBack = onBack,
                         onPlaylistClick = { id -> onNavigateToPlaylist(id, false) }
+                    )
+                }
+                is Screen.KugouCategory -> {
+                    com.lin0721.linmusic.feature.music.ui.KugouCategoryScreen(
+                        parentCategoryId = screen.parentCategoryId,
+                        parentCategoryName = screen.parentCategoryName,
+                        initialCategoryId = screen.categoryId,
+                        initialCategoryName = screen.categoryName,
+                        initialColorIndex = screen.colorIndex,
+                        onBack = onBack,
+                        onPlaylistClick = { playlist -> onNavigateToPlaylistEntity(playlist.id.canonical, false) }
                     )
                 }
                 is Screen.Profile -> {

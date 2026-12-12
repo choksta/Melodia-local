@@ -42,13 +42,14 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.LaunchedEffect
 import com.lin0721.linmusic.core.comment.domain.CommentComposerState
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.CommentItem
 import com.lin0721.linmusic.core.ui.components.PlaceholderTextField
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
-import com.lin0721.linmusic.core.ui.theme.LocalMelodiaSystemBarsConsumed
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaNavigationBarConsumed
 import com.lin0721.linmusic.core.ui.theme.melodiaNavigationBarBottomPadding
 import com.lin0721.linmusic.core.ui.theme.paneBackdrop
 import com.lin0721.linmusic.core.ui.theme.uiEnter
@@ -65,9 +66,10 @@ fun CommentInputBar(
     onClearReplyTarget: () -> Unit,
     onSubmit: (String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "说点什么...",
+    placeholder: String? = null,
     bottomOverlayInset: Dp = 0.dp
 ) {
+    val c = S.social.comment
     var text by remember { mutableStateOf("") }
     val keyboardController = LocalSoftwareKeyboardController.current
     val isSubmitting = composerState is CommentComposerState.Submitting
@@ -96,7 +98,7 @@ fun CommentInputBar(
     val bottomPadding = if (imeBottom > 0) {
         val imePadding = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
         // 外层卡片已让出手势条时，键盘高度里这一截不在卡片内，需扣掉
-        if (LocalMelodiaSystemBarsConsumed.current) {
+        if (LocalMelodiaNavigationBarConsumed.current) {
             (imePadding - WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()).coerceAtLeast(0.dp)
         } else {
             imePadding
@@ -130,7 +132,7 @@ fun CommentInputBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "回复 @${replyTarget.user.nickname}:",
+                        text = c.replyTargetLabel(replyTarget.user.nickname),
                         color = MelodiaColors.AccentText,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -143,7 +145,7 @@ fun CommentInputBar(
                     ) {
                         Icon(
                             imageVector = MelodiaIcons.Close,
-                            contentDescription = "取消回复",
+                            contentDescription = c.cancelReplyDesc,
                             tint = MelodiaColors.TextSecondary,
                             modifier = Modifier.size(16.dp)
                         )
@@ -161,9 +163,9 @@ fun CommentInputBar(
             horizontalArrangement = Arrangement.spacedBy(MelodiaSpacing.sm)
         ) {
             val dynamicPlaceholder = if (replyTarget != null) {
-                "回复 @${replyTarget.user.nickname}..."
+                c.replyToPlaceholder(replyTarget.user.nickname)
             } else {
-                placeholder
+                placeholder ?: c.inputPlaceholder
             }
 
             PlaceholderTextField(
@@ -206,7 +208,7 @@ fun CommentInputBar(
                     )
                 } else {
                     Text(
-                        text = "发送",
+                        text = c.sendAction,
                         color = if (canSubmit) MelodiaColors.OnAccent else MelodiaColors.OnAccent.copy(alpha = 0.6f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold

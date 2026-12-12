@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.lin0721.linmusic.LocalBottomOverlayInset
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.ui.back.MelodiaBackHandler
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectItem
@@ -62,7 +63,8 @@ fun ArtistContent(
     artist: ArtistDetailInfo,
     isFollowed: Boolean,
     fansCount: Long,
-    topSongs: List<Track>,
+    songs: List<Track>,
+    songsLoadingMore: Boolean = false,
     albums: List<ArtistAlbum>,
     albumsHasMore: Boolean,
     albumsLoadingMore: Boolean,
@@ -88,6 +90,7 @@ fun ArtistContent(
     onSaveCollection: (Long, List<PlaylistCollectItem>) -> Unit,
     onSaveNewCollection: (String, Long) -> Unit,
     onRequireLogin: () -> Unit,
+    onLoadMoreSongs: () -> Unit = {},
     onLoadMoreAlbums: () -> Unit,
     songSearch: ArtistSongSearchState,
     onSongSearchQueryChange: (String) -> Unit,
@@ -102,7 +105,8 @@ fun ArtistContent(
     similarArtistEntityIds: Map<Long, String> = emptyMap(),
     onArtistEntityClick: ((String) -> Unit)? = null,
     onAlbumEntityClick: ((String) -> Unit)? = null,
-    resolveSongLink: ((Track) -> String?)? = null
+    resolveSongLink: ((Track) -> String?)? = null,
+    onShareArtistClick: (() -> Unit)? = null
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
@@ -161,15 +165,15 @@ fun ArtistContent(
             total > 0 && lastVisible >= total - 5
         }
     }
-    LaunchedEffect(shouldLoadMore, selectedTab) {
+    LaunchedEffect(shouldLoadMore, selectedTab, songs.size) {
         if (!shouldLoadMore) return@LaunchedEffect
         when (selectedTab) {
-            0 -> if (songSearch.active) onLoadMoreSongSearch()
+            0 -> if (songSearch.active) onLoadMoreSongSearch() else onLoadMoreSongs()
             1 -> onLoadMoreAlbums()
         }
     }
 
-    // 搜索栏收起（返回键、顶栏按钮、手势）后清掉关键词，列表回到热门歌曲
+    // 搜索栏收起（返回键、顶栏按钮、手势）后清掉关键词，列表回到全部歌曲
     LaunchedEffect(searchOpen) {
         if (!searchOpen) onSongSearchQueryChange("")
     }
@@ -238,7 +242,7 @@ fun ArtistContent(
                             onFollowClick = onFollowClick,
                             onMoreClick = { showMoreMenuSheet = true },
                             onPlayAll = {
-                                topSongs.firstOrNull()?.let { onPlaySong(it, topSongs) }
+                                songs.firstOrNull()?.let { onPlaySong(it, songs) }
                             }
                         )
                     }
@@ -260,7 +264,8 @@ fun ArtistContent(
                 // 根据选中的 Tab 呈现对应内容
                 when (selectedTab) {
                     0 -> artistMusicTab(
-                        hotSongs = topSongs,
+                        songs = songs,
+                        loadingMore = songsLoadingMore,
                         likedSongIds = likedSongIds,
                         currentTrackId = currentTrackId,
                         isPlaying = isPlaying,
@@ -302,7 +307,7 @@ fun ArtistContent(
             onQueryChange = onSongSearchQueryChange,
             topPadding = overlayHeight,
             backgroundColor = dominantColor,
-            placeholder = "搜索歌手的歌曲",
+            placeholder = S.artist.searchSongsPlaceholder,
             requestFocus = searchOpen,
             modifier = Modifier
                 .onSizeChanged { searchBarRevealState.searchBarHeightPx = it.height.toFloat() }
@@ -325,7 +330,7 @@ fun ArtistContent(
         TrackSelectionOverlay(
             selectionUi = selectionUi,
             actions = selectionActions,
-            visibleIds = (if (songSearch.active) songSearch.results else topSongs).map { it.id },
+            visibleIds = (if (songSearch.active) songSearch.results else songs).map { it.id },
             headerColor = headerCoverBase(dominantColor, 0.35f) ?: MelodiaColors.Background,
             onToggleSelectAll = onToggleSelectAll,
             onExit = onExitSelection
@@ -392,6 +397,7 @@ fun ArtistContent(
             ArtistMoreMenuSheet(
                 isBlocked = blockedArtistIds.contains(artist.id),
                 onBlockClick = onBlockClick,
+                onShareClick = onShareArtistClick,
                 onDismiss = { showMoreMenuSheet = false }
             )
         }

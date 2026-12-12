@@ -28,6 +28,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalGlobalOverlayOpen
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.platform.toDeterministicLegacyId
 import com.lin0721.linmusic.core.playlistexternal.toPlaylistTrack
@@ -50,7 +52,9 @@ import com.lin0721.linmusic.feature.playlist.ui.OptionRow
 import com.lin0721.linmusic.feature.playlist.ui.PlaylistSongOptionsSheet
 import com.lin0721.linmusic.feature.search.domain.SearchType
 import org.koin.androidx.compose.koinViewModel
+import com.lin0721.linmusic.core.deeplink.openEntity
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
+import com.lin0721.linmusic.core.auth.resolveCurrentPlatformAvatarUrl
 
 private const val ANIM_DURATION = 250
 private const val ANIM_EXIT_DURATION = 150
@@ -86,6 +90,7 @@ fun SearchScreen(
     val currentTrack by viewModel.playerManager.nowPlaying.collectAsStateWithLifecycle()
     val isPlaying by viewModel.playerManager.playWhenReady.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val currentPlatform by viewModel.currentPlatform.collectAsStateWithLifecycle()
     val likedSongIds by viewModel.likedSongIds.collectAsStateWithLifecycle()
     val collectState by viewModel.collectState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
@@ -147,7 +152,7 @@ fun SearchScreen(
     // 返回的真实推荐词，仅用于兜底触发搜索；未加载或已关闭推荐词时为 null，不能拿占位文案当关键词去搜
     val remoteDefaultKeyword = (activeDiscoveryState as? DiscoveryUiState.Success)?.defaultKeyword?.takeIf { it.isNotBlank() }
         ?: (discoveryState as? DiscoveryUiState.Success)?.defaultKeyword?.takeIf { it.isNotBlank() }
-    val placeholder = remoteDefaultKeyword ?: "搜索你想听的"
+    val placeholder = remoteDefaultKeyword ?: S.search.defaultSearchHint
 
     Column(
         modifier = Modifier
@@ -167,7 +172,13 @@ fun SearchScreen(
             mode = mode,
             query = inputState.query,
             placeholder = placeholder,
-            avatarUrl = userProfile?.avatarUrl,
+            avatarUrl = resolveCurrentPlatformAvatarUrl(
+                currentPlatform = currentPlatform,
+                neteaseAvatarUrl = userProfile?.avatarUrl,
+                kugouAvatarUrl = kugouAccount?.avatarUrl,
+                isKugouEnabled = isKugouEnabled,
+                neteaseSizeParam = "200y200"
+            ),
             focusRequester = focusRequester,
             onQueryChange = viewModel::updateQuery,
             onSubmit = {
@@ -224,6 +235,8 @@ fun SearchScreen(
                                     onPlaylistClick(target.id, target.isAlbum)
                                 is com.lin0721.linmusic.core.deeplink.SongLinkTarget.Artist ->
                                     onArtistClick(target.id)
+                                is com.lin0721.linmusic.core.deeplink.SongLinkTarget.ExternalCollection ->
+                                    target.openEntity(onArtistEntityClick, onPlaylistEntityClick)
                             }
                         },
                         onEnqueueLinkNext = { target, cachedPreview ->
@@ -345,7 +358,7 @@ fun SearchScreen(
                 onArtistClick = onArtistClick,
                 onAlbumClick = { id -> onPlaylistClick(id, true) },
                 onRequireLogin = {
-                    if (isKugouTrack) ToastManager.showToast("请先登录酷狗账号") else showLoginSheet = true
+                    if (isKugouTrack) ToastManager.showToast(AppI18n.current.search.loginKugouFirstToast) else showLoginSheet = true
                 },
                 showArtistOption = if (unified != null) artistEntityIds.isNotEmpty() else track.ar.any { it.id > 0L },
                 showAlbumOption = if (unified != null) albumEntityIds.isNotEmpty() else track.al.id > 0L,
@@ -386,7 +399,7 @@ fun SearchScreen(
                 extraOptions = {
                     OptionRow(
                         icon = MelodiaIcons.Search,
-                        text = "在网易云中搜索",
+                        text = S.search.searchInNetease,
                         onClick = {
                             externalOptionsTrack = null
                             viewModel.searchOnNetease(external)

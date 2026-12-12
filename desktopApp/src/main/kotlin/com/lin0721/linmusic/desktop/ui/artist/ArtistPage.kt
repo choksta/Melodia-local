@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.format.formatCompactCount
 import com.lin0721.linmusic.core.model.ArtistAlbum
 import com.lin0721.linmusic.core.model.ArtistInfo
@@ -81,6 +83,7 @@ import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DesktopTooltip
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
 import com.lin0721.linmusic.desktop.ui.components.uiSpring
+import com.lin0721.linmusic.desktop.ui.share.artistShareInfo
 import com.lin0721.linmusic.desktop.ui.components.uiTween
 import com.lin0721.linmusic.desktop.ui.palette.FallbackCoverPalette
 import com.lin0721.linmusic.desktop.ui.palette.extractCoverPaletteFromUrl
@@ -120,7 +123,13 @@ private val PlayButtonSize = 56.dp
 private val StickyBarHeight = 64.dp
 private val StickyPlayButtonSize = 48.dp
 
-private enum class ArtistTab(val label: String) { SONGS("歌曲"), ALBUMS("专辑"), ABOUT("简介") }
+private enum class ArtistTab(private val labelProvider: () -> String) {
+    SONGS({ AppI18n.current.explore.music.songsTitle }),
+    ALBUMS({ AppI18n.current.artist.tabAlbums }),
+    ABOUT({ AppI18n.current.desktop.artistTabAbout });
+
+    val label: String get() = labelProvider()
+}
 
 @Composable
 fun ArtistPage(
@@ -145,7 +154,7 @@ fun ArtistPage(
                     if (entityId != null) viewModel.loadArtistData(entityId)
                     else viewModel.loadArtistData(artistId)
                 }) {
-                    Text("重试", color = DesktopColors.TextPrimary)
+                    Text(S.common.retry, color = DesktopColors.TextPrimary)
                 }
             }
         }
@@ -204,17 +213,19 @@ private fun ArtistContent(
 
     var showBatchCreate by remember(pageKey) { mutableStateOf(false) }
     var tab by rememberSaveable(pageKey) { mutableStateOf(ArtistTab.SONGS) }
-    val songsShown = if (songSearch.active) songSearch.results else state.topSongs
+    val songsShown = if (songSearch.active) songSearch.results else state.displaySongs
 
     val onToggleFollow = {
         if (isKugou) {
-            if (activeKugou != null) viewModel.toggleFollow(state.artist.id) else navigator.showMessage("请先登录酷狗账号")
+            if (activeKugou != null) viewModel.toggleFollow(state.artist.id) else navigator.showMessage(AppI18n.current.artist.toastLoginKugouFirst)
         } else {
-            if (navigator.isLoggedIn) viewModel.toggleFollow(state.artist.id) else navigator.showMessage("请先登录账号")
+            if (navigator.isLoggedIn) viewModel.toggleFollow(state.artist.id) else navigator.showMessage(AppI18n.current.artist.toastLoginRequired)
         }
     }
-    val onPlayHot = {
-        state.topSongs.firstOrNull()?.let { viewModel.playSongInList(it, state.topSongs) } ?: Unit
+    val shareInfo = remember(state) { artistShareInfo(state) }
+    val onPlayAll = {
+        val songs = state.displaySongs
+        songs.firstOrNull()?.let { viewModel.playSongInList(it, songs) } ?: Unit
     }
 
     val actions = rememberTrackActions(
@@ -256,11 +267,11 @@ private fun ArtistContent(
             lastVisible >= listState.layoutInfo.totalItemsCount - LOAD_MORE_THRESHOLD
         }
     }
-    LaunchedEffect(shouldLoadMore, tab) {
+    LaunchedEffect(shouldLoadMore, tab, state.allSongs.size, state.allSongsHasMore, songSearch.active) {
         if (!shouldLoadMore) return@LaunchedEffect
         when (tab) {
             ArtistTab.ALBUMS -> viewModel.loadMoreAlbums()
-            ArtistTab.SONGS -> if (songSearch.active) viewModel.loadMoreSongSearch()
+            ArtistTab.SONGS -> if (songSearch.active) viewModel.loadMoreSongSearch() else viewModel.loadMoreAllSongs()
             else -> Unit
         }
     }
@@ -277,9 +288,10 @@ private fun ArtistContent(
                     ArtistHeader(
                         state = state,
                         isBlocked = state.artist.id in blockedIds,
-                        onPlayHot = onPlayHot,
+                        onPlayAll = onPlayAll,
                         onToggleFollow = onToggleFollow,
                         onToggleBlock = { viewModel.toggleBlockArtist(state.artist.id) },
+                        onShare = shareInfo?.let { info -> { navigator.openCollectionShareCard(info) } },
                         onHeaderHeightChanged = { headerHeightPx = it },
                         onBackdropHeightChanged = { backdropHeightPx = it }
                     )
@@ -316,7 +328,7 @@ private fun ArtistContent(
                                     onCreateImport = { showBatchCreate = true },
                                     onLike = viewModel::batchLike,
                                     onDownload = { level ->
-                                        if (isKugou) navigator.showMessage("酷狗歌曲暂不支持下载")
+                                        if (isKugou) navigator.showMessage(AppI18n.current.desktop.artistKugouDownloadUnsupportedToast)
                                         else viewModel.batchDownload(level)
                                     },
                                     onRemove = {},
@@ -336,7 +348,7 @@ private fun ArtistContent(
                             songSearch.active && songSearch.isLoading -> loadingItem("songs_search_loading")
                             songSearch.active && songSearch.errorMessage != null ->
                                 emptyItem("songs_search_error", songSearch.errorMessage.orEmpty())
-                            songsShown.isEmpty() -> emptyItem("songs_empty", if (songSearch.active) "没有找到相关歌曲" else "暂无歌曲")
+                            songsShown.isEmpty() -> emptyItem("songs_empty", if (songSearch.active) AppI18n.current.artist.emptySearchResult else AppI18n.current.artist.emptySongs)
                             else -> trackItems(
                                 tracks = songsShown,
                                 currentSongId = nowPlaying?.songId,
@@ -349,6 +361,7 @@ private fun ArtistContent(
                             }
                         }
                         if (songSearch.active && songSearch.loadingMore) loadingItem("songs_search_more")
+                        else if (!songSearch.active && state.allSongsLoadingMore) loadingItem("songs_loading_more")
                     }
                     ArtistTab.ALBUMS -> {
                         val rows = state.albums.chunked(columns)
@@ -370,7 +383,7 @@ private fun ArtistContent(
                             }
                         }
                         if (state.albumsLoadingMore) loadingItem("albums_loading")
-                        if (state.albums.isEmpty()) emptyItem("albums_empty", "暂无专辑")
+                        if (state.albums.isEmpty()) emptyItem("albums_empty", AppI18n.current.artist.emptyAlbums)
                     }
                     ArtistTab.ABOUT -> {
                         item(key = "about") {
@@ -414,7 +427,7 @@ private fun ArtistContent(
                         showPlay = showPlayButton,
                         isFollowed = state.isFollowed,
                         listState = listState,
-                        onPlay = onPlayHot,
+                        onPlay = onPlayAll,
                         onToggleFollow = onToggleFollow
                     )
                 }
@@ -471,13 +484,13 @@ private fun SongsToolbar(query: String, onQueryChange: (String) -> Unit, onEnter
                 showClear = query.isNotEmpty(),
                 onQueryChange = onQueryChange,
                 onClear = { onQueryChange("") },
-                placeholder = "搜索歌手的歌曲"
+                placeholder = S.artist.searchSongsPlaceholder
             )
         }
         Spacer(Modifier.weight(1f))
-        DesktopTooltip("多选") {
+        DesktopTooltip(S.podcast.multiSelect) {
             IconButton(onClick = onEnterSelection) {
-                Icon(MelodiaIcons.Checklist, "多选", tint = DesktopColors.TextGray, modifier = Modifier.size(24.dp))
+                Icon(MelodiaIcons.Checklist, S.podcast.multiSelect, tint = DesktopColors.TextGray, modifier = Modifier.size(24.dp))
             }
         }
     }
@@ -536,19 +549,19 @@ private fun ArtistStickyBar(
             modifier = Modifier.weight(1f, fill = false)
         )
         Spacer(Modifier.width(16.dp))
-        HeaderButton(if (isFollowed) "已关注" else "关注", onToggleFollow)
+        HeaderButton(if (isFollowed) S.artist.followedButton else S.artist.followButton, onToggleFollow)
     }
 }
 
 @Composable
 private fun PlayCircleButton(size: Dp, iconSize: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    DesktopTooltip("播放热门歌曲") {
+    DesktopTooltip(S.explore.music.playAllDesc) {
         Box(
             modifier.size(size).clip(CircleShape).background(DesktopColors.Accent)
                 .pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            Icon(MelodiaIcons.Play, "播放热门歌曲", tint = DesktopColors.OnAccent, modifier = Modifier.size(iconSize))
+            Icon(MelodiaIcons.Play, S.explore.music.playAllDesc, tint = DesktopColors.OnAccent, modifier = Modifier.size(iconSize))
         }
     }
 }
@@ -557,9 +570,10 @@ private fun PlayCircleButton(size: Dp, iconSize: Dp, onClick: () -> Unit, modifi
 private fun ArtistHeader(
     state: ArtistUiState.Success,
     isBlocked: Boolean,
-    onPlayHot: () -> Unit,
+    onPlayAll: () -> Unit,
     onToggleFollow: () -> Unit,
     onToggleBlock: () -> Unit,
+    onShare: (() -> Unit)?,
     onHeaderHeightChanged: (Int) -> Unit,
     onBackdropHeightChanged: (Int) -> Unit
 ) {
@@ -602,7 +616,7 @@ private fun ArtistHeader(
                 val subtitle = listOfNotNull(
                     artist.trans?.takeIf { it.isNotBlank() },
                     artist.alias?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.joinToString(" / "),
-                    state.fansCount.takeIf { it > 0 }?.let { "${formatCompactCount(it)} 粉丝" }
+                    state.fansCount.takeIf { it > 0 }?.let { S.desktop.artistFansCount(formatCompactCount(it)) }
                 ).joinToString(" · ")
                 if (subtitle.isNotBlank()) {
                     Text(subtitle, color = DesktopColors.TextGray, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -617,13 +631,14 @@ private fun ArtistHeader(
             Box(
                 Modifier.size(PlayButtonSize).clip(CircleShape).background(DesktopColors.Accent)
                     .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(enabled = state.topSongs.isNotEmpty(), onClick = onPlayHot),
+                    .clickable(enabled = state.displaySongs.isNotEmpty(), onClick = onPlayAll),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(MelodiaIcons.Play, "播放热门歌曲", tint = DesktopColors.OnAccent, modifier = Modifier.size(32.dp))
+                Icon(MelodiaIcons.Play, S.explore.music.playAllDesc, tint = DesktopColors.OnAccent, modifier = Modifier.size(32.dp))
             }
-            HeaderButton(if (state.isFollowed) "已关注" else "关注", onToggleFollow)
-            HeaderButton(if (isBlocked) "取消屏蔽" else "屏蔽", onToggleBlock)
+            HeaderButton(if (state.isFollowed) S.artist.followedButton else S.artist.followButton, onToggleFollow)
+            HeaderButton(if (isBlocked) S.artist.unblockDesc else S.desktop.artistBlockAction, onToggleBlock)
+            if (onShare != null) HeaderButton(S.playlist.shareAction, onShare)
         }
     }
 }
@@ -684,7 +699,7 @@ private fun AlbumCard(album: ArtistAlbum, onClick: () -> Unit) {
             Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).year.toString()
         }
         Text(
-            listOfNotNull(year, album.size.takeIf { it > 0 }?.let { "$it 首" }).joinToString(" · "),
+            listOfNotNull(year, album.size.takeIf { it > 0 }?.let { S.common.linkSongCount(it) }).joinToString(" · "),
             color = DesktopColors.TextGray,
             fontSize = 12.sp,
             maxLines = 1
@@ -698,9 +713,9 @@ private fun AboutSection(briefDesc: String, similar: List<ArtistInfo>, onArtistC
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(DesktopColors.CardSurface).padding(20.dp)
         ) {
-            Text("简介", color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(S.desktop.artistTabAbout, color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text(
-                briefDesc.trim().ifBlank { "暂无艺人简介信息" },
+                briefDesc.trim().ifBlank { S.artist.noBioFallback },
                 color = DesktopColors.TextGray,
                 fontSize = 14.sp,
                 lineHeight = 22.sp,
@@ -709,7 +724,7 @@ private fun AboutSection(briefDesc: String, similar: List<ArtistInfo>, onArtistC
         }
         if (similar.isNotEmpty()) {
             Text(
-                "相似歌手",
+                S.desktop.artistSimilarArtistsTitle,
                 color = DesktopColors.TextPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,

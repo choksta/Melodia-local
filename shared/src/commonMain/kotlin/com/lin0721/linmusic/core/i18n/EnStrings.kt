@@ -1,14 +1,53 @@
 package com.lin0721.linmusic.core.i18n
 
+import com.lin0721.linmusic.core.i18n.strings.ArtistStrings
+import com.lin0721.linmusic.core.i18n.strings.AuthUiStrings
+import com.lin0721.linmusic.core.i18n.strings.CloudStrings
 import com.lin0721.linmusic.core.i18n.strings.CommonStrings
+import com.lin0721.linmusic.core.i18n.strings.ConnectivityStrings
+import com.lin0721.linmusic.core.i18n.strings.CoreUiStrings
+import com.lin0721.linmusic.core.i18n.strings.DesktopStrings
+import com.lin0721.linmusic.core.i18n.strings.DownloadStrings
 import com.lin0721.linmusic.core.i18n.strings.ErrorStrings
+import com.lin0721.linmusic.core.i18n.strings.ExploreStrings
+import com.lin0721.linmusic.core.i18n.strings.HomeStrings
+import com.lin0721.linmusic.core.i18n.strings.LibraryStrings
+import com.lin0721.linmusic.core.i18n.strings.LocalMusicStrings
 import com.lin0721.linmusic.core.i18n.strings.NavStrings
+import com.lin0721.linmusic.core.i18n.strings.PlayerStrings
+import com.lin0721.linmusic.core.i18n.strings.PlaylistStrings
+import com.lin0721.linmusic.core.i18n.strings.PodcastStrings
+import com.lin0721.linmusic.core.i18n.strings.RecognitionStrings
+import com.lin0721.linmusic.core.i18n.strings.SearchStrings
+import com.lin0721.linmusic.core.i18n.strings.SettingsDetailStrings
 import com.lin0721.linmusic.core.i18n.strings.SettingsSearchEntryText
 import com.lin0721.linmusic.core.i18n.strings.SettingsStrings
 import com.lin0721.linmusic.core.i18n.strings.SettingsSubMenuText
+import com.lin0721.linmusic.core.i18n.strings.SocialStrings
+import com.lin0721.linmusic.core.i18n.strings.SourceStrings
 import com.lin0721.linmusic.core.i18n.strings.SystemStrings
 
 object EnStrings : MelodiaStrings {
+
+    override val settingsDetail: SettingsDetailStrings = EnSettingsDetailStrings
+    override val home: HomeStrings = EnHomeStrings
+    override val library: LibraryStrings = EnLibraryStrings
+    override val search: SearchStrings = EnSearchStrings
+    override val playlist: PlaylistStrings = EnPlaylistStrings
+    override val artist: ArtistStrings = EnArtistStrings
+    override val podcast: PodcastStrings = EnPodcastStrings
+    override val explore: ExploreStrings = EnExploreStrings
+    override val player: PlayerStrings = EnPlayerStrings
+    override val social: SocialStrings = EnSocialStrings
+    override val localMusic: LocalMusicStrings = EnLocalMusicStrings
+    override val download: DownloadStrings = EnDownloadStrings
+    override val cloud: CloudStrings = EnCloudStrings
+    override val recognition: RecognitionStrings = EnRecognitionStrings
+    override val source: SourceStrings = EnSourceStrings
+    override val connectivity: ConnectivityStrings = EnConnectivityStrings
+    override val auth: AuthUiStrings = EnAuthUiStrings
+    override val coreUi: CoreUiStrings = EnCoreUiStrings
+    override val desktop: DesktopStrings = EnDesktopStrings
 
     override val common: CommonStrings = object : CommonStrings {
         override val appName = "Melodia"
@@ -30,12 +69,18 @@ object EnStrings : MelodiaStrings {
         override val loading = "Loading…"
         override val unknownTitle = "Unknown Title"
         override val unknownArtist = "Unknown Artist"
+        override val unknownSong = "Unknown Song"
+        override val unknownAlbum = "Unknown Album"
+        override val unknownPlaylist = "Unknown Playlist"
         override val noData = "No data"
 
         override val cannotOpenBrowser = "Unable to open browser"
         override val unsupportedOrExpiredLink = "Unsupported or expired link"
         override val songUnavailable = "Unable to play this song; it may be unavailable"
         override val linkSourceLabel = "Link"
+        override val linkFallbackKugouTrack = "Kugou Song"
+        override val linkFallbackQqTrack = "QQ Music Song"
+        override val linkFallbackNeteaseTrack = "NetEase Song"
         override val overlayPermissionRequiredForDesktopLyric = "Please grant overlay permission to display desktop lyrics"
 
         override val clipboardResolvingSubtitle = "Resolving…"
@@ -78,6 +123,15 @@ object EnStrings : MelodiaStrings {
         override val skinNoWritePermission = "No permission to write to the selected location"
         override val skinExported = "Current theme exported"
         override val skinExportFailed = "Export failed"
+        override val skinDefaultExportName = "My Theme"
+
+        override val fontFallbackSystemUnavailable = "System font is unavailable or uninstalled"
+        override val fontFallbackMissingOrDeleted = "Font does not exist or was deleted"
+        override val fontFallbackLoadFailed = "Font file missing or failed to load"
+
+        override fun linkSongCount(count: Int) = if (count == 1) "1 song" else "$count songs"
+        override fun linkArtistSongCount(count: Int) = if (count == 1) "1 track" else "$count tracks"
+        override fun linkArtistAlbumCount(count: Int) = if (count == 1) "1 album" else "$count albums"
 
         override fun fontFallbackToast(roleLabel: String, fontName: String, reason: String) =
             "$roleLabel font \"$fontName\" fell back ($reason)"
@@ -111,6 +165,30 @@ object EnStrings : MelodiaStrings {
 
         override fun onboardingAccountLimitReached(maxAccounts: Int) =
             "You can sign in to at most $maxAccounts accounts"
+
+        override fun batchDownloadResult(
+            enqueuedCount: Int,
+            skippedCount: Int,
+            queuedCount: Int,
+            isPodcast: Boolean
+        ): String {
+            fun nounFor(count: Int) = when {
+                isPodcast && count == 1 -> "episode"
+                isPodcast -> "episodes"
+                count == 1 -> "song"
+                else -> "songs"
+            }
+            val pluralNoun = if (isPodcast) "episodes" else "songs"
+            val notes = buildList {
+                if (skippedCount > 0) add("$skippedCount already downloaded")
+                if (queuedCount > 0) add("$queuedCount already queued")
+            }.joinToString(", ")
+            return when {
+                enqueuedCount == 0 && notes.isNotEmpty() -> "No $pluralNoun to download: $notes"
+                notes.isNotEmpty() -> "Queued $enqueuedCount ${nounFor(enqueuedCount)} for download ($notes)"
+                else -> "Queued $enqueuedCount ${nounFor(enqueuedCount)} for download"
+            }
+        }
     }
 
     override val error: ErrorStrings = object : ErrorStrings {
@@ -342,6 +420,8 @@ object EnStrings : MelodiaStrings {
         override val systemClipboardLinkSubtitle = "Detect NetEase song, playlist, album, or artist links from the clipboard on resume"
         override val systemImmersiveTitle = "Immersive Mode"
         override val systemImmersiveSubtitle = "Hide system status and navigation bars; swipe from edges to reveal"
+        override val systemEdgeToEdgeCardsTitle = "Extend Cards to Gesture Bar"
+        override val systemEdgeToEdgeCardsSubtitle = "Extend cards behind the bottom gesture bar when the player panel is expanded"
 
         override val searchEntries: List<SettingsSearchEntryText> = listOf(
             SettingsSearchEntryText("account_accounts", "ACCOUNT", 0, "Accounts", "netease kugou account switch add sign out guest"),
@@ -432,12 +512,13 @@ object EnStrings : MelodiaStrings {
             SettingsSearchEntryText("system_car_mode", "SYSTEM", 1, "Car Mode Auto-Play", "bluetooth car auto play"),
             SettingsSearchEntryText("system_clipboard_link", "SYSTEM", 1, "Detect Clipboard Links", "clipboard link url netease song playlist album artist"),
             SettingsSearchEntryText("system_immersive", "SYSTEM", 2, "Immersive Mode", "status bar navigation bar fullscreen tablet"),
+            SettingsSearchEntryText("system_edge_to_edge_cards", "SYSTEM", 2, "Extend Cards to Gesture Bar", "gesture bar navigation bar bottom edge to edge tablet"),
             SettingsSearchEntryText("system_plugins", "SYSTEM", 3, "Plugins", "extensions commands plugin directory"),
 
             SettingsSearchEntryText("about_check_update", "ABOUT", 0, "Check for Updates", "version github beta prerelease auto"),
             SettingsSearchEntryText("about_repo", "ABOUT", 1, "Repository", "github source code"),
             SettingsSearchEntryText("about_qq_group", "ABOUT", 1, "QQ Community", "qq group feedback"),
-            SettingsSearchEntryText("about_licenses", "ABOUT", 1, "Open Source Licenses", "license mit libusb"),
+            SettingsSearchEntryText("about_licenses", "ABOUT", 1, "Open Source Licenses", "license gpl gplv3 libusb"),
             SettingsSearchEntryText("about_log_level", "ABOUT", 2, "Log Level", "diagnostics debug"),
             SettingsSearchEntryText("about_export_logs", "ABOUT", 2, "Export & Share Logs", "feedback bug report"),
             SettingsSearchEntryText("about_credits", "ABOUT", 3, "Acknowledgements", "credits open source")

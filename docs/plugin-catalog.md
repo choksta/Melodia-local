@@ -2,7 +2,7 @@
 
 应用内的「插件目录」读取一个 `index.json`，用来浏览、安装和检查更新。手动导入 `.melodiaplugin` 继续可用。
 
-默认目录：`https://raw.githubusercontent.com/rinchao0721/melodia-plugins/main/index.json`
+默认目录：`https://raw.githubusercontent.com/ShuiGongYU/melodia-plugins/main/index.json`
 
 ## 格式
 

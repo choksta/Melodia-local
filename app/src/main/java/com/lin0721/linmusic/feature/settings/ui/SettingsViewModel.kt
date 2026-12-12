@@ -20,6 +20,7 @@ import com.lin0721.linmusic.core.preferences.ThemeMode
 import com.lin0721.linmusic.core.preferences.ThemeSettings
 import com.lin0721.linmusic.core.preferences.UiScale
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.AppLanguage
 import com.lin0721.linmusic.core.kugou.KugouClientMode
 import com.lin0721.linmusic.core.kugou.KugouConfig
@@ -44,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.lin0721.linmusic.core.source.ArchiveScript
 import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.source.LxPluginInfo
@@ -130,6 +132,7 @@ class SettingsViewModel(
     val showPlaybackQuality = settingsPreferences.showPlaybackQuality.asState(false)
     val showPlaybackSource = settingsPreferences.showPlaybackSource.asState(false)
     val showSongMaxQuality = settingsPreferences.showSongMaxQuality.asState(false)
+    val showSongVipBadge = settingsPreferences.showSongVipBadge.asState(true)
 
     val mobileQuality = settingsPreferences.mobileQuality.asState("standard")
     val downloadQuality = settingsPreferences.downloadQuality.asState("lossless")
@@ -145,6 +148,8 @@ class SettingsViewModel(
     val streamCacheEnabled = settingsPreferences.streamCacheEnabled.asState(false)
 
     val audioCacheMaxSize = settingsPreferences.audioCacheMaxSize.asState(500 * 1024 * 1024L)
+
+    val videoCacheMaxSize = settingsPreferences.videoCacheMaxSize.asState(SettingsPreferences.VIDEO_CACHE_SIZE_512_MB)
 
     val downloadFolderUri = settingsPreferences.downloadFolderUri.asState(null)
 
@@ -182,6 +187,14 @@ class SettingsViewModel(
 
     val smartCrossfadeEnabled = settingsPreferences.smartCrossfadeEnabled.asState(false)
 
+    val dynamicCoverEnabled = settingsPreferences.dynamicCoverEnabled.asState(false)
+
+    val mvBackgroundEnabled = settingsPreferences.mvBackgroundEnabled.asState(false)
+
+    val mvBackgroundResolution = settingsPreferences.mvBackgroundResolution.asState(SettingsPreferences.MV_RESOLUTION_720)
+
+    val mvBackgroundDisplayMode = settingsPreferences.mvBackgroundDisplayMode.asState(SettingsPreferences.MV_DISPLAY_MODE_FILL)
+
     val loudnessNormalizationEnabled = settingsPreferences.loudnessNormalizationEnabled.asState(false)
 
     val wifiOnlyPlay = settingsPreferences.wifiOnlyPlay.asState(false)
@@ -218,6 +231,8 @@ class SettingsViewModel(
     val sidePlayerPosition = settingsPreferences.sidePlayerPosition.asState(SettingsPreferences.SIDE_PLAYER_POSITION_RIGHT)
 
     val tabletImmersiveMode = settingsPreferences.tabletImmersiveMode.asState(false)
+
+    val tabletEdgeToEdgeCards = settingsPreferences.tabletEdgeToEdgeCards.asState(false)
 
     val uiScalePercent = settingsPreferences.uiScalePercent.asState(UiScale.DEFAULT_PERCENT)
     val themeSettings = settingsPreferences.themeSettings.asState(ThemeSettings())
@@ -299,6 +314,9 @@ class SettingsViewModel(
     private val _audioCacheSize = MutableStateFlow(0L)
     val audioCacheSize = _audioCacheSize.asStateFlow()
 
+    private val _videoCacheSize = MutableStateFlow(0L)
+    val videoCacheSize = _videoCacheSize.asStateFlow()
+
     private val _imageCacheSize = MutableStateFlow(0L)
     val imageCacheSize = _imageCacheSize.asStateFlow()
 
@@ -312,8 +330,8 @@ class SettingsViewModel(
     val otherCacheSize = _otherCacheSize.asStateFlow()
 
     val totalCacheSize = combine(
-        _audioCacheSize, _imageCacheSize, _logCacheSize, _updatePackageSize, _otherCacheSize
-    ) { audio, image, log, update, other -> audio + image + log + update + other }
+        _audioCacheSize, _videoCacheSize, _imageCacheSize, _logCacheSize, _updatePackageSize, _otherCacheSize
+    ) { values -> values.sum() }
         .asState(0L)
 
     // 昵称重名实时检查防抖状态
@@ -426,7 +444,9 @@ class SettingsViewModel(
             try {
                 onDone(lxPluginManager.importScripts(scripts))
             } catch (e: Exception) {
-                ToastManager.showToast("导入异常: ${e.message}")
+                ToastManager.showToast(
+                    AppI18n.current.settingsDetail.qualitySources.importExceptionToast(e.message.orEmpty())
+                )
             }
         }
     }
@@ -452,6 +472,7 @@ class SettingsViewModel(
 
     fun updateShowPlaybackSource(show: Boolean) = launchSave { settingsPreferences.saveShowPlaybackSource(show) }
     fun updateShowSongMaxQuality(show: Boolean) = launchSave { settingsPreferences.saveShowSongMaxQuality(show) }
+    fun updateShowSongVipBadge(show: Boolean) = launchSave { settingsPreferences.saveShowSongVipBadge(show) }
 
     fun updateMobileQuality(quality: String) = launchSave { settingsPreferences.saveMobileQuality(quality) }
     fun updateDownloadQuality(quality: String) = launchSave { settingsPreferences.saveDownloadQuality(quality) }
@@ -478,6 +499,17 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsPreferences.saveAudioCacheMaxSize(size)
             AudioCacheManager.recreateCache(context, size)
+        }
+    }
+
+    fun updateVideoCacheMaxSize(context: Context, size: Long) {
+        viewModelScope.launch {
+            val normalized = SettingsPreferences.normalizeVideoCacheMaxSize(size)
+            settingsPreferences.saveVideoCacheMaxSize(normalized)
+            withContext(Dispatchers.IO) {
+                com.lin0721.linmusic.core.player.VideoCacheManager.recreateCache(context, normalized)
+            }
+            loadStorageStats(context)
         }
     }
 
@@ -531,6 +563,14 @@ class SettingsViewModel(
 
     fun updateSmartCrossfadeEnabled(enabled: Boolean) = launchSave { settingsPreferences.saveSmartCrossfadeEnabled(enabled) }
 
+    fun updateDynamicCoverEnabled(enabled: Boolean) = launchSave { settingsPreferences.saveDynamicCoverEnabled(enabled) }
+
+    fun updateMvBackgroundEnabled(enabled: Boolean) = launchSave { settingsPreferences.saveMvBackgroundEnabled(enabled) }
+
+    fun updateMvBackgroundResolution(resolution: Int) = launchSave { settingsPreferences.saveMvBackgroundResolution(resolution) }
+
+    fun updateMvBackgroundDisplayMode(mode: String) = launchSave { settingsPreferences.saveMvBackgroundDisplayMode(mode) }
+
     fun updateLoudnessNormalizationEnabled(enabled: Boolean) = launchSave { settingsPreferences.saveLoudnessNormalizationEnabled(enabled) }
 
     fun updateWifiOnlyPlay(enabled: Boolean) = launchSave { settingsPreferences.saveWifiOnlyPlay(enabled) }
@@ -577,6 +617,8 @@ class SettingsViewModel(
     fun updateSidePlayerPosition(position: String) = launchSave { settingsPreferences.saveSidePlayerPosition(position) }
  
     fun updateTabletImmersiveMode(enabled: Boolean) = launchSave { settingsPreferences.saveTabletImmersiveMode(enabled) }
+
+    fun updateTabletEdgeToEdgeCards(enabled: Boolean) = launchSave { settingsPreferences.saveTabletEdgeToEdgeCards(enabled) }
 
     fun updateUiScalePercent(percent: Int) = launchSave { settingsPreferences.saveUiScalePercent(percent) }
 
@@ -667,10 +709,11 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.dailySignin(type).collect { res ->
                 res.onSuccess { point ->
+                    val accountAbout = AppI18n.current.settingsDetail.accountAbout
                     if (point > 0) {
-                        _toastEvent.emit("签到成功！积分+$point")
+                        _toastEvent.emit(accountAbout.toastDailySignInSuccess(point))
                     } else {
-                        _toastEvent.emit("今天已经签到过了")
+                        _toastEvent.emit(accountAbout.toastDailySignInAlready)
                     }
                 }.onFailure {
                     _toastEvent.emit(it.toUserMessage(resourceProvider))
@@ -690,7 +733,7 @@ class SettingsViewModel(
                     if (currentProfile != null) {
                         userPreferences.saveUserProfile(currentProfile.copy(avatarUrl = newUrl))
                     }
-                    _toastEvent.emit("头像更新成功")
+                    _toastEvent.emit(AppI18n.current.settingsDetail.accountAbout.toastAvatarUpdated)
                 }.onFailure {
                     _toastEvent.emit(it.toUserMessage(resourceProvider))
                 }
@@ -719,7 +762,7 @@ class SettingsViewModel(
                             currentProfile.copy(nickname = nickname)
                         )
                     }
-                    _toastEvent.emit("资料保存成功")
+                    _toastEvent.emit(AppI18n.current.settingsDetail.accountAbout.toastProfileSaved)
                     onFinished(true)
                 }.onFailure {
                     _toastEvent.emit(it.toUserMessage(resourceProvider))
@@ -734,7 +777,7 @@ class SettingsViewModel(
     fun executeLogout(onFinished: () -> Unit) {
         viewModelScope.launch {
             accountSwitcher.logoutCurrent()
-            _toastEvent.emit("已退出当前账户")
+            _toastEvent.emit(AppI18n.current.settingsDetail.accountAbout.toastLoggedOutCurrent)
             onFinished()
         }
     }
@@ -745,9 +788,10 @@ class SettingsViewModel(
     fun clearApplicationCache(context: Context) {
         viewModelScope.launch {
             _isLoading.value = true
-            runCatching {
-                // 0. 清理 ExoPlayer 媒体缓存
+            withContext(Dispatchers.IO) { runCatching {
+                // 0. 清理 ExoPlayer 音视频缓存
                 AudioCacheManager.clearCache(context)
+                com.lin0721.linmusic.core.player.VideoCacheManager.clearCache(context)
 
                 // 1. 清理 Coil 图片缓存
                 val imageLoader = coil3.SingletonImageLoader.get(context)
@@ -774,13 +818,14 @@ class SettingsViewModel(
                 context.getExternalFilesDir(null)?.let { dir ->
                     File(dir, "updates").listFiles()?.forEach { it.deleteRecursively() }
                 }
-            }.onFailure { AppLogger.e(TAG, "清理应用缓存失败", it) }
+            }.onFailure { AppLogger.e(TAG, "清理应用缓存失败", it) } }
             _audioCacheSize.value = 0L
+            _videoCacheSize.value = 0L
             _imageCacheSize.value = 0L
             _logCacheSize.value = 0L
             _updatePackageSize.value = 0L
             _otherCacheSize.value = 0L
-            _toastEvent.emit("应用临时数据与图片缓存已清理完成")
+            _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastAllTempAndImageCleared)
             _isLoading.value = false
         }
     }
@@ -789,6 +834,7 @@ class SettingsViewModel(
     fun loadStorageStats(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
             _audioCacheSize.value = AudioCacheManager.getCacheDirSize(context)
+            _videoCacheSize.value = com.lin0721.linmusic.core.player.VideoCacheManager.getCacheDirSize(context)
             _imageCacheSize.value = dirSize(File(context.cacheDir, "image_cache"))
             _logCacheSize.value = AppLogger.getLogsSize()
             _updatePackageSize.value = context.getExternalFilesDir(null)?.let { dirSize(File(it, "updates")) } ?: 0L
@@ -799,9 +845,9 @@ class SettingsViewModel(
     private fun dirSize(dir: File): Long =
         if (dir.exists()) dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
 
-    // cacheDir/externalCacheDir 下排除已单独统计的 audio_cache/image_cache/logs 后剩余的临时文件大小
+    // cacheDir/externalCacheDir 下排除已单独统计的 audio_cache/video_cache/image_cache/logs 后剩余的临时文件大小
     private fun otherTempFilesSize(context: Context): Long {
-        val excluded = setOf("audio_cache", "image_cache", "logs")
+        val excluded = setOf("audio_cache", "video_cache", "image_cache", "logs")
         val cacheDirTotal = context.cacheDir.listFiles()
             ?.filter { it.name !in excluded }
             ?.sumOf { dirSize(it) } ?: 0L
@@ -815,7 +861,16 @@ class SettingsViewModel(
             runCatching { AudioCacheManager.clearCache(context) }
                 .onFailure { AppLogger.e(TAG, "清理音频缓存失败", it) }
             _audioCacheSize.value = 0L
-            _toastEvent.emit("音频缓存已清理")
+            _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastAudioCacheCleared)
+        }
+    }
+
+    fun clearVideoCacheOnly(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { com.lin0721.linmusic.core.player.VideoCacheManager.clearCache(context) }
+                .onFailure { AppLogger.e(TAG, "清理视频缓存失败", it) }
+            _videoCacheSize.value = 0L
+            _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastVideoCacheCleared)
         }
     }
 
@@ -828,7 +883,7 @@ class SettingsViewModel(
                 imageLoader.diskCache?.clear()
             }.onFailure { AppLogger.e(TAG, "清理图片缓存失败", it) }
             _imageCacheSize.value = 0L
-            _toastEvent.emit("图片缓存已清理")
+            _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastImageCacheCleared)
         }
     }
 
@@ -836,7 +891,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             AppLogger.clearLogs()
             _logCacheSize.value = 0L
-            _toastEvent.emit("日志文件已清理")
+            _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastLogFilesCleared)
         }
     }
 
@@ -848,19 +903,19 @@ class SettingsViewModel(
                 }
             }.onFailure { AppLogger.e(TAG, "清理更新安装包失败", it) }
             _updatePackageSize.value = 0L
-            _toastEvent.emit("更新安装包已清理")
+            _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastUpdateApkCleared)
         }
     }
 
     fun clearOtherTempFiles(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
-            val excluded = setOf("audio_cache", "image_cache", "logs")
+            val excluded = setOf("audio_cache", "video_cache", "image_cache", "logs")
             runCatching {
                 context.cacheDir.listFiles()?.filter { it.name !in excluded }?.forEach { it.deleteRecursively() }
                 context.externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() }
             }.onFailure { AppLogger.e(TAG, "清理其他临时文件失败", it) }
             _otherCacheSize.value = 0L
-            _toastEvent.emit("其他临时文件已清理")
+            _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastOtherTempCleared)
         }
     }
 
@@ -885,7 +940,8 @@ class SettingsViewModel(
         ffmpegInstallJob = viewModelScope.launch {
             try {
                 if (ffmpegComponentManager.installOrUpdate()) {
-                    _toastEvent.emit(if (hadInstalled) "ffmpeg 解码组件已更新" else "ffmpeg 解码组件已安装")
+                    val pd = AppI18n.current.settingsDetail.playbackDownload
+                    _toastEvent.emit(if (hadInstalled) pd.ffmpegUpdatedToast else pd.ffmpegInstalledToast)
                 }
             } finally {
                 ffmpegInstallJob = null
@@ -904,7 +960,7 @@ class SettingsViewModel(
         ffmpegInstallJob = null
         viewModelScope.launch {
             ffmpegComponentManager.deleteComponent()
-            _toastEvent.emit("已删除 ffmpeg 解码组件")
+            _toastEvent.emit(AppI18n.current.settingsDetail.playbackDownload.ffmpegDeletedToast)
         }
     }
 
@@ -937,7 +993,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             val found = lanLinkClient.discoverDevices()
             if (found.isEmpty()) {
-                _toastEvent.emit("未发现桌面端设备，请确认处于同一局域网并已开启联动")
+                _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.lanDiscoveryEmptyToast)
             }
         }
     }
@@ -952,7 +1008,7 @@ class SettingsViewModel(
             result.onSuccess {
                 onFinished(true, null)
             }.onFailure { err ->
-                onFinished(false, err.message ?: "配对失败")
+                onFinished(false, err.message ?: AppI18n.current.settingsDetail.networkStorage.lanPairFailedToast)
             }
         }
     }
@@ -987,7 +1043,7 @@ class SettingsViewModel(
     fun switchPlatformAccount(accountId: AccountId, displayName: String) {
         viewModelScope.launch {
             if (accountSwitcher.switchToAccount(accountId)) {
-                _toastEvent.emit("已切换至 $displayName")
+                _toastEvent.emit(AppI18n.current.settingsDetail.accountAbout.toastSwitchedToAccount(displayName))
             }
         }
     }
@@ -995,7 +1051,7 @@ class SettingsViewModel(
     fun logoutPlatformAccount(accountId: AccountId, displayName: String) {
         viewModelScope.launch {
             accountSwitcher.logout(accountId)
-            _toastEvent.emit("已退出 $displayName")
+            _toastEvent.emit(AppI18n.current.settingsDetail.accountAbout.toastLoggedOutAccount(displayName))
         }
     }
 
@@ -1003,9 +1059,11 @@ class SettingsViewModel(
     fun handleLoginSuccess(cookies: String) {
         viewModelScope.launch {
             when (syncProfileAfterLoginUseCase.syncAccount(cookies)) {
-                is LoginSyncResult.Success -> _toastEvent.emit("登录成功")
-                LoginSyncResult.LimitReached -> _toastEvent.emit("最多只能登录 ${UserPreferences.MAX_ACCOUNTS} 个账户")
-                LoginSyncResult.Failed -> _toastEvent.emit("登录失败，会话无效或网络异常，请重试")
+                is LoginSyncResult.Success -> _toastEvent.emit(AppI18n.current.settingsDetail.accountAbout.toastLoginSuccess)
+                LoginSyncResult.LimitReached -> _toastEvent.emit(
+                    AppI18n.current.common.onboardingAccountLimitReached(UserPreferences.MAX_ACCOUNTS)
+                )
+                LoginSyncResult.Failed -> _toastEvent.emit(AppI18n.current.common.onboardingLoginFailed)
             }
         }
     }

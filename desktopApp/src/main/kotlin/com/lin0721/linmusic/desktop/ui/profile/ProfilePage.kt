@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +47,11 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.format.formatCompactCount
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
@@ -96,7 +101,7 @@ fun ProfilePage(
         is ProfileUiState.Error -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.message, color = DesktopColors.TextGray)
-                TextButton(onClick = viewModel::retry) { Text("重试", color = DesktopColors.TextPrimary) }
+                TextButton(onClick = viewModel::retry) { Text(S.common.retry, color = DesktopColors.TextPrimary) }
             }
         }
         is ProfileUiState.Success -> ProfileContent(state, viewModel, controller, modifier)
@@ -116,19 +121,15 @@ private fun ProfileContent(
     val nowPlaying by controller.nowPlaying.collectAsState()
     val listState = rememberLazyListState()
 
-    var heroBase by remember(info.uid) { mutableStateOf(FallbackCoverPalette.base) }
-    LaunchedEffect(info.avatarUrl) {
-        if (info.avatarUrl.isNotBlank()) heroBase = extractCoverPaletteFromUrl(info.avatarUrl).base
-    }
-    val heroColor by animateColorAsState(headerCoverBackground(heroBase, HERO_DARKEN_FRACTION), uiSpring(), label = "profileHero")
+    val heroColor by rememberHeroColor(info.uid, info.avatarUrl)
 
     val playRank: (Int) -> Unit = { index ->
         val items = state.rankItems.map { QueueItem(it.songId, it.songName, it.artistName, it.albumCoverUrl) }
-        controller.playQueue(items, index, "${info.nickname}的听歌排行")
+        controller.playQueue(items, index, AppI18n.current.desktop.userListeningChartTitle(info.nickname))
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val columns = ((maxWidth - ContentPadding * 2) / (PlaylistCardWidth + 16.dp)).toInt().coerceAtLeast(2)
+        val columns = playlistColumns(maxWidth)
         HoverScrollbarBox(listState) {
             LazyColumn(
                 state = listState,
@@ -138,10 +139,21 @@ private fun ProfileContent(
                 item(key = "header") {
                     Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(heroColor, DesktopColors.PageFill)))) {
                         ProfileHero(
-                            state = state,
-                            onFollowsClick = { navigator.openFollowList(info.uid, FollowListMode.FOLLOWS) },
-                            onFollowedsClick = { navigator.openFollowList(info.uid, FollowListMode.FOLLOWEDS) }
-                        )
+                            avatarUrl = info.avatarUrl,
+                            nickname = info.nickname,
+                            signature = info.signature,
+                            overline = {
+                                Text(S.player.share.friendFallback, color = DesktopColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        ) {
+                            StatText(info.followsCount.toLong(), S.artist.followButton) {
+                                navigator.openFollowList(info.uid, FollowListMode.FOLLOWS)
+                            }
+                            StatText(info.followedsCount.toLong(), S.social.profile.followersTitle) {
+                                navigator.openFollowList(info.uid, FollowListMode.FOLLOWEDS)
+                            }
+                            StatText(info.playlistCount.toLong(), S.common.linkTypePlaylist, null)
+                        }
                         if (!state.isSelf) {
                             Row(
                                 modifier = Modifier.padding(start = ContentPadding, end = ContentPadding, bottom = 20.dp),
@@ -149,7 +161,7 @@ private fun ProfileContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 FollowButton(followed = info.isFollowedByMe) {
-                                    if (navigator.isLoggedIn) viewModel.toggleFollow() else navigator.showMessage("请先登录账号")
+                                    if (navigator.isLoggedIn) viewModel.toggleFollow() else navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
                                 }
                                 SendMessageButton {
                                     navigator.openMessages(info.uid, info.nickname, info.avatarUrl)
@@ -166,7 +178,7 @@ private fun ProfileContent(
                     TabBar(
                         tabs = listOf(TAB_PLAYLISTS, TAB_RANK),
                         selected = state.selectedTab,
-                        label = { if (it == TAB_PLAYLISTS) "歌单" else "听歌排行" },
+                        label = { if (it == TAB_PLAYLISTS) AppI18n.current.common.linkTypePlaylist else AppI18n.current.social.profile.tabListenRank },
                         onSelect = viewModel::selectTab,
                         modifier = Modifier.fillMaxWidth().paneBackdrop(DesktopColors.Pane)
                             .padding(horizontal = ContentPadding, vertical = 12.dp)
@@ -176,12 +188,13 @@ private fun ProfileContent(
                 if (state.selectedTab == TAB_PLAYLISTS) {
                     val rows = state.playlists.chunked(columns)
                     items(rows.size, key = { "playlist_row_$it" }) { rowIndex ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = ContentPadding, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
+                        PlaylistCardRow {
                             rows[rowIndex].forEach { playlist ->
-                                PlaylistCard(playlist) { navigator.openPlaylist(playlist.id, playlist.name) }
+                                PlaylistCard(
+                                    name = playlist.name,
+                                    coverUrl = playlist.coverImgUrl,
+                                    subtitle = S.desktop.songsPlays(playlist.trackCount, formatCompactCount(playlist.playCount))
+                                ) { navigator.openPlaylist(playlist.id, playlist.name) }
                             }
                         }
                         if (rowIndex == rows.lastIndex && state.playlistsHasMore) {
@@ -190,14 +203,14 @@ private fun ProfileContent(
                     }
                     if (state.playlistsLoadingMore) item(key = "playlists_loading") { LoadingRow() }
                     if (state.playlistsLoaded && state.playlists.isEmpty()) {
-                        item(key = "playlists_empty") { EmptyRow("暂无歌单") }
+                        item(key = "playlists_empty") { EmptyRow(S.social.profile.emptyPlaylistsTitle) }
                     }
                 } else {
                     item(key = "rank_range") {
                         TabBar(
                             tabs = listOf(0, 1),
                             selected = state.rankSubTab,
-                            label = { if (it == 0) "所有时间" else "最近一周" },
+                            label = { if (it == 0) AppI18n.current.playlist.recordAllTime else AppI18n.current.playlist.recordRecentWeek },
                             onSelect = viewModel::selectRankSubTab,
                             modifier = Modifier.padding(horizontal = ContentPadding, vertical = 8.dp),
                             small = true
@@ -206,7 +219,7 @@ private fun ProfileContent(
                     if (state.rankLoading) {
                         item(key = "rank_loading") { LoadingRow() }
                     } else if (state.rankLoaded && state.rankItems.isEmpty()) {
-                        item(key = "rank_empty") { EmptyRow("暂无听歌排行，对方可能没有公开") }
+                        item(key = "rank_empty") { EmptyRow(S.desktop.noListeningChartYetTheyMay) }
                     } else {
                         items(state.rankItems.size, key = { "rank_${state.rankItems[it].songId}_$it" }) { index ->
                             val item = state.rankItems[index]
@@ -225,15 +238,30 @@ private fun ProfileContent(
     }
 }
 
+// 头像取色的页头底色
 @Composable
-private fun ProfileHero(state: ProfileUiState.Success, onFollowsClick: () -> Unit, onFollowedsClick: () -> Unit) {
-    val info = state.userInfo
+internal fun rememberHeroColor(key: Any, avatarUrl: String): State<Color> {
+    var heroBase by remember(key) { mutableStateOf(FallbackCoverPalette.base) }
+    LaunchedEffect(key, avatarUrl) {
+        heroBase = if (avatarUrl.isBlank()) FallbackCoverPalette.base else extractCoverPaletteFromUrl(avatarUrl).base
+    }
+    return animateColorAsState(headerCoverBackground(heroBase, HERO_DARKEN_FRACTION), uiSpring(), label = "profileHero")
+}
+
+@Composable
+internal fun ProfileHero(
+    avatarUrl: String,
+    nickname: String,
+    signature: String,
+    overline: @Composable () -> Unit,
+    stats: @Composable RowScope.() -> Unit
+) {
     Row(Modifier.fillMaxWidth().padding(ContentPadding), verticalAlignment = Alignment.Bottom) {
-        Cover(info.avatarUrl, AvatarSize, shape = CircleShape)
+        Cover(avatarUrl, AvatarSize, shape = CircleShape)
         Column(Modifier.padding(start = ContentPadding).weight(1f)) {
-            Text("用户", color = DesktopColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            overline()
             Text(
-                info.nickname,
+                nickname,
                 color = DesktopColors.TextPrimary,
                 fontSize = 48.sp,
                 fontWeight = FontWeight.Bold,
@@ -241,9 +269,9 @@ private fun ProfileHero(state: ProfileUiState.Success, onFollowsClick: () -> Uni
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(vertical = 4.dp)
             )
-            if (info.signature.isNotBlank()) {
+            if (signature.isNotBlank()) {
                 Text(
-                    info.signature,
+                    signature,
                     color = DesktopColors.TextGray,
                     fontSize = 14.sp,
                     maxLines = 2,
@@ -251,17 +279,17 @@ private fun ProfileHero(state: ProfileUiState.Success, onFollowsClick: () -> Uni
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                StatText(info.followsCount.toLong(), "关注", onFollowsClick)
-                StatText(info.followedsCount.toLong(), "粉丝", onFollowedsClick)
-                StatText(info.playlistCount.toLong(), "歌单", null)
-            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = stats
+            )
         }
     }
 }
 
 @Composable
-private fun StatText(count: Long, label: String, onClick: (() -> Unit)?) {
+internal fun StatText(count: Long, label: String, onClick: (() -> Unit)?) {
     Row(
         Modifier.clip(RoundedCornerShape(4.dp))
             .then(if (onClick != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else Modifier),
@@ -282,7 +310,7 @@ internal fun FollowButton(followed: Boolean, modifier: Modifier = Modifier, onCl
         contentAlignment = Alignment.Center
     ) {
         Text(
-            if (followed) "已关注" else "关注",
+            if (followed) S.search.toastFollowed else S.artist.followButton,
             color = DesktopColors.TextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
@@ -300,7 +328,7 @@ private fun SendMessageButton(modifier: Modifier = Modifier, onClick: () -> Unit
         contentAlignment = Alignment.Center
     ) {
         Text(
-            "发私信",
+            S.social.profile.sendMessageAction,
             color = DesktopColors.OnAccent,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
@@ -308,15 +336,32 @@ private fun SendMessageButton(modifier: Modifier = Modifier, onClick: () -> Unit
     }
 }
 
+internal fun playlistColumns(maxWidth: Dp): Int =
+    ((maxWidth - ContentPadding * 2) / (PlaylistCardWidth + 16.dp)).toInt().coerceAtLeast(2)
+
 @Composable
-private fun PlaylistCard(playlist: ProfilePlaylistInfo, onClick: () -> Unit) {
+internal fun PlaylistCardRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = ContentPadding, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        content = content
+    )
+}
+
+@Composable
+internal fun PlaylistCard(
+    name: String,
+    coverUrl: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
     Column(
         Modifier.width(PlaylistCardWidth).clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick).padding(8.dp)
     ) {
-        Cover(playlist.coverImgUrl, PlaylistCardWidth - 16.dp, shape = RoundedCornerShape(4.dp))
+        Cover(coverUrl, PlaylistCardWidth - 16.dp, shape = RoundedCornerShape(4.dp))
         Text(
-            playlist.name,
+            name,
             color = DesktopColors.TextPrimary,
             fontSize = 14.sp,
             maxLines = 1,
@@ -324,7 +369,7 @@ private fun PlaylistCard(playlist: ProfilePlaylistInfo, onClick: () -> Unit) {
             modifier = Modifier.padding(top = 8.dp)
         )
         Text(
-            "${playlist.trackCount} 首 · ${formatCompactCount(playlist.playCount)} 次播放",
+            subtitle,
             color = DesktopColors.TextGray,
             fontSize = 12.sp,
             maxLines = 1,
@@ -352,7 +397,7 @@ private fun RankRow(index: Int, item: ProfileListenRankItem, isCurrent: Boolean,
                     Modifier.fillMaxSize().pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onPlay),
                     contentAlignment = Alignment.CenterEnd
                 ) {
-                    Icon(MelodiaIcons.Play, "播放${item.songName}", tint = DesktopColors.TextPrimary, modifier = Modifier.size(22.dp))
+                    Icon(MelodiaIcons.Play, S.desktop.homePlayTitleDesc(item.songName), tint = DesktopColors.TextPrimary, modifier = Modifier.size(22.dp))
                 }
             } else {
                 Text(
@@ -375,7 +420,7 @@ private fun RankRow(index: Int, item: ProfileListenRankItem, isCurrent: Boolean,
             Text(item.artistName, color = DesktopColors.TextGray, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(
-            "${item.playCount} 次",
+            S.player.core.musicMemoryPlayCountUnit(item.playCount),
             color = DesktopColors.TextGray,
             fontSize = 13.sp,
             textAlign = TextAlign.End,

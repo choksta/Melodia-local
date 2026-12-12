@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.desktop.di
 
 import com.lin0721.linmusic.core.dlna.DlnaCastManager
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.lanlink.LanLinkSyncState
 import com.lin0721.linmusic.core.lanlink.PlaybackTarget
 import kotlinx.coroutines.flow.SharingStarted
@@ -98,6 +99,9 @@ import com.lin0721.linmusic.feature.home.ui.DailyRecommendViewModel
 import com.lin0721.linmusic.feature.home.ui.HomeViewModel
 import com.lin0721.linmusic.feature.library.data.LibraryPreferences
 import com.lin0721.linmusic.feature.library.ui.LibraryViewModel
+import com.lin0721.linmusic.feature.music.ui.KugouCategoryPlaylistsViewModel
+import com.lin0721.linmusic.feature.music.ui.KugouFollowNewViewModel
+import com.lin0721.linmusic.feature.music.ui.KugouMusicViewModel
 import com.lin0721.linmusic.feature.music.ui.MusicViewModel
 import com.lin0721.linmusic.feature.music.ui.StyleDetailViewModel
 import com.lin0721.linmusic.feature.newworks.ui.NewWorksViewModel
@@ -117,6 +121,7 @@ import com.lin0721.linmusic.feature.podcast.ui.PodcastSubscribedViewModel
 import com.lin0721.linmusic.feature.podcast.ui.PodcastToplistViewModel
 import com.lin0721.linmusic.feature.podcast.ui.RadioDetailViewModel
 import com.lin0721.linmusic.feature.profile.ui.FollowListViewModel
+import com.lin0721.linmusic.feature.profile.ui.KugouProfileViewModel
 import com.lin0721.linmusic.feature.profile.ui.ProfileViewModel
 import com.lin0721.linmusic.feature.recent.ui.RecentPlayViewModel
 import com.lin0721.linmusic.feature.recognition.data.RecognitionHistoryPreferences
@@ -193,7 +198,7 @@ private fun store(name: String) = PreferencesStores.get(DesktopPaths.preferences
 private fun desktopDeviceDisplayName(): String =
     System.getenv("COMPUTERNAME")?.takeIf { it.isNotBlank() }
         ?: runCatching { InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() }
-        ?: "Desktop 设备"
+        ?: AppI18n.current.connectivity.defaultDesktopDeviceName
 
 // 启动参数，须先于依赖注入设置
 object DesktopLaunchOptions {
@@ -488,6 +493,9 @@ val desktopViewModelModule = module {
         )
     }
     singleOf(::MusicViewModel)
+    single { KugouMusicViewModel(get(), get(), get(), getOrNull()) }
+    single { KugouFollowNewViewModel(get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
+    factory { KugouCategoryPlaylistsViewModel(get(), get(), get(), getOrNull()) }
     factoryOf(::StyleDetailViewModel)
     factory { DailyRecommendViewModel(get(), get(), get(), get(), get(), getOrNull()) }
     singleOf(::PodcastHomeViewModel)
@@ -538,6 +546,7 @@ val desktopViewModelModule = module {
         )
     }
     factoryOf(::ProfileViewModel)
+    factory { KugouProfileViewModel(get(), get<KugouAuthProvider>(), get()) }
     factoryOf(::FollowListViewModel)
     single {
         SearchViewModel(

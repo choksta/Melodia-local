@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.player.PlayMode
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.desktop.data.local.LOCAL_ALL_TRACKS_ID
@@ -81,7 +83,9 @@ import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.shell.SongActionSources
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.track.LocalLikeControl
+import com.lin0721.linmusic.desktop.ui.track.TrackListPage
 import com.lin0721.linmusic.desktop.ui.track.TrackRow
+import com.lin0721.linmusic.desktop.ui.track.rememberTrackColumnState
 import com.lin0721.linmusic.feature.playlist.presentation.PlaylistSortKey
 import com.lin0721.linmusic.feature.playlist.presentation.PlaylistSortOrder
 import com.lin0721.linmusic.feature.playlist.presentation.formatTotalDuration
@@ -124,7 +128,7 @@ fun LocalPlaylistPage(
     val summary = summaries.firstOrNull { it.id == playlistId }
     if (summary == null) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("歌单不存在或已被移除", color = DesktopColors.TextGray, fontSize = 14.sp)
+            Text(S.desktop.thisPlaylistDoesntExistOrHas, color = DesktopColors.TextGray, fontSize = 14.sp)
         }
         return
     }
@@ -164,7 +168,7 @@ fun LocalPlaylistPage(
     val onPlayClick: () -> Unit = {
         when {
             isThisContext -> controller.togglePlayPause()
-            shown.isEmpty() -> navigator.showMessage("歌单里还没有歌曲")
+            shown.isEmpty() -> navigator.showMessage(AppI18n.current.desktop.playlistEmptyToast)
             else -> {
                 val list = shown.map { it.track }
                 actions.playTracks(playlistId, if (isShuffleActive) list.shuffled() else list, 0)
@@ -185,6 +189,7 @@ fun LocalPlaylistPage(
     )
 
     val listState = rememberLazyListState()
+    val columnState = rememberTrackColumnState(TrackListPage.LOCAL_PLAYLIST, showAdded = false)
     val density = LocalDensity.current
     val barHeightPx = with(density) { StickyBarHeight.roundToPx() }
     val playButtonBottomPx = with(density) { (ActionBarVerticalPadding + PlayButtonSize).roundToPx() }
@@ -198,7 +203,7 @@ fun LocalPlaylistPage(
         derivedStateOf { heroHeightPx > 0 && listState.scrolledPast(heroHeightPx + playButtonBottomPx - barHeightPx) }
     }
 
-    HoverScrollbarBox(listState) {
+    HoverScrollbarBox(listState, horizontalState = columnState.scrollState) {
         LazyColumn(state = listState, modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "header") {
                 Column(
@@ -216,7 +221,7 @@ fun LocalPlaylistPage(
                         PlayCircleButton(PlayButtonSize, 24.dp, isThisContext && playWhenReady, onPlayClick)
                         ActionIcon(
                             MelodiaIcons.Shuffle,
-                            if (isShuffleActive) "随机播放已开启" else "随机播放已关闭",
+                            if (isShuffleActive) S.desktop.shuffleOnToast else S.desktop.shuffleOffToast,
                             tint = if (isShuffleActive) DesktopColors.Accent else DesktopColors.TextGray,
                             onClick = controller::toggleShuffle
                         )
@@ -225,7 +230,7 @@ fun LocalPlaylistPage(
                             folders = folders,
                             onPlayNextAll = {
                                 actions.addToPlayNext(shown.map { it.track })
-                                navigator.showMessage(if (shown.isEmpty()) "歌单里还没有歌曲" else "已添加至下一首播放")
+                                navigator.showMessage(if (shown.isEmpty()) AppI18n.current.desktop.playlistEmptyToast else AppI18n.current.playlist.toastAddedToPlayNext)
                             },
                             onUploadAll = { uploadFiles(cloud, navigator, shown.map { File(it.track.path) }) },
                             onAddFolder = addFolder,
@@ -247,8 +252,8 @@ fun LocalPlaylistPage(
                             Modifier.padding(start = HeaderPadding, end = HeaderPadding, bottom = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            PlaylistPill(MelodiaIcons.NewFolder, "添加文件夹", addFolder)
-                            PlaylistPill(MelodiaIcons.MusicNote, "添加歌曲", addFiles)
+                            PlaylistPill(MelodiaIcons.NewFolder, S.desktop.addFolderMenuAction, addFolder)
+                            PlaylistPill(MelodiaIcons.MusicNote, S.social.listenTogether.addSongsAction, addFiles)
                         }
                     }
                     (scanState as? LocalScanState.Scanning)?.let { scanning ->
@@ -258,12 +263,12 @@ fun LocalPlaylistPage(
                         ) {
                             CircularProgressIndicator(Modifier.size(14.dp), color = DesktopColors.TextGray, strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text("正在扫描本地音乐 ${scanning.done}/${scanning.total}", color = DesktopColors.TextGray, fontSize = 12.sp)
+                            Text(S.desktop.localScanProgress(scanning.done, scanning.total), color = DesktopColors.TextGray, fontSize = 12.sp)
                         }
                     }
                     if (loadFailed) {
                         Text(
-                            "本地曲库加载失败，仅显示下载记录，时长与封面可能缺失",
+                            S.desktop.localDbFailedHint,
                             color = DesktopColors.Error,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(start = HeaderPadding, end = HeaderPadding, bottom = 12.dp)
@@ -280,7 +285,7 @@ fun LocalPlaylistPage(
                         }
                     }
                 ) {
-                    TrackColumnHeader(order, showAdded = false) { order = order.toggled(it) }
+                    TrackColumnHeader(order, showAdded = false, columns = columnState) { order = order.toggled(it) }
                 }
             }
             itemsIndexed(shown, key = { _, row -> row.track.path }) { index, row ->
@@ -298,6 +303,7 @@ fun LocalPlaylistPage(
                     onPlay = { playFrom(row) },
                     modifier = Modifier.padding(horizontal = 16.dp)
                         .then(if (LocalUiMotion.current.enabled) Modifier.animateItem() else Modifier),
+                    columns = columnState,
                     menuContent = { dismiss ->
                         LocalTrackMenuItems(
                             track = row.track,
@@ -306,7 +312,7 @@ fun LocalPlaylistPage(
                             onPlay = { playFrom(row) },
                             onPlayNext = {
                                 actions.addToPlayNext(listOf(row.track))
-                                navigator.showMessage("已添加至下一首播放")
+                                navigator.showMessage(AppI18n.current.playlist.toastAddedToPlayNext)
                             },
                             onToggleLike = { repository.toggleLiked(row.track.path) },
                             onEditTags = { editingTrack = row.track },
@@ -366,10 +372,10 @@ fun LocalPlaylistPage(
 }
 
 private fun emptyMessage(playlistId: Long, query: String): String = when {
-    query.isNotBlank() -> "未找到匹配的歌曲"
-    playlistId == LOCAL_DOWNLOADS_ID -> "还没有下载的歌曲"
-    playlistId == LOCAL_ALL_TRACKS_ID -> "还没有本地歌曲，先添加一个本地歌单吧"
-    else -> "还没有歌曲，添加文件夹或歌曲文件即可收录"
+    query.isNotBlank() -> AppI18n.current.desktop.localMatchStateNotFound
+    playlistId == LOCAL_DOWNLOADS_ID -> AppI18n.current.desktop.noDownloadedSongsYet
+    playlistId == LOCAL_ALL_TRACKS_ID -> AppI18n.current.desktop.localEmptyTracksAllHint
+    else -> AppI18n.current.desktop.localEmptyTracksPlaylistHint
 }
 
 @Composable
@@ -377,7 +383,7 @@ private fun LocalPlaylistHero(summary: LocalPlaylistSummary, tracks: List<LocalT
     val navigator = LocalDesktopNavigator.current
     val totalMs = tracks.sumOf { it.durationMs }
     val detail = buildString {
-        append("${tracks.size} 首歌曲")
+        append(S.explore.newWorks.trackCountPrefix(tracks.size))
         if (totalMs > 0) append("，${formatTotalDuration(totalMs)}")
     }
     Row(Modifier.fillMaxWidth().padding(HeaderPadding), verticalAlignment = Alignment.Bottom) {
@@ -390,7 +396,7 @@ private fun LocalPlaylistHero(summary: LocalPlaylistSummary, tracks: List<LocalT
             }
         )
         Column(Modifier.weight(1f).padding(start = HeaderPadding)) {
-            Text("本地歌单", color = DesktopColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(S.desktop.playlistLocalFallbackTag, color = DesktopColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(
                 summary.name,
                 color = DesktopColors.TextPrimary,
@@ -433,27 +439,27 @@ private fun LocalPlaylistMoreMenu(
     var expanded by remember { mutableStateOf(false) }
     val isEditableUserPlaylist = !summary.isBuiltin && !summary.isSystem
     Box {
-        ActionIcon(MelodiaIcons.MoreHoriz, "更多") { expanded = true }
+        ActionIcon(MelodiaIcons.MoreHoriz, S.playlist.moreDesc) { expanded = true }
         DesktopMenu(expanded = expanded, onDismiss = { expanded = false }) {
-            MenuItem("全部加入下一首播放", icon = MelodiaIcons.Queue, onClick = {
+            MenuItem(S.desktop.playAllNextAction, icon = MelodiaIcons.Queue, onClick = {
                 expanded = false
                 onPlayNextAll()
             })
-            MenuItem("全部上传到云盘", icon = MelodiaIcons.Upload, onClick = {
+            MenuItem(S.desktop.uploadAllToCloudAction, icon = MelodiaIcons.Upload, onClick = {
                 expanded = false
                 onUploadAll()
             })
             if (isEditableUserPlaylist) {
-                MenuItem("添加文件夹", icon = MelodiaIcons.NewFolder, onClick = {
+                MenuItem(S.desktop.addFolderMenuAction, icon = MelodiaIcons.NewFolder, onClick = {
                     expanded = false
                     onAddFolder()
                 })
-                MenuItem("添加歌曲文件", icon = MelodiaIcons.MusicNote, onClick = {
+                MenuItem(S.desktop.addAudioFilesMenuAction, icon = MelodiaIcons.MusicNote, onClick = {
                     expanded = false
                     onAddFiles()
                 })
                 if (folders.isNotEmpty()) {
-                    SubMenuItem("移除文件夹", icon = MelodiaIcons.FolderOff) {
+                    SubMenuItem(S.desktop.removeFolder, icon = MelodiaIcons.FolderOff) {
                         folders.forEach { folder ->
                             SimpleMenuItem(File(folder).name.ifBlank { folder }, onClick = {
                                 expanded = false
@@ -462,22 +468,22 @@ private fun LocalPlaylistMoreMenu(
                         }
                     }
                 }
-                MenuItem("重命名", icon = MelodiaIcons.Edit, onClick = {
+                MenuItem(S.localMusic.renameAction, icon = MelodiaIcons.Edit, onClick = {
                     expanded = false
                     onRename()
                 })
             }
-            MenuItem(if (summary.isPinned) "取消置顶" else "置顶歌单", icon = MelodiaIcons.PushPin, onClick = {
+            MenuItem(if (summary.isPinned) S.library.unpinAction else S.desktop.pinPlaylistAction, icon = MelodiaIcons.PushPin, onClick = {
                 expanded = false
                 onTogglePin()
             })
-            MenuItem("重新扫描", icon = MelodiaIcons.Refresh, onClick = {
+            MenuItem(S.desktop.rescanMenuAction, icon = MelodiaIcons.Refresh, onClick = {
                 expanded = false
                 onRescan()
             })
             if (isEditableUserPlaylist) {
                 MenuDivider()
-                MenuItem("移除歌单", icon = MelodiaIcons.Delete, danger = true, onClick = {
+                MenuItem(S.desktop.removePlaylistMenuAction, icon = MelodiaIcons.Delete, danger = true, onClick = {
                     expanded = false
                     onRemove()
                 })

@@ -27,6 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.font.FontRepository
 import org.koin.mp.KoinPlatform
 import androidx.compose.runtime.collectAsState
@@ -90,12 +92,15 @@ import com.lin0721.linmusic.desktop.ui.onboarding.OnboardingScreenState
 import com.lin0721.linmusic.desktop.ui.onboarding.resolveOnboardingScreen
 import com.lin0721.linmusic.desktop.ui.recognition.RecognitionDialog
 import com.lin0721.linmusic.desktop.ui.search.SearchDropdown
+import com.lin0721.linmusic.desktop.ui.share.CollectionShareCardDialog
 import com.lin0721.linmusic.desktop.ui.share.ShareCardDialog
 import com.lin0721.linmusic.desktop.ui.search.SearchDropdownState
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.track.CollectPromptHost
 import com.lin0721.linmusic.desktop.ui.track.LocalAlwaysShowLikedBadge
 import com.lin0721.linmusic.desktop.ui.track.LocalCurrentAccountPlatform
+import com.lin0721.linmusic.desktop.ui.track.LocalDesktopPreferences
+import com.lin0721.linmusic.desktop.ui.track.LocalShowSongVipBadge
 import com.lin0721.linmusic.desktop.ui.update.UpdateDialog
 import com.lin0721.linmusic.desktop.ui.update.openInBrowser
 import com.lin0721.linmusic.feature.library.ui.LibraryUiState
@@ -107,6 +112,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -185,11 +191,12 @@ fun WindowScope.MelodiaDesktopApp(
     }
     LaunchedEffect(state) {
         deps.sessionMonitor.expiredNotices.collect { notice ->
+            val common = AppI18n.current.common
             val nextProfile = notice.nextProfile
             if (nextProfile != null) {
-                state.showMessage("当前账户登录已过期，已切换至 ${nextProfile.nickname}")
+                state.showMessage(common.accountExpiredSwitched(nextProfile.nickname))
             } else {
-                state.showMessage("登录已过期，请重新登录")
+                state.showMessage(common.accountExpiredRelogin)
                 state.showLogin = true
             }
         }
@@ -197,12 +204,13 @@ fun WindowScope.MelodiaDesktopApp(
     LaunchedEffect(state) {
         deps.sessionMonitor.platformExpiredNotices.collect { notice ->
             if (notice.platform == MusicPlatform.KUGOU) {
+                val common = AppI18n.current.common
                 val nextAccount = notice.nextAccount
                 if (nextAccount != null) {
                     val nextName = nextAccount.nickname.ifBlank { nextAccount.effectivePlatformUid }
-                    state.showMessage("酷狗账号登录已过期，已切换至 $nextName")
+                    state.showMessage(common.kugouExpiredSwitched(nextName))
                 } else {
-                    state.showMessage("酷狗账号登录已过期，请重新登录")
+                    state.showMessage(common.kugouExpiredRelogin)
                     state.kugouLoginAddAccount = false
                     state.showKugouLogin = true
                 }
@@ -215,6 +223,19 @@ fun WindowScope.MelodiaDesktopApp(
                 state.goHomeAll()
             }
         }
+    }
+    LaunchedEffect(state) {
+        deps.userPreferences.currentPlatform
+            .distinctUntilChanged()
+            .drop(1)
+            .collect {
+                when (state.backStack.current) {
+                    is DesktopRoute.Profile,
+                    DesktopRoute.KugouProfile,
+                    is DesktopRoute.FollowList -> state.goHomeAll()
+                    else -> Unit
+                }
+            }
     }
     // 播放组件加载失败时启动就提示一次，之后每次尝试播放再提示
     LaunchedEffect(Unit) { controller.unavailableReason?.let { snackbarHostState.showSnackbar(it) } }
@@ -229,7 +250,7 @@ fun WindowScope.MelodiaDesktopApp(
     // 迷你播放器里未登录点喜欢：回到主窗口后提示并打开登录框
     LaunchedEffect(state) {
         loginRequests.collect {
-            state.showMessage("请先登录账号")
+            state.showMessage(AppI18n.current.playlist.toastLoginRequired)
             state.showLogin = true
         }
     }
@@ -249,7 +270,13 @@ fun WindowScope.MelodiaDesktopApp(
     val currentNavigator by rememberUpdatedState(navigator)
     LaunchedEffect(state) {
         KoinPlatform.getKoin().get<FontRepository>().fallbackEvents.collect { event ->
-            currentNavigator.showMessage("字体「${event.fontName ?: event.fontId}」加载失败（${event.reason}），已回退")
+            currentNavigator.showMessage(
+                AppI18n.current.common.fontFallbackToast(
+                    roleLabel = "",
+                    fontName = event.fontName ?: event.fontId,
+                    reason = event.reason
+                )
+            )
         }
     }
     LaunchedEffect(frameHost, state) {
@@ -263,9 +290,12 @@ fun WindowScope.MelodiaDesktopApp(
 
     val pluginLayouts by deps.plugins.layouts.collectAsState()
     val alwaysShowLikedBadge by deps.settingsPreferences.alwaysShowLikedBadge.collectAsState(initial = true)
+    val showSongVipBadge by deps.settingsPreferences.showSongVipBadge.collectAsState(initial = true)
     val pluginCards = remember(deps) { PluginCardContext(deps.playerCards, deps.pluginPages, DesktopPluginPageUi) }
     val currentAccountPlatform by deps.userPreferences.currentPlatform.collectAsState(MusicPlatform.NETEASE)
+    val windowDragArea = remember(this) { windowDragAreaOf(this) }
     CompositionLocalProvider(
+        LocalWindowDragArea provides windowDragArea,
         LocalCurrentAccountPlatform provides currentAccountPlatform,
         LocalDesktopNavigator provides navigator,
         LocalPlayerLayouts provides pluginLayouts.specs,
@@ -275,7 +305,9 @@ fun WindowScope.MelodiaDesktopApp(
         LocalDownloadedQualities provides deps.downloadedQualities,
         LocalListenTogetherViewModel provides deps.listenTogether,
         LocalCoverColorMemory provides deps.coverColorMemory,
-        LocalAlwaysShowLikedBadge provides alwaysShowLikedBadge
+        LocalAlwaysShowLikedBadge provides alwaysShowLikedBadge,
+        LocalShowSongVipBadge provides showSongVipBadge,
+        LocalDesktopPreferences provides deps.desktopPreferences
     ) {
         val scope = rememberCoroutineScope()
         val clipboardCheckJob = remember { JobRef() }
@@ -335,18 +367,22 @@ fun WindowScope.MelodiaDesktopApp(
                     is SongLinkTarget.Song -> {
                         val track = deps.playbackRepository.getSongDetail(target.id).firstOrNull()?.getOrNull()
                         if (track == null) {
-                            state.showMessage("这首歌打不开，可能已下架")
+                            state.showMessage(AppI18n.current.common.songUnavailable)
                             return@collect
                         }
-                        controller.playLinkTrack(track, "链接")
+                        controller.playLinkTrack(track, AppI18n.current.common.linkSourceLabel)
                     }
                     is SongLinkTarget.ExternalSong -> {
                         val item = deps.linkPreviewResolver.resolve(target)?.queueItem ?: target.toFallbackQueueItem()
                         if (item == null) {
-                            state.showMessage("暂不支持该链接或链接已失效")
+                            state.showMessage(AppI18n.current.common.unsupportedOrExpiredLink)
                             return@collect
                         }
-                        controller.playLinkQueueItem(item, "链接")
+                        controller.playLinkQueueItem(item, AppI18n.current.common.linkSourceLabel)
+                    }
+                    is SongLinkTarget.ExternalCollection -> {
+                        lyricsView.close()
+                        navigator.openExternalCollection(target)
                     }
                 }
             }
@@ -356,7 +392,9 @@ fun WindowScope.MelodiaDesktopApp(
             deps.pluginCommands.content.opens.collect { state.navigate(DesktopRoute.Playlist(it.id, it.title)) }
         }
         LaunchedEffect(deps) {
-            deps.pluginCommands.links.opens.collect { if (!openInBrowser(it)) currentNavigator.showMessage("无法打开浏览器") }
+            deps.pluginCommands.links.opens.collect {
+                if (!openInBrowser(it)) currentNavigator.showMessage(AppI18n.current.common.cannotOpenBrowser)
+            }
         }
         PluginConfirmDialog(deps.pluginCommands.confirmations)
         val titleBarBounds = remember { RectRef() }
@@ -395,6 +433,7 @@ fun WindowScope.MelodiaDesktopApp(
                 }
         ) {
             if (onboardingScreen == OnboardingScreenState.SHOWN) {
+                val appLanguage by deps.commonSettingsViewModel.appLanguage.collectAsState()
                 OnboardingScreen(
                     coverUrls = onboardingCovers,
                     isMaximized = isMaximized,
@@ -416,7 +455,9 @@ fun WindowScope.MelodiaDesktopApp(
                     onToggleMaximize = {
                         windowState.placement = if (isMaximized) WindowPlacement.Floating else WindowPlacement.Maximized
                     },
-                    onClose = onClose
+                    onClose = onClose,
+                    appLanguage = appLanguage,
+                    onLanguageChange = deps.commonSettingsViewModel::setAppLanguage
                 )
             } else if (onboardingScreen == OnboardingScreenState.HIDDEN) {
                 DragBadgeOverlayHost(Modifier.fillMaxSize()) {
@@ -532,7 +573,7 @@ private fun DesktopClipboardLinkBanner(
                 is SongLinkTarget.Song -> {
                     val readyTrack = readyPreview?.track
                     if (readyTrack != null) {
-                        controller.playLinkTrack(readyTrack, "链接")
+                        controller.playLinkTrack(readyTrack, AppI18n.current.common.linkSourceLabel)
                     } else {
                         deps.songLinkRequests.request(target)
                     }
@@ -541,7 +582,7 @@ private fun DesktopClipboardLinkBanner(
                     val item = readyPreview?.queueItem
                         ?: if (clipboardPreviewState is LinkPreviewState.Loading) null else target.toFallbackQueueItem()
                     if (item != null) {
-                        controller.playLinkQueueItem(item, "链接")
+                        controller.playLinkQueueItem(item, AppI18n.current.common.linkSourceLabel)
                     } else {
                         deps.songLinkRequests.request(target)
                     }
@@ -555,6 +596,10 @@ private fun DesktopClipboardLinkBanner(
                     lyricsView.close()
                     navigator.openArtist(target.id, readyPreview?.title.orEmpty())
                 }
+                is SongLinkTarget.ExternalCollection -> {
+                    lyricsView.close()
+                    navigator.openExternalCollection(target)
+                }
             }
         },
         onEnqueueNext = {
@@ -565,15 +610,15 @@ private fun DesktopClipboardLinkBanner(
                     val readyTrack = readyPreview?.track
                     if (readyTrack != null) {
                         controller.enqueueLinkTrackNext(readyTrack)
-                        state.showMessage("已添加至下一首播放")
+                        state.showMessage(AppI18n.current.playlist.toastAddedToPlayNext)
                     } else {
                         scope.launch {
                             val track = deps.playbackRepository.getSongDetail(target.id).firstOrNull()?.getOrNull()
                             if (track != null) {
                                 controller.enqueueLinkTrackNext(track)
-                                state.showMessage("已添加至下一首播放")
+                                state.showMessage(AppI18n.current.playlist.toastAddedToPlayNext)
                             } else {
-                                state.showMessage("这首歌打不开，可能已下架")
+                                state.showMessage(AppI18n.current.common.songUnavailable)
                             }
                         }
                     }
@@ -582,15 +627,15 @@ private fun DesktopClipboardLinkBanner(
                     val readyItem = readyPreview?.queueItem
                     if (readyItem != null) {
                         controller.enqueueLinkQueueItemNext(readyItem)
-                        state.showMessage("已添加至下一首播放")
+                        state.showMessage(AppI18n.current.playlist.toastAddedToPlayNext)
                     } else {
                         scope.launch {
                             val item = deps.linkPreviewResolver.resolve(target)?.queueItem ?: target.toFallbackQueueItem()
                             if (item != null) {
                                 controller.enqueueLinkQueueItemNext(item)
-                                state.showMessage("已添加至下一首播放")
+                                state.showMessage(AppI18n.current.playlist.toastAddedToPlayNext)
                             } else {
-                                state.showMessage("这首歌打不开，可能已下架")
+                                state.showMessage(AppI18n.current.common.songUnavailable)
                             }
                         }
                     }
@@ -672,6 +717,14 @@ private fun DesktopModalDialogsHost(state: DesktopAppState, deps: DesktopAppDepe
             onDismiss = { state.showRecognition = false }
         )
     }
+    state.collectionShareTarget?.let { info ->
+        CollectionShareCardDialog(
+            info = info,
+            settingsPreferences = deps.settingsPreferences,
+            songLinkRequests = deps.songLinkRequests,
+            onDismiss = { state.collectionShareTarget = null }
+        )
+    }
     state.shareCardTarget?.let { target ->
         ShareCardDialog(
             initialKind = target.kind,
@@ -734,7 +787,7 @@ private fun DesktopLoginDialogsHost(
                 state.kugouLoginAddAccount = false
                 appScope.launch { deps.userPreferences.setOnboardingCompleted() }
                 val name = account.nickname.ifBlank { account.effectivePlatformUid }
-                state.showMessage("酷狗账号 $name 登录成功")
+                state.showMessage(AppI18n.current.common.kugouLoggedInToast(name))
             },
             onDismiss = {
                 state.showKugouLogin = false

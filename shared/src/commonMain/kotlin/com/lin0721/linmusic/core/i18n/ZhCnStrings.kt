@@ -1,14 +1,53 @@
 package com.lin0721.linmusic.core.i18n
 
+import com.lin0721.linmusic.core.i18n.strings.ArtistStrings
+import com.lin0721.linmusic.core.i18n.strings.AuthUiStrings
+import com.lin0721.linmusic.core.i18n.strings.CloudStrings
 import com.lin0721.linmusic.core.i18n.strings.CommonStrings
+import com.lin0721.linmusic.core.i18n.strings.ConnectivityStrings
+import com.lin0721.linmusic.core.i18n.strings.CoreUiStrings
+import com.lin0721.linmusic.core.i18n.strings.DesktopStrings
+import com.lin0721.linmusic.core.i18n.strings.DownloadStrings
 import com.lin0721.linmusic.core.i18n.strings.ErrorStrings
+import com.lin0721.linmusic.core.i18n.strings.ExploreStrings
+import com.lin0721.linmusic.core.i18n.strings.HomeStrings
+import com.lin0721.linmusic.core.i18n.strings.LibraryStrings
+import com.lin0721.linmusic.core.i18n.strings.LocalMusicStrings
 import com.lin0721.linmusic.core.i18n.strings.NavStrings
+import com.lin0721.linmusic.core.i18n.strings.PlayerStrings
+import com.lin0721.linmusic.core.i18n.strings.PlaylistStrings
+import com.lin0721.linmusic.core.i18n.strings.PodcastStrings
+import com.lin0721.linmusic.core.i18n.strings.RecognitionStrings
+import com.lin0721.linmusic.core.i18n.strings.SearchStrings
+import com.lin0721.linmusic.core.i18n.strings.SettingsDetailStrings
 import com.lin0721.linmusic.core.i18n.strings.SettingsSearchEntryText
 import com.lin0721.linmusic.core.i18n.strings.SettingsStrings
 import com.lin0721.linmusic.core.i18n.strings.SettingsSubMenuText
+import com.lin0721.linmusic.core.i18n.strings.SocialStrings
+import com.lin0721.linmusic.core.i18n.strings.SourceStrings
 import com.lin0721.linmusic.core.i18n.strings.SystemStrings
 
 object ZhCnStrings : MelodiaStrings {
+
+    override val settingsDetail: SettingsDetailStrings = ZhCnSettingsDetailStrings
+    override val home: HomeStrings = ZhCnHomeStrings
+    override val library: LibraryStrings = ZhCnLibraryStrings
+    override val search: SearchStrings = ZhCnSearchStrings
+    override val playlist: PlaylistStrings = ZhCnPlaylistStrings
+    override val artist: ArtistStrings = ZhCnArtistStrings
+    override val podcast: PodcastStrings = ZhCnPodcastStrings
+    override val explore: ExploreStrings = ZhCnExploreStrings
+    override val player: PlayerStrings = ZhCnPlayerStrings
+    override val social: SocialStrings = ZhCnSocialStrings
+    override val localMusic: LocalMusicStrings = ZhCnLocalMusicStrings
+    override val download: DownloadStrings = ZhCnDownloadStrings
+    override val cloud: CloudStrings = ZhCnCloudStrings
+    override val recognition: RecognitionStrings = ZhCnRecognitionStrings
+    override val source: SourceStrings = ZhCnSourceStrings
+    override val connectivity: ConnectivityStrings = ZhCnConnectivityStrings
+    override val auth: AuthUiStrings = ZhCnAuthUiStrings
+    override val coreUi: CoreUiStrings = ZhCnCoreUiStrings
+    override val desktop: DesktopStrings = ZhCnDesktopStrings
 
     override val common: CommonStrings = object : CommonStrings {
         override val appName = "Melodia"
@@ -30,12 +69,18 @@ object ZhCnStrings : MelodiaStrings {
         override val loading = "加载中…"
         override val unknownTitle = "未知歌名"
         override val unknownArtist = "未知歌手"
+        override val unknownSong = "未知歌曲"
+        override val unknownAlbum = "未知专辑"
+        override val unknownPlaylist = "未知歌单"
         override val noData = "暂无数据"
 
         override val cannotOpenBrowser = "无法打开浏览器"
         override val unsupportedOrExpiredLink = "暂不支持该链接或链接已失效"
         override val songUnavailable = "这首歌打不开，可能已下架"
         override val linkSourceLabel = "链接"
+        override val linkFallbackKugouTrack = "酷狗单曲"
+        override val linkFallbackQqTrack = "QQ 音乐单曲"
+        override val linkFallbackNeteaseTrack = "网易云单曲"
         override val overlayPermissionRequiredForDesktopLyric = "请开启悬浮窗权限以显示桌面歌词"
 
         override val clipboardResolvingSubtitle = "正在解析…"
@@ -78,6 +123,15 @@ object ZhCnStrings : MelodiaStrings {
         override val skinNoWritePermission = "没有写入所选位置的权限"
         override val skinExported = "已导出当前主题"
         override val skinExportFailed = "导出失败"
+        override val skinDefaultExportName = "我的主题"
+
+        override val fontFallbackSystemUnavailable = "系统字体不可用或已被卸载"
+        override val fontFallbackMissingOrDeleted = "字体不存在或已被删除"
+        override val fontFallbackLoadFailed = "字体文件丢失或加载失败"
+
+        override fun linkSongCount(count: Int) = "$count 首"
+        override fun linkArtistSongCount(count: Int) = "$count 首单曲"
+        override fun linkArtistAlbumCount(count: Int) = "$count 张专辑"
 
         override fun fontFallbackToast(roleLabel: String, fontName: String, reason: String) =
             "${roleLabel}字体「${fontName}」${reason}，已回退"
@@ -110,6 +164,25 @@ object ZhCnStrings : MelodiaStrings {
         override fun loginPlatform(platformName: String) = "登录$platformName"
 
         override fun onboardingAccountLimitReached(maxAccounts: Int) = "最多只能登录 $maxAccounts 个账户"
+
+        override fun batchDownloadResult(
+            enqueuedCount: Int,
+            skippedCount: Int,
+            queuedCount: Int,
+            isPodcast: Boolean
+        ): String {
+            val unit = if (isPodcast) "期" else "首"
+            val noun = if (isPodcast) "节目" else "歌曲"
+            val notes = buildList {
+                if (skippedCount > 0) add("跳过 $skippedCount ${unit}已下载")
+                if (queuedCount > 0) add("$queuedCount ${unit}已在队列中")
+            }.joinToString("，")
+            return when {
+                enqueuedCount == 0 && notes.isNotEmpty() -> "没有需要下载的$noun：$notes"
+                notes.isNotEmpty() -> "已将 $enqueuedCount $unit${noun}加入下载队列，$notes"
+                else -> "已将 $enqueuedCount $unit${noun}加入下载队列"
+            }
+        }
     }
 
     override val error: ErrorStrings = object : ErrorStrings {
@@ -340,6 +413,8 @@ object ZhCnStrings : MelodiaStrings {
         override val systemClipboardLinkSubtitle = "切回应用时识别剪贴板中的网易云歌曲、歌单、专辑或歌手链接"
         override val systemImmersiveTitle = "全局沉浸"
         override val systemImmersiveSubtitle = "隐藏系统状态栏与导航栏，边缘滑动呼出"
+        override val systemEdgeToEdgeCardsTitle = "卡片延伸至手势条"
+        override val systemEdgeToEdgeCardsSubtitle = "播放面板展开时，内容延伸到底部小白条下方"
 
         override val searchEntries: List<SettingsSearchEntryText> = listOf(
             SettingsSearchEntryText("account_accounts", "ACCOUNT", 0, "账号", "网易云 酷狗 kugou 多平台 账号 切换 添加 退出登录 游客"),
@@ -430,12 +505,13 @@ object ZhCnStrings : MelodiaStrings {
             SettingsSearchEntryText("system_car_mode", "SYSTEM", 1, "车载模式蓝牙自动启动", "蓝牙 车机 自动播放"),
             SettingsSearchEntryText("system_clipboard_link", "SYSTEM", 1, "自动识别剪贴板链接", "剪贴板 链接 外链 网易云 歌曲 歌单 专辑 歌手"),
             SettingsSearchEntryText("system_immersive", "SYSTEM", 2, "全局沉浸", "状态栏 导航栏 全屏 平板"),
+            SettingsSearchEntryText("system_edge_to_edge_cards", "SYSTEM", 2, "卡片延伸至手势条", "小白条 手势条 导航栏 底部 延伸 平板"),
             SettingsSearchEntryText("system_plugins", "SYSTEM", 3, "插件", "扩展 命令 插件页面 目录"),
 
             SettingsSearchEntryText("about_check_update", "ABOUT", 0, "检查更新", "版本 github 测试版 beta 自动检查"),
             SettingsSearchEntryText("about_repo", "ABOUT", 1, "项目地址", "github 仓库 源码"),
             SettingsSearchEntryText("about_qq_group", "ABOUT", 1, "QQ 交流群", "qq 群号 反馈 加群"),
-            SettingsSearchEntryText("about_licenses", "ABOUT", 1, "开源协议", "license mit libusb"),
+            SettingsSearchEntryText("about_licenses", "ABOUT", 1, "开源协议", "license gpl gplv3 libusb"),
             SettingsSearchEntryText("about_log_level", "ABOUT", 2, "日志级别", "诊断 调试"),
             SettingsSearchEntryText("about_export_logs", "ABOUT", 2, "导出并分享日志", "反馈 故障"),
             SettingsSearchEntryText("about_credits", "ABOUT", 3, "特别感谢", "致谢 开源项目")
