@@ -76,6 +76,11 @@ class DownloadsViewModel(
         playerManager.playQueue(queue, startIndex, strings.playContextDownloaded)
     }
 
+    fun addToPlayNext(record: DownloadRecord) {
+        playerManager.addToPlayNext(listOf(record.toQueueItem()))
+        viewModelScope.launch { _toastEvent.emit(AppI18n.current.playlist.toastAddedToPlayNext) }
+    }
+
     private fun DownloadRecord.toQueueItem() = QueueItem(
         songId = songId,
         title = displayName(),

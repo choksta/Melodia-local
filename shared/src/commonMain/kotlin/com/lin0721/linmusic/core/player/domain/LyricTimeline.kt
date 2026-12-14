@@ -130,11 +130,21 @@ private fun normalizeWordWindow(line: LyricLine): LyricLine {
     return if (last > first) line.retime(first, last) else line
 }
 
-private fun LyricLine.retime(start: Long, end: Long): LyricLine = copy(
-    timeMs = start,
-    durationMs = (end - start).coerceAtLeast(0L),
-    words = words.map { it.copy(startOffsetMs = it.startOffsetMs + timeMs - start) }
-)
+private fun LyricLine.retime(start: Long, end: Long): LyricLine {
+    val shift = timeMs - start
+    return copy(
+        timeMs = start,
+        durationMs = (end - start).coerceAtLeast(0L),
+        words = words.map { word ->
+            word.copy(
+                startOffsetMs = word.startOffsetMs + shift,
+                ruby = if (word.ruby.isEmpty()) word.ruby else {
+                    word.ruby.map { seg -> seg.copy(startOffsetMs = seg.startOffsetMs + shift) }
+                }
+            )
+        }
+    )
+}
 
 private fun LyricLine.endMs(): Long = if (durationMs > 0 && timeMs <= Long.MAX_VALUE - durationMs) {
     timeMs + durationMs

@@ -298,7 +298,8 @@ fun FullScreenLyricsRow(
                         else -> Alignment.Start
                     }
                 ) {
-                    if (isCurrent && background.words.isNotEmpty()) {
+                    val hasRuby = remember(background) { background.words.any { it.ruby.isNotEmpty() } }
+                    if (background.words.isNotEmpty() && (isCurrent || hasRuby)) {
                         KaraokeLyricRow(
                             line = background,
                             currentPositionProvider = currentPositionProvider,

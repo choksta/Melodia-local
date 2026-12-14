@@ -69,6 +69,10 @@ class ListenDataViewModel(
         playerManager.playQueue(queue, index, "听歌数据")
     }
 
+    fun addToPlayNext(songId: Long, name: String, artistName: String, coverUrl: String) {
+        playerManager.addToPlayNext(listOf(QueueItem(songId, name, artistName, coverUrl)))
+    }
+
     // 亮点卡点播。报告块不带歌手信息，能在排行里找到就走排行那条完整数据
     fun playHighlight(songId: Long) {
         val content = _uiState.value.content as? ListenDataContent.Period ?: return

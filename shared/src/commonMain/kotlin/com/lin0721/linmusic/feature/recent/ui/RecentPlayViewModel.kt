@@ -383,15 +383,20 @@ class RecentPlayViewModel(
         val state = _uiState.value as? RecentPlayUiState.Success ?: return
         if (state.songs.isEmpty()) return
 
-        val queueItems = state.songs.map { item ->
-            item.unified?.let { QueueItem.fromUnified(it) } ?: QueueItem(
-                songId = item.track.id,
-                title = item.track.name,
-                artist = item.track.ar.joinToString(" / ") { artist -> artist.name },
-                coverUrl = item.track.al.picUrl
-            )
-        }
+        val queueItems = state.songs.map { it.toQueueItem() }
         val startIndex = state.songs.indexOfFirst { it.track.id == song.track.id }.coerceAtLeast(0)
         playerManager.playQueue(queueItems, startIndex, "最近播放")
     }
+
+    fun addToPlayNext(song: RecentSong) {
+        playerManager.addToPlayNext(listOf(song.toQueueItem()))
+    }
+
+    private fun RecentSong.toQueueItem(): QueueItem =
+        unified?.let { QueueItem.fromUnified(it) } ?: QueueItem(
+            songId = track.id,
+            title = track.name,
+            artist = track.ar.joinToString(" / ") { artist -> artist.name },
+            coverUrl = track.al.picUrl
+        )
 }

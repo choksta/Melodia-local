@@ -60,7 +60,20 @@ data class HomeResourceDto(
 
 @Serializable
 data class HomeResourceExtInfoDto(
-    val djProgram: HomeDjProgramDto? = null
+    val djProgram: HomeDjProgramDto? = null,
+    val artists: List<HomeArtistDto> = emptyList(),
+    val songData: HomeSongDataDto? = null
+)
+
+@Serializable
+data class HomeSongDataDto(
+    val artists: List<HomeArtistDto> = emptyList()
+)
+
+@Serializable
+data class HomeArtistDto(
+    val id: Long = 0,
+    val name: String = ""
 )
 
 @Serializable

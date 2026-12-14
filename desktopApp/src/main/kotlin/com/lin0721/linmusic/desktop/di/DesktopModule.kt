@@ -497,7 +497,7 @@ val desktopViewModelModule = module {
     single { KugouFollowNewViewModel(get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
     factory { KugouCategoryPlaylistsViewModel(get(), get(), get(), getOrNull()) }
     factoryOf(::StyleDetailViewModel)
-    factory { DailyRecommendViewModel(get(), get(), get(), get(), get(), getOrNull()) }
+    factory { DailyRecommendViewModel(get(), get(), get(), get(), get(), getOrNull(), artistAvatarResolver = getOrNull()) }
     singleOf(::PodcastHomeViewModel)
     factoryOf(::PodcastSubscribedViewModel)
     factoryOf(::PodcastCategoryViewModel)
@@ -570,7 +570,9 @@ val desktopViewModelModule = module {
             songQualityCache = getOrNull(),
             platformSearchRouter = getOrNull(),
             platformArtistRouter = getOrNull(),
-            libraryListStore = getOrNull()
+            libraryListStore = getOrNull(),
+            artistAvatarResolver = getOrNull(),
+            platformAlbumRepository = getOrNull()
         )
     }
     factoryOf(::PlaylistCategoryViewModel)
@@ -608,10 +610,37 @@ val desktopViewModelModule = module {
             settingsPreferences = getOrNull(),
             platformDiscoverRouter = getOrNull(),
             playlistContentStore = getOrNull(),
-            libraryListStore = getOrNull()
+            libraryListStore = getOrNull(),
+            artistAvatarResolver = getOrNull()
         )
     }
-    singleOf(::PlayerViewModel)
+    // 参数达到 Koin 构造引用的 22 个上限，显式列出避免后续新增参数静默置空
+    single {
+        PlayerViewModel(
+            loadLikedSongIdsUseCase = get(),
+            networkStateProvider = get(),
+            playerRepository = get(),
+            playbackRepository = get(),
+            artistRepository = get(),
+            commentRepository = get(),
+            songLikeRepository = get(),
+            songCollectDelegate = get(),
+            playerManager = get(),
+            userPreferences = get(),
+            settingsPreferences = get(),
+            resourceProvider = get(),
+            songDownloadManager = get(),
+            lyricsResolver = get(),
+            podcastPlayer = get(),
+            qqSongIdResolver = get(),
+            platformCommentRouter = getOrNull(),
+            platformDiscoverRouter = getOrNull(),
+            kugouArtistService = getOrNull(),
+            kugouTrackLinkResolver = getOrNull(),
+            libraryListStore = getOrNull(),
+            artistAvatarResolver = getOrNull()
+        )
+    }
     singleOf(::ListenTogetherViewModel)
     factoryOf(::RoomSongPickerViewModel)
     factoryOf(::MessageViewModel)

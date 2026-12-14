@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,14 +26,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +49,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -228,17 +237,49 @@ private fun SearchField(
                 modifier = Modifier.weight(1f)
             )
         } else {
+            // 使用 TextFieldState 驱动单行输入，避免旧版 BasicTextField 拖动手柄被裁剪在可见边界内而无法带动长文本滚动
+            val textFieldState = remember {
+                TextFieldState(initialText = query, initialSelection = TextRange(query.length))
+            }
+            val pendingLocalQueries = remember { ArrayDeque<String>() }
+            val latestQuery by rememberUpdatedState(query)
+            val latestOnQueryChange by rememberUpdatedState(onQueryChange)
+
+            LaunchedEffect(textFieldState) {
+                snapshotFlow { textFieldState.text.toString() }
+                    .collect { text ->
+                        if (text != latestQuery) {
+                            pendingLocalQueries.addLast(text)
+                            latestOnQueryChange(text)
+                        }
+                    }
+            }
+
+            LaunchedEffect(query) {
+                reconcileExternalQuery(
+                    state = textFieldState,
+                    externalQuery = query,
+                    pendingLocalQueries = pendingLocalQueries
+                )
+            }
+
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
+                state = textFieldState,
                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-                decorationBox = { inner ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) {
+                onKeyboardAction = {
+                    val currentText = textFieldState.text.toString()
+                    if (currentText != latestQuery) latestOnQueryChange(currentText)
+                    onSubmit()
+                },
+                lineLimits = TextFieldLineLimits.SingleLine,
+                decorator = { inner ->
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (textFieldState.text.isEmpty()) {
                             Text(
                                 text = placeholder,
                                 color = hintColor,
@@ -252,15 +293,20 @@ private fun SearchField(
                 },
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .focusRequester(focusRequester)
                     .onFocusChanged { if (it.isFocused) onFieldFocused() }
             )
             AnimatedVisibility(
-                visible = query.isNotEmpty(),
+                visible = textFieldState.text.isNotEmpty(),
                 enter = fadeIn(uiTween(150)),
                 exit = fadeOut(uiTween(150))
             ) {
-                MelodiaIconButton(onClick = { onQueryChange("") }) {
+                MelodiaIconButton(
+                    onClick = {
+                        textFieldState.clearText()
+                    }
+                ) {
                     Icon(
                         MelodiaIcons.Close,
                         contentDescription = S.search.clearSearchBoxDesc,
@@ -271,4 +317,20 @@ private fun SearchField(
             }
         }
     }
+}
+
+// 区分本地输入回传与外部主动改写，避免快速连打时旧值回滚或打断本地选区
+internal fun reconcileExternalQuery(
+    state: TextFieldState,
+    externalQuery: String,
+    pendingLocalQueries: ArrayDeque<String>
+) {
+    val echoedIndex = pendingLocalQueries.indexOf(externalQuery)
+    if (echoedIndex >= 0) {
+        repeat(echoedIndex + 1) { pendingLocalQueries.removeFirst() }
+        return
+    }
+    pendingLocalQueries.clear()
+    if (state.text.toString() == externalQuery) return
+    state.setTextAndPlaceCursorAtEnd(externalQuery)
 }

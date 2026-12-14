@@ -43,7 +43,8 @@ sealed interface HomeCard {
         override val id: Long,
         override val title: String,
         override val coverUrl: String,
-        override val caption: String
+        override val caption: String,
+        val artist: String = ""
     ) : HomeCard
 
     // 播客单集。id 是节目 id 仅供 key 用，播放走 songId

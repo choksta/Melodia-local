@@ -145,7 +145,7 @@
 
                 <data
                     android:scheme="https"
-                    android:host="rinchao0721.github.io"
+                    android:host="shuigongyu.github.io"
                     android:pathPrefix="/Melodia/share" />
             </intent-filter>
 

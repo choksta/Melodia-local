@@ -11,11 +11,17 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.platform.repository.ArtistAvatarKey
 import com.lin0721.linmusic.core.ui.theme.BottomSheetShape
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
@@ -35,10 +41,22 @@ fun ArtistPickerSheet(
     artists: List<ArtistPickerEntry>,
     onArtistClick: (Long) -> Unit,
     onDismiss: () -> Unit,
-    onArtistEntityClick: ((String) -> Unit)? = null
+    onArtistEntityClick: ((String) -> Unit)? = null,
+    resolveAvatars: (suspend (List<ArtistAvatarKey>) -> Map<String, String>)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    var resolvedAvatars by remember(artists) { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    LaunchedEffect(artists, resolveAvatars) {
+        val resolver = resolveAvatars ?: return@LaunchedEffect
+        val missingKeys = artists
+            .filter { it.avatarUrl.isNullOrBlank() }
+            .map { ArtistAvatarKey(id = it.id, entityId = it.entityId) }
+        if (missingKeys.isNotEmpty()) {
+            resolvedAvatars = resolver(missingKeys)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -66,7 +84,8 @@ fun ArtistPickerSheet(
                     data = EntityRowData(
                         id = artist.id,
                         title = artist.name,
-                        coverUrl = artist.avatarUrl,
+                        coverUrl = artist.avatarUrl?.takeIf { it.isNotBlank() }
+                            ?: resolvedAvatars[ArtistAvatarKey(artist.id, artist.entityId).stableKey()],
                         coverShape = EntityCoverShape.Circle
                     ),
                     onClick = {

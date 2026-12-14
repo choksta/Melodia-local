@@ -163,7 +163,8 @@ fun LocalSongsScreen(
                                     if (state.isSelectionMode) viewModel.toggleSelected(track)
                                     else viewModel.playTracks(list, start = track)
                                 },
-                                onMoreClick = { coverUrl -> viewModel.openTrackMenu(track, list, coverUrl) }
+                                onMoreClick = { coverUrl -> viewModel.openTrackMenu(track, list, coverUrl) },
+                                onSwipeToQueue = { viewModel.playNext(track) }
                             )
                         }
                     }

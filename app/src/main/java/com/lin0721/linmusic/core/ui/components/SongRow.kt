@@ -153,6 +153,7 @@ fun SongRow(
     bottomSlot: (@Composable ColumnScope.() -> Unit)? = null,
     // 歌手行尾部内联附加内容，保持歌曲行严格两行高度
     subtitleTrailingSlot: (@Composable RowScope.() -> Unit)? = null,
+    onSwipeToQueue: (() -> Unit)? = null,
     trailingSlot: @Composable RowScope.() -> Unit = {}
 ) {
     // 平板 Expanded 断点下行高/封面/字号统一加码，结构不变
@@ -195,152 +196,157 @@ fun SongRow(
         Modifier.clickable(enabled = enabled, onClick = onClick)
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (enabled) 1f else DISABLED_ROW_ALPHA)
-            .then(clickModifier)
-            .padding(horizontal = MelodiaSpacing.md, vertical = densityScaled(verticalPadding)),
-        verticalAlignment = Alignment.CenterVertically
+    SwipeToQueueContainer(
+        enabled = enabled && selectionChecked == null && onSwipeToQueue != null,
+        onSwipeToQueue = { onSwipeToQueue?.invoke() }
     ) {
-        // 退出动画期间 selectionChecked 已为 null，保留最后的勾选态避免复选框收起时闪一下
-        var lastChecked by remember { mutableStateOf(false) }
-        if (selectionChecked != null) lastChecked = selectionChecked
-        AnimatedVisibility(
-            visible = selectionChecked != null,
-            enter = expandHorizontally(uiTween(SELECTION_ANIM_MS)) + fadeIn(uiTween(SELECTION_ANIM_MS)),
-            exit = shrinkHorizontally(uiTween(SELECTION_ANIM_MS)) + fadeOut(uiTween(SELECTION_ANIM_MS))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else DISABLED_ROW_ALPHA)
+                .then(clickModifier)
+                .padding(horizontal = MelodiaSpacing.md, vertical = densityScaled(verticalPadding)),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(
-                checked = lastChecked,
-                onCheckedChange = null,
-                modifier = Modifier.padding(end = MelodiaSpacing.md)
-            )
-        }
-        if (index != null) {
-            // 按 sp 换算，系统字号放大时序号列跟着变宽
-            val indexMinWidth = with(LocalDensity.current) { max(28.dp, (indexDigits * 9 + 8).sp.toDp()) }
-            Text(
-                text = index.toString(),
-                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.widthIn(min = indexMinWidth),
-                textAlign = TextAlign.Start
-            )
-        }
-
-        SongRowCover(
-            coverUrl = data.coverUrl,
-            contentDescription = data.title,
-            modifier = Modifier.size(coverSize).clip(coverShape)
-        )
-        Spacer(Modifier.width(coverSpacing))
-
-        val downloadPreferences: DownloadPreferences = koinInject()
-        val qualitySongId = data.qualitySongId?.takeIf { it > 0 && data.platform == null }
-        val downloadBadgeRecord = if (showDownloadBadge) rememberVerifiedDownloadRecord(downloadPreferences, data.id) else null
-        val qualityDownloadRecord = when {
-            qualitySongId == null -> null
-            showDownloadBadge && qualitySongId == data.id -> downloadBadgeRecord
-            else -> rememberVerifiedDownloadRecord(downloadPreferences, qualitySongId)
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isActive) {
-                    PlayingEqualizerBars(color = MaterialTheme.colorScheme.primary, animate = isPlaying)
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(
-                    text = data.title,
-                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = titleFontSize,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .then(if (copyable && enabled) Modifier.copyOnLongClick(data.title, S.coreUi.copyLabelTitle, onClick) else Modifier)
+            // 退出动画期间 selectionChecked 已为 null，保留最后的勾选态避免复选框收起时闪一下
+            var lastChecked by remember { mutableStateOf(false) }
+            if (selectionChecked != null) lastChecked = selectionChecked
+            AnimatedVisibility(
+                visible = selectionChecked != null,
+                enter = expandHorizontally(uiTween(SELECTION_ANIM_MS)) + fadeIn(uiTween(SELECTION_ANIM_MS)),
+                exit = shrinkHorizontally(uiTween(SELECTION_ANIM_MS)) + fadeOut(uiTween(SELECTION_ANIM_MS))
+            ) {
+                Checkbox(
+                    checked = lastChecked,
+                    onCheckedChange = null,
+                    modifier = Modifier.padding(end = MelodiaSpacing.md)
                 )
-                if (showsPlatformBadge(data.platform)) {
-                    Spacer(Modifier.width(6.dp))
-                    PlatformSourceTag(data.platform)
-                } else if (data.isVip && LocalShowSongVipBadge.current) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
+            }
+            if (index != null) {
+                // 按 sp 换算，系统字号放大时序号列跟着变宽
+                val indexMinWidth = with(LocalDensity.current) { max(28.dp, (indexDigits * 9 + 8).sp.toDp()) }
+                Text(
+                    text = index.toString(),
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.widthIn(min = indexMinWidth),
+                    textAlign = TextAlign.Start
+                )
+            }
+
+            SongRowCover(
+                coverUrl = data.coverUrl,
+                contentDescription = data.title,
+                modifier = Modifier.size(coverSize).clip(coverShape)
+            )
+            Spacer(Modifier.width(coverSpacing))
+
+            val downloadPreferences: DownloadPreferences = koinInject()
+            val qualitySongId = data.qualitySongId?.takeIf { it > 0 && data.platform == null }
+            val downloadBadgeRecord = if (showDownloadBadge) rememberVerifiedDownloadRecord(downloadPreferences, data.id) else null
+            val qualityDownloadRecord = when {
+                qualitySongId == null -> null
+                showDownloadBadge && qualitySongId == data.id -> downloadBadgeRecord
+                else -> rememberVerifiedDownloadRecord(downloadPreferences, qualitySongId)
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isActive) {
+                        PlayingEqualizerBars(color = MaterialTheme.colorScheme.primary, animate = isPlaying)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = data.title,
+                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = titleFontSize,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(3.dp))
-                            .border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary), RoundedCornerShape(3.dp))
-                            .padding(horizontal = MelodiaSpacing.xs, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = "VIP",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 10.sp
-                        )
+                            .weight(1f, fill = false)
+                            .then(if (copyable && enabled) Modifier.copyOnLongClick(data.title, S.coreUi.copyLabelTitle, onClick) else Modifier)
+                    )
+                    if (showsPlatformBadge(data.platform)) {
+                        Spacer(Modifier.width(6.dp))
+                        PlatformSourceTag(data.platform)
+                    } else if (data.isVip && LocalShowSongVipBadge.current) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(3.dp))
+                                .border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary), RoundedCornerShape(3.dp))
+                                .padding(horizontal = MelodiaSpacing.xs, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "VIP",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 10.sp
+                            )
+                        }
                     }
                 }
-            }
-            Spacer(Modifier.height(MelodiaSpacing.xxs))
-            val effectiveLocalLevel = if (data.platform == null) data.localQualityLevel else null
-            val qualityBadge = rememberSongQualityBadge(
-                cache = koinInject<SongQualityCache>(),
-                songId = qualitySongId,
-                exactLevel = data.maxBrLevel,
-                downloadedLevel = qualityDownloadRecord?.quality,
-                localLevel = effectiveLocalLevel
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AnimatedSongQualityBadge(qualityBadge)
-                Text(
-                    text = data.artist,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = artistFontSize,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .then(
-                            when {
-                                copyable && enabled -> Modifier.copyOnLongClick(data.copyArtist ?: data.artist, S.coreUi.copyLabelArtist, onArtistClick ?: onClick)
-                                onArtistClick != null && enabled -> Modifier.clickable { onArtistClick() }
-                                else -> Modifier
-                            }
-                        )
+                Spacer(Modifier.height(MelodiaSpacing.xxs))
+                val effectiveLocalLevel = if (data.platform == null) data.localQualityLevel else null
+                val qualityBadge = rememberSongQualityBadge(
+                    cache = koinInject<SongQualityCache>(),
+                    songId = qualitySongId,
+                    exactLevel = data.maxBrLevel,
+                    downloadedLevel = qualityDownloadRecord?.quality,
+                    localLevel = effectiveLocalLevel
                 )
-                subtitleTrailingSlot?.invoke(this)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedSongQualityBadge(qualityBadge)
+                    Text(
+                        text = data.artist,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = artistFontSize,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .then(
+                                when {
+                                    copyable && enabled -> Modifier.copyOnLongClick(data.copyArtist ?: data.artist, S.coreUi.copyLabelArtist, onArtistClick ?: onClick)
+                                    onArtistClick != null && enabled -> Modifier.clickable { onArtistClick() }
+                                    else -> Modifier
+                                }
+                            )
+                    )
+                    subtitleTrailingSlot?.invoke(this)
+                }
+                bottomSlot?.invoke(this)
             }
-            bottomSlot?.invoke(this)
-        }
 
-        if (data.durationText != null) {
-            Text(
-                text = data.durationText,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                style = melodiaNumberStyle(),
-                modifier = Modifier.padding(start = MelodiaSpacing.sm)
-            )
-        }
+            if (data.durationText != null) {
+                Text(
+                    text = data.durationText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    style = melodiaNumberStyle(),
+                    modifier = Modifier.padding(start = MelodiaSpacing.sm)
+                )
+            }
 
-        if (downloadBadgeRecord != null) {
-            val fuzzy = downloadBadgeRecord.fuzzyMatched
-            Icon(
-                if (fuzzy) MelodiaIcons.DownloadedFuzzy else MelodiaIcons.Downloaded,
-                contentDescription = if (fuzzy) S.coreUi.downloadedFuzzyDesc else S.coreUi.downloadedDesc,
-                tint = if (fuzzy) FuzzyMatchedTint else MelodiaColors.Success,
-                modifier = Modifier
-                    .padding(start = MelodiaSpacing.xs)
-                    .size(16.dp)
-            )
-        }
+            if (downloadBadgeRecord != null) {
+                val fuzzy = downloadBadgeRecord.fuzzyMatched
+                Icon(
+                    if (fuzzy) MelodiaIcons.DownloadedFuzzy else MelodiaIcons.Downloaded,
+                    contentDescription = if (fuzzy) S.coreUi.downloadedFuzzyDesc else S.coreUi.downloadedDesc,
+                    tint = if (fuzzy) FuzzyMatchedTint else MelodiaColors.Success,
+                    modifier = Modifier
+                        .padding(start = MelodiaSpacing.xs)
+                        .size(16.dp)
+                )
+            }
 
-        trailingSlot()
+            trailingSlot()
+        }
     }
 }
 
@@ -469,7 +475,8 @@ fun DraggableSongRow(
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onSwipeToQueue: (() -> Unit)? = null
 ) {
     val liftSpec = uiSpring<Dp>(stiffness = Spring.StiffnessMediumLow)
     val elevation by animateDpAsState(
@@ -492,125 +499,130 @@ fun DraggableSongRow(
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (isLifted) Modifier
-                    .zIndex(1f)
-                    .graphicsLayer { translationY = dragOffsetY }
-                    .themedShadow(elevation, RoundedCornerShape(8.dp))
-                else Modifier
-            )
-            .background(bgColor)
-            .clickable(onClick = onClick)
-            .padding(start = 20.dp, end = MelodiaSpacing.sm, top = MelodiaSpacing.sm, bottom = MelodiaSpacing.sm)
-            .then(if (isPlayed) Modifier.alpha(0.5f) else Modifier),
-        verticalAlignment = Alignment.CenterVertically
+    SwipeToQueueContainer(
+        enabled = enabled && !isLifted && onSwipeToQueue != null,
+        onSwipeToQueue = { onSwipeToQueue?.invoke() }
     ) {
-        Box(modifier = Modifier.size(44.dp)) {
-            SongRowCover(
-                coverUrl = data.coverUrl,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(RadiusCompact))
-            )
-            if (isCurrent) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(RadiusCompact))
-                        .background(Color.Black.copy(alpha = 0.4f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        if (isPlaying) MelodiaIcons.Recognition else MelodiaIcons.Play,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isLifted) Modifier
+                        .zIndex(1f)
+                        .graphicsLayer { translationY = dragOffsetY }
+                        .themedShadow(elevation, RoundedCornerShape(8.dp))
+                    else Modifier
+                )
+                .background(bgColor)
+                .clickable(onClick = onClick)
+                .padding(start = 20.dp, end = MelodiaSpacing.sm, top = MelodiaSpacing.sm, bottom = MelodiaSpacing.sm)
+                .then(if (isPlayed) Modifier.alpha(0.5f) else Modifier),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.size(44.dp)) {
+                SongRowCover(
+                    coverUrl = data.coverUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(RadiusCompact))
+                )
+                if (isCurrent) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(RadiusCompact))
+                            .background(Color.Black.copy(alpha = 0.4f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (isPlaying) MelodiaIcons.Recognition else MelodiaIcons.Play,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
-        }
 
-        Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    data.title,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    fontSize = 14.sp,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (showsPlatformBadge(data.platform)) {
-                    Spacer(Modifier.width(6.dp))
-                    PlatformSourceTag(data.platform)
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            val downloadPreferences: DownloadPreferences = koinInject()
-            val qualitySongId = data.qualitySongId?.takeIf { it > 0 && data.platform == null }
-            val qualityDownloadRecord = rememberVerifiedDownloadRecord(downloadPreferences, qualitySongId)
-            val effectiveLocalLevel = if (data.platform == null) data.localQualityLevel else null
-            val qualityBadge = rememberSongQualityBadge(
-                cache = koinInject<SongQualityCache>(),
-                songId = qualitySongId,
-                exactLevel = data.maxBrLevel,
-                downloadedLevel = qualityDownloadRecord?.quality,
-                localLevel = effectiveLocalLevel
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AnimatedSongQualityBadge(qualityBadge)
-                Text(
-                    data.artist,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (!data.subtitleSuffix.isNullOrBlank()) {
-                    Spacer(Modifier.width(6.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        data.subtitleSuffix,
+                        data.title,
+                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (showsPlatformBadge(data.platform)) {
+                        Spacer(Modifier.width(6.dp))
+                        PlatformSourceTag(data.platform)
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                val downloadPreferences: DownloadPreferences = koinInject()
+                val qualitySongId = data.qualitySongId?.takeIf { it > 0 && data.platform == null }
+                val qualityDownloadRecord = rememberVerifiedDownloadRecord(downloadPreferences, qualitySongId)
+                val effectiveLocalLevel = if (data.platform == null) data.localQualityLevel else null
+                val qualityBadge = rememberSongQualityBadge(
+                    cache = koinInject<SongQualityCache>(),
+                    songId = qualitySongId,
+                    exactLevel = data.maxBrLevel,
+                    downloadedLevel = qualityDownloadRecord?.quality,
+                    localLevel = effectiveLocalLevel
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedSongQualityBadge(qualityBadge)
+                    Text(
+                        data.artist,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (!data.subtitleSuffix.isNullOrBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            data.subtitleSuffix,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
-        }
 
-        // 拖拽手柄
+            // 拖拽手柄
 
-        Icon(
-            MelodiaIcons.Menu,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .size(44.dp)
-                .then(
-                    if (enabled) {
-                        Modifier.pointerInput(Unit) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { currentOnDragStart() },
-                                onDrag = { change, offset ->
-                                    change.consume()
-                                    currentOnDrag(offset.y)
-                                },
-                                onDragEnd = { currentOnDragEnd() },
-                                onDragCancel = { currentOnDragEnd() }
-                            )
+            Icon(
+                MelodiaIcons.Menu,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(44.dp)
+                    .then(
+                        if (enabled) {
+                            Modifier.pointerInput(Unit) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { currentOnDragStart() },
+                                    onDrag = { change, offset ->
+                                        change.consume()
+                                        currentOnDrag(offset.y)
+                                    },
+                                    onDragEnd = { currentOnDragEnd() },
+                                    onDragCancel = { currentOnDragEnd() }
+                                )
+                            }
+                        } else {
+                            Modifier
                         }
-                    } else {
-                        Modifier
-                    }
-                )
-                .padding(12.dp)
-        )
+                    )
+                    .padding(12.dp)
+            )
+        }
     }
 }

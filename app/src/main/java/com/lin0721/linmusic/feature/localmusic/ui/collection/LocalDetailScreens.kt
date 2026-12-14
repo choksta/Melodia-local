@@ -331,7 +331,8 @@ private fun LazyListScope.trackItems(
                 if (state.isSelectionMode) viewModel.toggleSelected(track)
                 else viewModel.playTracks(tracks, start = track)
             },
-            onMoreClick = { coverUrl -> viewModel.openTrackMenu(track, tracks, coverUrl) }
+            onMoreClick = { coverUrl -> viewModel.openTrackMenu(track, tracks, coverUrl) },
+            onSwipeToQueue = { viewModel.playNext(track) }
         )
     }
 }

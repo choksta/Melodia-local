@@ -653,7 +653,14 @@ private fun FullPlayerScreenContent(
     val lyricsCoverColors = LayoutCoverColors(colorPalette.base, colorPalette.textHighlight, colorPalette.palette)
 
     val title = currentTrack.title
-    val artist = currentTrack.artist
+    // 入口未传歌手名时，用已加载的歌曲详情兜底
+    val artist = currentTrack.artist.ifBlank {
+        songDetail?.ar
+            ?.map { it.name.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.joinToString(" / ")
+            .orEmpty()
+    }
     val qualityDisplay = rememberPlaybackInfoDisplay(viewModel, currentTrack.mediaId, podcast.isPodcast)
     val qualityLabel = qualityDisplay?.label
     LaunchedEffect(qualityDisplay == null) {
@@ -1621,7 +1628,8 @@ private fun FullPlayerScreenContent(
                 artists = artistPickerEntries,
                 onArtistClick = onArtistClick,
                 onDismiss = { artistPickerEntries = emptyList() },
-                onArtistEntityClick = onKugouArtistClick
+                onArtistEntityClick = onKugouArtistClick,
+                resolveAvatars = viewModel::resolveArtistAvatars
             )
         }
 

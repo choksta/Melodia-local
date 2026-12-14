@@ -13,15 +13,15 @@ class CollectionShareLinkTest {
     @Test
     fun bridgeUrlForNeteaseAllKinds() {
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/c/?k=playlist&p=netease&id=123&t=%E6%AD%8C%E5%8D%95&ar=%E5%B0%8F%E6%98%8E",
+            "https://shuigongyu.github.io/Melodia/share/c/?k=playlist&p=netease&id=123&t=%E6%AD%8C%E5%8D%95&ar=%E5%B0%8F%E6%98%8E",
             CollectionShareLink.qrShareUrl(ShareCollectionKind.PLAYLIST, MusicPlatform.NETEASE, "123", "歌单", "小明")
         )
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/c/?k=album&p=netease&id=9",
+            "https://shuigongyu.github.io/Melodia/share/c/?k=album&p=netease&id=9",
             CollectionShareLink.qrShareUrl(ShareCollectionKind.ALBUM, MusicPlatform.NETEASE, " 9 ")
         )
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/c/?k=artist&p=kugou&id=3520",
+            "https://shuigongyu.github.io/Melodia/share/c/?k=artist&p=kugou&id=3520",
             CollectionShareLink.qrShareUrl(ShareCollectionKind.ARTIST, MusicPlatform.KUGOU, "3520")
         )
     }

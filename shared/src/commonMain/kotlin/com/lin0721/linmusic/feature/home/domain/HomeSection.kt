@@ -43,6 +43,7 @@ data class HomeSectionCard(
     val title: String,
     val coverUrl: String,
     val caption: String = "",
+    val artist: String = "",
     // 网易播客单集播放用 songId，entityId 仍存节目 id 供 key 使用
     val voiceSongId: Long? = null,
     val overlayLikedHeart: Boolean = false

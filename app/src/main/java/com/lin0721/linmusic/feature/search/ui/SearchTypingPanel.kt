@@ -206,7 +206,7 @@ internal fun SearchTypingPanel(
                             onAlbumClick(suggestion.id)
                         }
                     },
-                    leading = { SuggestionCover(null, MelodiaIcons.Album, circle = false) },
+                    leading = { SuggestionCover(suggestion.coverUrl, MelodiaIcons.Album, circle = false) },
                     title = title,
                     subtitle = listOf(searchStrings.suggestionAlbum, suggestion.artistName).filter { it.isNotBlank() }.joinToString(" · "),
                     trailing = fillButton
@@ -413,7 +413,7 @@ private fun LeadingIcon(icon: ImageVector, tint: Color = MaterialTheme.colorSche
     }
 }
 
-// 联想接口的专辑不带封面地址，统一用图标占位
+// 封面为空或加载失败时使用图标占位
 @Composable
 private fun SuggestionCover(url: String?, fallbackIcon: ImageVector, circle: Boolean) {
     val shape = if (circle) CircleShape else RoundedCornerShape(RadiusCompact)

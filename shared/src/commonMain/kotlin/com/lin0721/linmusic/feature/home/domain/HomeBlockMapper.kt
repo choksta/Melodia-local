@@ -3,6 +3,7 @@ package com.lin0721.linmusic.feature.home.domain
 import com.lin0721.linmusic.feature.home.data.HomeBlockDto
 import com.lin0721.linmusic.feature.home.data.HomeBlockPageData
 import com.lin0721.linmusic.feature.home.data.HomeResourceDto
+import com.lin0721.linmusic.feature.home.data.HomeResourceExtInfoDto
 import com.lin0721.linmusic.feature.home.data.HomeUiElementDto
 
 private const val BLOCK_BANNER = "HOMEPAGE_BANNER"
@@ -72,7 +73,7 @@ private fun HomeResourceDto.toCardOrNull(): HomeCard? {
         }
         "song" -> {
             val id = resourceId?.toLongOrNull() ?: return null
-            HomeCard.Song(id, name, cover, caption)
+            HomeCard.Song(id, name, cover, caption, artist = resourceExtInfo.resolveSongArtist())
         }
         // 播客单集。整个节目对象随 resourceExtInfo 一并下发，可播的 mainSong 就在里面，
         // 不必为每张卡再查一次节目详情；拿不到 mainSong 的照旧丢弃
@@ -92,4 +93,14 @@ private fun HomeUiElementDto.resolveCaption(): String {
     labelText?.text?.takeIf { it.isNotBlank() }?.let { return it }
     subTitle?.title?.takeIf { it.isNotBlank() }?.let { return it }
     return description?.takeIf { it.isNotBlank() }.orEmpty()
+}
+
+// 不同货架的歌手字段位置不统一，优先取外层 artists，缺失时回退 songData.artists
+private fun HomeResourceExtInfoDto?.resolveSongArtist(): String {
+    if (this == null) return ""
+    val primary = artists.map { it.name.trim() }.filter { it.isNotEmpty() }
+    val resolved = primary.ifEmpty {
+        songData?.artists.orEmpty().map { it.name.trim() }.filter { it.isNotEmpty() }
+    }
+    return resolved.joinToString(" / ")
 }

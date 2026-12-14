@@ -398,8 +398,9 @@ fun WindowScope.MelodiaDesktopApp(
         }
         PluginConfirmDialog(deps.pluginCommands.confirmations)
         val titleBarBounds = remember { RectRef() }
-        LaunchedEffect(isFullscreen, lyricsView.isImmersive) {
-            if (isFullscreen || lyricsView.isImmersive) state.titleBarEditMode = false
+        val titleBarVisible = lyricsView.shouldShowTitleBar
+        LaunchedEffect(titleBarVisible) {
+            if (!titleBarVisible) state.titleBarEditMode = false
         }
         Box(
             Modifier.fillMaxSize().skinBackdropRoot(DesktopColors.WindowBackground)
@@ -462,9 +463,9 @@ fun WindowScope.MelodiaDesktopApp(
             } else if (onboardingScreen == OnboardingScreenState.HIDDEN) {
                 DragBadgeOverlayHost(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize()) {
-                        // 全屏或歌词沉浸态时收起自绘标题栏，Esc 或底栏按钮退出
+                        // 主页直接全屏、歌词页全屏或歌词沉浸态时收起自绘标题栏；歌词页切入全屏后收起歌词时恢复顶栏
                         AnimatedVisibility(
-                            visible = !isFullscreen && !lyricsView.isImmersive,
+                            visible = titleBarVisible,
                             enter = uiEnter(ChromeEnter),
                             exit = uiExit(ChromeExit)
                         ) {
@@ -472,6 +473,7 @@ fun WindowScope.MelodiaDesktopApp(
                                 state = state,
                                 deps = deps,
                                 windowState = windowState,
+                                fullscreen = fullscreen,
                                 userProfile = userProfile,
                                 searchFocusRequests = searchFocusRequests,
                                 dropdown = searchDropdown,

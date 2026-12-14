@@ -26,7 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.player.PlaybackController
+import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.ui.components.AdaptiveContentWidth
 import com.lin0721.linmusic.core.ui.components.ErrorState
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
@@ -34,6 +37,7 @@ import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.ArrowBack
 import com.lin0721.linmusic.core.ui.icons.MoreVert
@@ -48,6 +52,7 @@ fun ProfileScreen(
     onMessageClick: (uid: Long) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val playbackController: PlaybackController = koinInject()
 
     // uid 变化（比如从一个人的主页跳到另一个人的主页）时重新加载，避免复用上一个人的数据
     LaunchedEffect(uid) {
@@ -182,7 +187,20 @@ fun ProfileScreen(
                                     subTab = state.rankSubTab,
                                     onSubTabSelected = { viewModel.selectRankSubTab(it) },
                                     showPlayCount = state.isSelf,
-                                    strings = p
+                                    strings = p,
+                                    onSwipeToQueue = { item ->
+                                        playbackController.addToPlayNext(
+                                            listOf(
+                                                QueueItem(
+                                                    songId = item.songId,
+                                                    title = item.songName,
+                                                    artist = item.artistName,
+                                                    coverUrl = item.albumCoverUrl
+                                                )
+                                            )
+                                        )
+                                        ToastManager.showToast(AppI18n.current.playlist.toastAddedToPlayNext)
+                                    }
                                 )
                             }
                         }

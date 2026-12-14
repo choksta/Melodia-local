@@ -131,7 +131,8 @@ fun LocalTrackRow(
     onMoreClick: (coverUrl: String?) -> Unit,
     index: Int? = null,
     selectionMode: Boolean = false,
-    selected: Boolean = false
+    selected: Boolean = false,
+    onSwipeToQueue: (() -> Unit)? = null
 ) {
     val coverUrl = rememberLocalCoverUrl(track.uri)
     SongRow(
@@ -150,6 +151,7 @@ fun LocalTrackRow(
         index = index,
         showDownloadBadge = false,
         onClick = onClick,
+        onSwipeToQueue = if (!selectionMode) onSwipeToQueue else null,
         trailingSlot = {
             if (selectionMode) {
                 Icon(

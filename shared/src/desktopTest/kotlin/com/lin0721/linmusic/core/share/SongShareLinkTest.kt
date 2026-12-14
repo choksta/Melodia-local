@@ -230,7 +230,7 @@ class SongShareLinkTest {
     @Test
     fun buildsQrBridgeAndMelodiaUrlsWithUtf8EncodingAndTruncation() {
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/?p=netease&id=2023954033&t=%E6%99%B4%E5%A4%A9&ar=%E5%91%A8%E6%9D%B0%E4%BC%A6",
+            "https://shuigongyu.github.io/Melodia/share/?p=netease&id=2023954033&t=%E6%99%B4%E5%A4%A9&ar=%E5%91%A8%E6%9D%B0%E4%BC%A6",
             SongShareLink.qrShareUrl(2023954033L, title = " 晴天 ", artist = " 周杰伦 ")
         )
         assertEquals(
@@ -262,11 +262,11 @@ class SongShareLinkTest {
 
         // 酷狗包含有效 albumId，过滤 "0"
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/?p=kugou&id=abc123&a=98765&t=Song",
+            "https://shuigongyu.github.io/Melodia/share/?p=kugou&id=abc123&a=98765&t=Song",
             SongShareLink.qrShareUrl(MusicPlatform.KUGOU, "abc123", "98765", "Song", "  ")
         )
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/?p=kugou&id=abc123",
+            "https://shuigongyu.github.io/Melodia/share/?p=kugou&id=abc123",
             SongShareLink.qrShareUrl(MusicPlatform.KUGOU, "abc123", "0", null, null)
         )
         assertNull(SongShareLink.qrShareUrl(0L, "Song", "Artist"))
@@ -282,7 +282,7 @@ class SongShareLinkTest {
             platform = MusicPlatform.QQ
         )
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/?p=qq&id=0039MnYb0qxYhV&t=%E6%99%B4%E5%A4%A9&ar=%E5%91%A8%E6%9D%B0%E4%BC%A6",
+            "https://shuigongyu.github.io/Melodia/share/?p=qq&id=0039MnYb0qxYhV&t=%E6%99%B4%E5%A4%A9&ar=%E5%91%A8%E6%9D%B0%E4%BC%A6",
             SongShareLink.qrShareUrl(qqExternal)
         )
 
@@ -294,7 +294,7 @@ class SongShareLinkTest {
             kugouMeta = KugouTrackMeta(hash = "DEF456", albumId = "0")
         )
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/?p=kugou&id=DEF456&a=444&t=%E4%BB%A5%E6%88%91&ar=%E5%BC%A0%E8%B5%AB%E7%85%8A",
+            "https://shuigongyu.github.io/Melodia/share/?p=kugou&id=DEF456&a=444&t=%E4%BB%A5%E6%88%91&ar=%E5%BC%A0%E8%B5%AB%E7%85%8A",
             SongShareLink.qrShareUrl(kugouUnified)
         )
 
@@ -314,13 +314,13 @@ class SongShareLinkTest {
 
         val track = Track(id = 411314657L, name = "SongA", ar = listOf(Artist(id = 1L, name = "ArtistA")))
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/?p=netease&id=411314657&t=SongA&ar=ArtistA",
+            "https://shuigongyu.github.io/Melodia/share/?p=netease&id=411314657&t=SongA&ar=ArtistA",
             SongShareLink.qrShareUrl(track)
         )
         assertNull(SongShareLink.qrShareUrl(track, isNetease = false))
 
         assertEquals(
-            "https://rinchao0721.github.io/Melodia/share/?p=kugou&id=b5e3&a=5566&t=SongA&ar=ArtistA",
+            "https://shuigongyu.github.io/Melodia/share/?p=kugou&id=b5e3&a=5566&t=SongA&ar=ArtistA",
             SongShareLink.qrShareUrlFromLink("https://www.kugou.com/song/#hash=b5e3&album_id=5566", "SongA", "ArtistA")
         )
     }

@@ -41,7 +41,8 @@ fun LazyListScope.artistMusicTab(
     showLikedBadge: Boolean,
     onOpenCollectSheet: (Long) -> Unit,
     onOpenMoreOptions: (Track) -> Unit,
-    onRequireLogin: () -> Unit
+    onRequireLogin: () -> Unit,
+    onSwipeToQueue: ((Track) -> Unit)? = null
 ) {
 
     val searching = songSearch.active
@@ -78,6 +79,7 @@ fun LazyListScope.artistMusicTab(
                     copyable = !selecting,
                     selectionChecked = if (selecting) track.id in selectionUi.selectedIds else null,
                     onClick = { if (selecting) selectionUi.onToggle(track.id) else onPlaySong(track, displaySongs) },
+                    onSwipeToQueue = onSwipeToQueue?.let { cb -> { cb(track) } },
                     trailingSlot = {
                         if (!selecting) {
                             if (showLikedBadge) {

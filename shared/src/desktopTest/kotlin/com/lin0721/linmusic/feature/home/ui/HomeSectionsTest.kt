@@ -183,6 +183,56 @@ class HomeSectionsTest {
     }
 
     @Test
+    fun `网易货架歌曲卡片映射和播放时保留歌手名到队列`() = runTest(scheduler) {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        val settings = SettingsPreferences(InMemoryPreferencesStore())
+        val playbackPrefs = PlaybackPreferences(InMemoryPreferencesStore())
+        val player = RecordingPlaybackController()
+
+        val song1 = HomeCard.Song(501L, "七里香", "https://p/501.jpg", "华语经典", artist = "周杰伦")
+        val song2 = HomeCard.Song(502L, "珊瑚海", "https://p/502.jpg", "对唱", artist = "周杰伦 / 梁心颐")
+        val neteaseRepo = object : SimpleHomeRepo() {
+            override fun getHomeBlockPage(refresh: Boolean, cursor: String) = flowOf(
+                Result.success(
+                    HomeBlockPage(
+                        shelves = listOf(
+                            HomeShelf(
+                                blockCode = "HOMEPAGE_BLOCK_STYLE_RCMD",
+                                title = "根据七里香推荐",
+                                cards = listOf(song1, song2)
+                            )
+                        ),
+                        nextCursor = null,
+                        hasMore = false
+                    )
+                )
+            )
+        }
+
+        val vm = buildHomeViewModel(prefs, settings, playbackPrefs, player, homeRepository = neteaseRepo)
+        scheduler.advanceUntilIdle()
+
+        val shelf = vm.sections.value.filterIsInstance<HomeSection.Shelf>().single()
+        assertEquals(listOf("周杰伦", "周杰伦 / 梁心颐"), shelf.cards.map { it.artist })
+
+        vm.playCard(shelf.cards[1], shelf.cards, shelf.title)
+        scheduler.advanceUntilIdle()
+        val (queue, startIndex, playContext) = player.queueCalls.single()
+        assertEquals(1, startIndex)
+        assertEquals("根据七里香推荐", playContext)
+        assertEquals(listOf("周杰伦", "周杰伦 / 梁心颐"), queue.map { it.artist })
+
+        vm.addCardToPlayNext(shelf.cards[0])
+        scheduler.advanceUntilIdle()
+        assertEquals("周杰伦", player.playNextCalls.single().single().artist)
+
+        vm.playShelfSong("直接播放", listOf(song1), song1)
+        vm.addShelfSongToPlayNext(song2)
+        assertEquals("周杰伦", player.queueCalls.last().first.single().artist)
+        assertEquals("周杰伦 / 梁心颐", player.playNextCalls.last().single().artist)
+    }
+
+    @Test
     fun `本地模式首页不请求任何推荐接口`() = runTest(scheduler) {
         val prefs = UserPreferences(InMemoryPreferencesStore())
         prefs.setCurrentPlatform(MusicPlatform.LOCAL)

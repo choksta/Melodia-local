@@ -1,10 +1,18 @@
 package com.lin0721.linmusic.core.player.domain
 
+// 振假名/注音分段（相对整行歌词起始时间的偏移毫秒数）
+data class RubySegment(
+    val text: String,
+    val startOffsetMs: Long,
+    val durationMs: Long
+)
+
 // 单个字符/单词的耗时元数据
 data class WordInfo(
     val text: String,
     val startOffsetMs: Long,  // 相对于整行歌词起始时间的偏移毫秒数
-    val durationMs: Long      // 该字/词的持续发音毫秒数
+    val durationMs: Long,     // 该字/词的持续发音毫秒数
+    val ruby: List<RubySegment> = emptyList()
 )
 
 // TTML/AMLL 对唱对齐：首位 agent 靠左，其余靠右

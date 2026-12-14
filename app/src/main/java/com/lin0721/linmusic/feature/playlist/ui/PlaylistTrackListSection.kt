@@ -58,7 +58,8 @@ fun LazyListScope.playlistTrackItems(
     // 混排进歌单的外部平台歌曲，歌名后显示来源角标
     externalPlatforms: Map<Long, MusicPlatform> = emptyMap(),
     showIndex: Boolean = false,
-    animateItems: Boolean = false
+    animateItems: Boolean = false,
+    onSwipeToQueue: ((Track) -> Unit)? = null
 ) {
     val activeTrackId = currentTrackId?.toLongOrNull()
     val indexDigits = tracks.size.toString().length
@@ -96,6 +97,7 @@ fun LazyListScope.playlistTrackItems(
                 copyable = !selecting,
                 selectionChecked = if (selecting) track.id in selectionUi.selectedIds else null,
                 onClick = { if (selecting) selectionUi.onToggle(track.id) else onPlaySong(track) },
+                onSwipeToQueue = onSwipeToQueue?.let { cb -> { cb(track) } },
                 trailingSlot = trailing@{
                     if (selecting) return@trailing
                     val p = S.playlist

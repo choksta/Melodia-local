@@ -843,13 +843,13 @@ class HomeViewModel(
 
     // 播放货架里的单曲，队列取同一货架内的全部歌曲卡片，播完能自动接续下一首
     fun playShelfSong(shelfTitle: String, songs: List<HomeCard.Song>, song: HomeCard.Song) {
-        val queueItems = songs.map { QueueItem(it.id, it.title, "", it.coverUrl) }
+        val queueItems = songs.map { QueueItem(it.id, it.title, it.artist, it.coverUrl) }
         val startIndex = songs.indexOf(song).coerceAtLeast(0)
         playerManager.playQueue(queueItems, startIndex, playContext = shelfTitle)
     }
 
     fun addShelfSongToPlayNext(song: HomeCard.Song) {
-        playerManager.addToPlayNext(listOf(QueueItem(song.id, song.title, "", song.coverUrl)))
+        playerManager.addToPlayNext(listOf(QueueItem(song.id, song.title, song.artist, song.coverUrl)))
         viewModelScope.launch { _toastEvent.emit(AppI18n.current.home.toastAddedToPlayNext) }
     }
 
@@ -1113,7 +1113,13 @@ class HomeViewModel(
                 } else {
                     val songs = shelfCards.filter { it.kind == HomeCardKind.SONG }.mapNotNull { item ->
                         val id = item.entityId.toLongOrNull() ?: return@mapNotNull null
-                        HomeCard.Song(id = id, title = item.title, coverUrl = item.coverUrl, caption = item.caption)
+                        HomeCard.Song(
+                            id = id,
+                            title = item.title,
+                            coverUrl = item.coverUrl,
+                            caption = item.caption,
+                            artist = item.artist
+                        )
                     }
                     val target = card.entityId.toLongOrNull()?.let { id ->
                         songs.firstOrNull { it.id == id }
@@ -1160,7 +1166,13 @@ class HomeViewModel(
                 } else {
                     val id = card.entityId.toLongOrNull() ?: return
                     addShelfSongToPlayNext(
-                        HomeCard.Song(id = id, title = card.title, coverUrl = card.coverUrl, caption = card.caption)
+                        HomeCard.Song(
+                            id = id,
+                            title = card.title,
+                            coverUrl = card.coverUrl,
+                            caption = card.caption,
+                            artist = card.artist
+                        )
                     )
                 }
             }
@@ -1341,7 +1353,8 @@ class HomeViewModel(
                             kind = HomeCardKind.SONG,
                             title = card.title,
                             coverUrl = card.coverUrl,
-                            caption = card.caption
+                            caption = card.caption,
+                            artist = card.artist
                         )
                         is HomeCard.Voice -> HomeSectionCard(
                             platform = MusicPlatform.NETEASE,

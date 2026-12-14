@@ -2,11 +2,15 @@ package com.lin0721.linmusic.core.librarystore
 
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.cache.MetadataCache
+import com.lin0721.linmusic.core.kugou.runCatchingCancellable
 import com.lin0721.linmusic.core.model.PlaylistDetail
 import com.lin0721.linmusic.core.model.PlaylistTrackId
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.model.isLikedSongsPlaylist
 import com.lin0721.linmusic.core.network.OnlineStateProvider
+import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverMeta
+import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverResolver
+import com.lin0721.linmusic.core.playlistexternal.PlaylistExternalTrackStore
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
@@ -131,7 +135,8 @@ class PlaylistContentStore(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     coordinator: LibraryStoreCoordinator? = null,
-    private val libraryListStoreProvider: (() -> LibraryListStore?)? = null
+    private val libraryListStoreProvider: (() -> LibraryListStore?)? = null,
+    private val externalTrackStore: PlaylistExternalTrackStore? = null
 ) {
     private val likedNeteasePlaylistIds = ConcurrentHashMap<Long, Long>()
 
@@ -178,10 +183,16 @@ class PlaylistContentStore(
         tracks: List<Track>,
         remoteCall: suspend () -> Result<Unit>
     ): Result<Unit> {
-        val key = PlaylistContentKey.Playlist(PlaylistId.netease(playlistId))
+        val pid = PlaylistId.netease(playlistId)
+        val key = PlaylistContentKey.Playlist(pid)
+        val before = store.getCached(key)
+        val cachedMeta = readCoverMeta(pid)
+        val isLiked = isLikedNeteasePlaylist(playlistId, before?.detail, cachedMeta)
+        val allowCoverUpdate = before?.let { isLiked || isNeteaseAutoCover(it.detail, cachedMeta) }
+        val syncDetailCover = allowCoverUpdate == true && !isLiked
         val result = store.mutateOrMarkDirty(
             key = key,
-            transform = { applyAddNeteaseTracks(it, tracks) },
+            transform = { applyAddNeteaseTracks(it, tracks, syncDetailCover) },
             remoteCall = remoteCall
         )
         if (result.isSuccess) {
@@ -189,10 +200,12 @@ class PlaylistContentStore(
             val topCover = cached?.detail?.tracks?.firstOrNull()?.al?.picUrl
                 ?: tracks.firstOrNull()?.al?.picUrl
             libraryListStoreProvider?.invoke()?.onPlaylistTracksChanged(
-                playlistId = PlaylistId.netease(playlistId),
+                playlistId = pid,
                 exactTrackCount = cached?.detail?.trackCount,
                 trackCountDelta = tracks.size,
-                topCoverUrl = topCover
+                topCoverUrl = topCover,
+                allowCoverUpdate = allowCoverUpdate,
+                coverMeta = cachedMeta
             )
         }
         return result
@@ -203,23 +216,30 @@ class PlaylistContentStore(
         trackIds: Set<Long>,
         remoteCall: suspend () -> Result<Unit>
     ): Result<Unit> {
-        val key = PlaylistContentKey.Playlist(PlaylistId.netease(playlistId))
+        val pid = PlaylistId.netease(playlistId)
+        val key = PlaylistContentKey.Playlist(pid)
+        val before = store.getCached(key)
+        val cachedMeta = readCoverMeta(pid)
+        val isLiked = isLikedNeteasePlaylist(playlistId, before?.detail, cachedMeta)
+        val allowCoverUpdate = before?.let { isLiked || isNeteaseAutoCover(it.detail, cachedMeta) }
+        val syncDetailCover = allowCoverUpdate == true && !isLiked
         val result = store.mutateOrMarkDirty(
             key = key,
-            transform = { applyRemoveNeteaseTracks(it, trackIds) },
+            transform = { applyRemoveNeteaseTracks(it, trackIds, syncDetailCover) },
             remoteCall = remoteCall
         )
         if (result.isSuccess) {
             val cached = store.getCached(key)
             val topCover = cached?.detail?.tracks?.firstOrNull()?.al?.picUrl
-            val pid = PlaylistId.netease(playlistId)
             libraryListStoreProvider?.invoke()?.onPlaylistTracksChanged(
                 playlistId = pid,
                 exactTrackCount = cached?.detail?.trackCount,
                 trackCountDelta = -trackIds.size,
-                topCoverUrl = topCover
+                topCoverUrl = topCover,
+                allowCoverUpdate = allowCoverUpdate,
+                coverMeta = cachedMeta
             )
-            if (topCover.isNullOrBlank()) {
+            if (allowCoverUpdate != false && topCover.isNullOrBlank()) {
                 libraryListStoreProvider?.invoke()?.onPlaylistMarkedDirty(pid)
             }
         }
@@ -463,7 +483,50 @@ class PlaylistContentStore(
         )
     }
 
-    private fun applyAddNeteaseTracks(content: PlaylistContent, tracksToAdd: List<Track>): PlaylistContent {
+    private suspend fun readCoverMeta(playlistId: PlaylistId): PlaylistCoverMeta? {
+        val storeRef = externalTrackStore ?: return null
+        return runCatchingCancellable { storeRef.allCoverMeta.first()[playlistId] }.getOrNull()
+    }
+
+    private suspend fun isLikedNeteasePlaylist(
+        playlistId: Long,
+        detail: PlaylistDetail?,
+        cachedMeta: PlaylistCoverMeta?
+    ): Boolean {
+        if (cachedMeta?.isLikedPlaylist == true) return true
+        val uid = userPreferences?.userProfile?.first()?.uid ?: return false
+        if (likedNeteasePlaylistIds[uid] == playlistId) return true
+        return detail != null &&
+            isLikedSongsPlaylist(detail.name, detail.id, uid) &&
+            (detail.creator?.userId == null || detail.creator.userId == 0L || detail.creator.userId == uid)
+    }
+
+    private fun isNeteaseAutoCover(
+        detail: PlaylistDetail,
+        cachedMeta: PlaylistCoverMeta?
+    ): Boolean {
+        if (detail.coverImgUrl.isBlank()) return true
+        val observedRemoteCover = PlaylistCoverResolver.normalizeCoverIdentity(detail.coverImgUrl)
+        val isCloudEmpty = detail.tracks.isEmpty() && detail.trackIds.isEmpty() && detail.trackCount == 0
+        if (isCloudEmpty) {
+            return !(cachedMeta != null &&
+                cachedMeta.observedRemoteCover == observedRemoteCover &&
+                !cachedMeta.isAutoCover)
+        }
+        val firstPic = detail.tracks.firstOrNull()?.al?.picUrl.orEmpty()
+        if (firstPic.isNotBlank()) {
+            return observedRemoteCover == PlaylistCoverResolver.normalizeCoverIdentity(firstPic)
+        }
+        return cachedMeta != null &&
+            cachedMeta.observedRemoteCover == observedRemoteCover &&
+            cachedMeta.isAutoCover
+    }
+
+    private fun applyAddNeteaseTracks(
+        content: PlaylistContent,
+        tracksToAdd: List<Track>,
+        syncDetailCover: Boolean = false
+    ): PlaylistContent {
         if (tracksToAdd.isEmpty()) return content
         val existingIds = content.detail.tracks.mapTo(HashSet()) { it.id }
         val freshTracks = tracksToAdd.distinctBy { it.id }.filter { it.id !in existingIds }
@@ -480,8 +543,14 @@ class PlaylistContentStore(
             updatedTrackIds.size,
             updatedTracks.size
         )
+        val nextCover = if (syncDetailCover) {
+            updatedTracks.firstOrNull()?.al?.picUrl?.takeIf { it.isNotBlank() } ?: content.detail.coverImgUrl
+        } else {
+            content.detail.coverImgUrl
+        }
         return content.copy(
             detail = content.detail.copy(
+                coverImgUrl = nextCover,
                 tracks = updatedTracks,
                 trackIds = updatedTrackIds,
                 trackCount = updatedCount
@@ -489,7 +558,11 @@ class PlaylistContentStore(
         )
     }
 
-    private fun applyRemoveNeteaseTracks(content: PlaylistContent, removeIds: Set<Long>): PlaylistContent {
+    private fun applyRemoveNeteaseTracks(
+        content: PlaylistContent,
+        removeIds: Set<Long>,
+        syncDetailCover: Boolean = false
+    ): PlaylistContent {
         if (removeIds.isEmpty()) return content
         val updatedTracks = content.detail.tracks.filterNot { it.id in removeIds }
         val updatedTrackIds = content.detail.trackIds.filterNot { it.id in removeIds }
@@ -499,8 +572,14 @@ class PlaylistContentStore(
         val removedCount = (content.detail.tracks.size - updatedTracks.size)
             .coerceAtLeast(content.detail.trackIds.size - updatedTrackIds.size)
         val updatedCount = (content.detail.trackCount - removedCount).coerceAtLeast(updatedTracks.size)
+        val nextCover = if (syncDetailCover) {
+            updatedTracks.firstOrNull()?.al?.picUrl?.takeIf { it.isNotBlank() } ?: content.detail.coverImgUrl
+        } else {
+            content.detail.coverImgUrl
+        }
         return content.copy(
             detail = content.detail.copy(
+                coverImgUrl = nextCover,
                 tracks = updatedTracks,
                 trackIds = updatedTrackIds,
                 trackCount = updatedCount

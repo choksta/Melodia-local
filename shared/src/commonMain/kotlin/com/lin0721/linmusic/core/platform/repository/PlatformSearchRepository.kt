@@ -123,7 +123,8 @@ sealed interface UnifiedSearchSuggestion {
         override val platform: MusicPlatform,
         val id: AlbumId,
         override val text: String,
-        val artistName: String
+        val artistName: String,
+        val coverUrl: String = ""
     ) : UnifiedSearchSuggestion
 }
 
@@ -242,7 +243,8 @@ class NeteasePlatformSearchRepository(
                             platform = MusicPlatform.NETEASE,
                             id = AlbumId.netease(item.id),
                             text = item.text,
-                            artistName = item.artistName
+                            artistName = item.artistName,
+                            coverUrl = item.coverUrl
                         )
                     }
                 }
@@ -402,7 +404,8 @@ class KugouPlatformSearchRepository(
                             platform = MusicPlatform.KUGOU,
                             id = AlbumId.kugou(it.albumId),
                             text = it.name,
-                            artistName = it.singerName
+                            artistName = it.singerName,
+                            coverUrl = it.coverUrl
                         )
                     )
                 }

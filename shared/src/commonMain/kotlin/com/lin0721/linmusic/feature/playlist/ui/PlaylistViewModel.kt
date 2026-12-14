@@ -39,6 +39,8 @@ import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedPlaylist
 import com.lin0721.linmusic.core.platform.UnifiedTrack
+import com.lin0721.linmusic.core.platform.repository.ArtistAvatarKey
+import com.lin0721.linmusic.core.platform.repository.ArtistAvatarResolver
 import com.lin0721.linmusic.core.platform.repository.CommentTarget
 import com.lin0721.linmusic.core.platform.repository.PlatformAlbumRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformCommentRouter
@@ -188,7 +190,8 @@ class PlaylistViewModel(
     private val settingsPreferences: SettingsPreferences? = null,
     private val platformDiscoverRouter: PlatformDiscoverRouter? = null,
     private val playlistContentStore: PlaylistContentStore? = null,
-    private val libraryListStore: LibraryListStore? = null
+    private val libraryListStore: LibraryListStore? = null,
+    private val artistAvatarResolver: ArtistAvatarResolver? = null
 ) : ViewModel() {
 
     private val contentStore: PlaylistContentStore by lazy {
@@ -2927,6 +2930,9 @@ class PlaylistViewModel(
             }
         }
     }
+
+    suspend fun resolveArtistAvatars(keys: List<ArtistAvatarKey>): Map<String, String> =
+        artistAvatarResolver?.resolveAvatars(keys).orEmpty()
 
     // 下载单首歌曲
     fun downloadTrack(track: Track, level: String) {

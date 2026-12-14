@@ -25,6 +25,12 @@ class LyricsViewState internal constructor(private val fullscreen: FullscreenSta
 
     val isImmersive: Boolean get() = isOpen && (controlsHidden || fullBleed)
 
+    // 仅由歌词页手动切入的这次全屏，收起歌词回到主页时恢复顶栏
+    private var keepTitleBarForSessionId by mutableStateOf<Int?>(null)
+
+    val shouldShowTitleBar: Boolean
+        get() = !isImmersive && (!fullscreen.isFullscreen || (!isOpen && keepTitleBarForSessionId == fullscreen.sessionId))
+
     private var enteredFullscreenWithView = false
 
     fun open() {
@@ -50,10 +56,11 @@ class LyricsViewState internal constructor(private val fullscreen: FullscreenSta
         enteredFullscreenWithView = false
     }
 
-    // 手动切换窗口全屏后，窗口状态不再归属歌词界面
+    // 手动切换窗口全屏后，窗口状态不再归属歌词界面；由歌词页进入的全屏在收起后恢复顶栏
     fun toggleFullscreen() {
         enteredFullscreenWithView = false
         fullscreen.toggle()
+        keepTitleBarForSessionId = if (fullscreen.isFullscreen) fullscreen.sessionId else null
     }
 }
 

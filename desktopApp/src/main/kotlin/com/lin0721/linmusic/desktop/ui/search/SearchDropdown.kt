@@ -103,7 +103,12 @@ internal sealed interface DropdownEntry {
         val highlights: List<SuggestionHighlightSpan> = emptyList()
     ) : DropdownEntry
     data class ArtistHit(val id: Long, val name: String, val avatarUrl: String) : DropdownEntry
-    data class AlbumHit(val id: Long, val name: String, val artistName: String) : DropdownEntry
+    data class AlbumHit(
+        val id: Long,
+        val name: String,
+        val artistName: String,
+        val coverUrl: String = ""
+    ) : DropdownEntry
     data class Keyword(
         val text: String,
         val tag: String? = null,
@@ -219,7 +224,7 @@ internal fun buildRows(
     suggestions.filterIsInstance<SearchSuggestion.ArtistMatch>()
         .forEach { item(DropdownEntry.ArtistHit(it.id, it.text, it.avatarUrl)) }
     suggestions.filterIsInstance<SearchSuggestion.AlbumMatch>()
-        .forEach { item(DropdownEntry.AlbumHit(it.id, it.text, it.artistName)) }
+        .forEach { item(DropdownEntry.AlbumHit(it.id, it.text, it.artistName, it.coverUrl)) }
     suggestions.filterIsInstance<SearchSuggestion.Keyword>()
         .forEach { item(DropdownEntry.Keyword(it.text, it.tag, it.highlights)) }
     return rows
@@ -393,7 +398,7 @@ private fun EntryRow(
                 highlights = entry.highlights
             )
             is DropdownEntry.ArtistHit -> Card(entry.avatarUrl, entry.name, S.search.suggestionArtist, circle = true)
-            is DropdownEntry.AlbumHit -> Card("", entry.name, listOf(S.search.suggestionAlbum, entry.artistName).filter { it.isNotBlank() }.joinToString(" · "), circle = false)
+            is DropdownEntry.AlbumHit -> Card(entry.coverUrl, entry.name, listOf(S.search.suggestionAlbum, entry.artistName).filter { it.isNotBlank() }.joinToString(" · "), circle = false)
         }
         if (onRemove != null) {
             HoverReveal(revealed = hovered || selected) {

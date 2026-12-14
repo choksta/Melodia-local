@@ -3,6 +3,8 @@ package com.lin0721.linmusic.core.librarystore
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.cache.MetadataCache
 import com.lin0721.linmusic.core.network.OnlineStateProvider
+import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverMeta
+import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverResolver
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
@@ -490,7 +492,9 @@ class LibraryListStore(
         playlistId: PlaylistId,
         exactTrackCount: Int? = null,
         trackCountDelta: Int? = null,
-        topCoverUrl: String? = null
+        topCoverUrl: String? = null,
+        allowCoverUpdate: Boolean? = null,
+        coverMeta: PlaylistCoverMeta? = null
     ) {
         val keys = playlistsStore.findCachedKeys { _, list -> list.any { matchesPlaylistId(it, playlistId) } }
         if (keys.isEmpty()) return
@@ -501,11 +505,13 @@ class LibraryListStore(
                     if (matchesPlaylistId(item, playlistId)) {
                         val nextCount = exactTrackCount
                             ?: (item.trackCount + (trackCountDelta ?: 0)).coerceAtLeast(0)
-                        val nextCover = if (!item.hasCustomCover && !topCoverUrl.isNullOrBlank()) {
-                            topCoverUrl
-                        } else {
-                            item.coverUrl
-                        }
+                        val shouldUpdateCover = shouldUpdatePlaylistCover(
+                            item = item,
+                            topCoverUrl = topCoverUrl,
+                            allowCoverUpdate = allowCoverUpdate,
+                            coverMeta = coverMeta
+                        )
+                        val nextCover = if (shouldUpdateCover) topCoverUrl!! else item.coverUrl
                         item.copy(
                             trackCount = nextCount,
                             coverUrl = nextCover,
@@ -518,6 +524,24 @@ class LibraryListStore(
                 }
             }
         }
+    }
+
+    private fun shouldUpdatePlaylistCover(
+        item: UnifiedUserPlaylist,
+        topCoverUrl: String?,
+        allowCoverUpdate: Boolean?,
+        coverMeta: PlaylistCoverMeta?
+    ): Boolean {
+        if (item.hasCustomCover || topCoverUrl.isNullOrBlank()) return false
+        if (item.isLikedPlaylist) return true
+        if (allowCoverUpdate != null) return allowCoverUpdate
+        if (coverMeta != null) {
+            val remoteIdentity = PlaylistCoverResolver.normalizeCoverIdentity(item.coverUrl)
+            if (coverMeta.observedRemoteCover == remoteIdentity) {
+                return coverMeta.isAutoCover
+            }
+        }
+        return item.coverUrl.isBlank() || item.trackCount == 0
     }
 
     fun onPlaylistMarkedDirty(playlistId: PlaylistId) {

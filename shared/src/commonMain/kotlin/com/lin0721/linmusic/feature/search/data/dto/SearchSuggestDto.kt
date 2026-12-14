@@ -113,5 +113,7 @@ data class SuggestArtist(
 data class SuggestAlbum(
     val id: Long = 0,
     val name: String = "",
-    val artist: SuggestArtist? = null
+    val artist: SuggestArtist? = null,
+    val picUrl: String? = null,
+    val blurPicUrl: String? = null
 )

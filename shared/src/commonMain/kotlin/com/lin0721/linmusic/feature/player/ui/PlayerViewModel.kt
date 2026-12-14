@@ -79,6 +79,8 @@ import com.lin0721.linmusic.core.comment.domain.CommentFloorState
 import com.lin0721.linmusic.core.comment.ui.CommentsState
 import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
+import com.lin0721.linmusic.core.platform.repository.ArtistAvatarKey
+import com.lin0721.linmusic.core.platform.repository.ArtistAvatarResolver
 import com.lin0721.linmusic.core.platform.repository.CommentTarget
 import com.lin0721.linmusic.core.platform.repository.PlatformCommentRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRouter
@@ -164,7 +166,8 @@ class PlayerViewModel(
     private val platformDiscoverRouter: PlatformDiscoverRouter? = null,
     private val kugouArtistService: KugouArtistService? = null,
     private val kugouTrackLinkResolver: KugouTrackLinkResolver? = null,
-    private val libraryListStore: LibraryListStore? = null
+    private val libraryListStore: LibraryListStore? = null,
+    private val artistAvatarResolver: ArtistAvatarResolver? = null
 ) : ViewModel() {
 
     // 监听 WiFi 下的播放音质设置
@@ -1499,6 +1502,9 @@ class PlayerViewModel(
     fun trashCurrentFmSong() {
         playerManager.trashCurrentFmSong()
     }
+
+    suspend fun resolveArtistAvatars(keys: List<ArtistAvatarKey>): Map<String, String> =
+        artistAvatarResolver?.resolveAvatars(keys).orEmpty()
 
     fun disablePersonalFm() {
         playerManager.disablePersonalFm()

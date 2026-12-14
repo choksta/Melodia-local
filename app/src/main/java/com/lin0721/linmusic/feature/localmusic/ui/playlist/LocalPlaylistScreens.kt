@@ -327,7 +327,8 @@ fun LocalPlaylistScreen(
                             onClick = { viewModel.playTracks(playlist.tracks, start = track) },
                             onMoreClick = { coverUrl ->
                                 viewModel.openTrackMenu(track, playlist.tracks, coverUrl, playlistId = playlist.id)
-                            }
+                            },
+                            onSwipeToQueue = { viewModel.playNext(track) }
                         )
                     }
                 }

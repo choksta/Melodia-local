@@ -120,7 +120,8 @@ fun LocalDownloadsScreen(
                                 playingMediaId = playingMediaId,
                                 isPlaying = isPlaying,
                                 onClick = { viewModel.playTracks(downloadTracks, track) },
-                                onMoreClick = { viewModel.openTrackMenu(track, downloadTracks) }
+                                onMoreClick = { viewModel.openTrackMenu(track, downloadTracks) },
+                                onSwipeToQueue = { viewModel.playNext(track) }
                             )
                         }
                     }

@@ -40,7 +40,7 @@ class SearchDropdownTest {
     fun `有输入时依次是搜索项、歌曲、歌手、专辑、联想词`() {
         val suggestions = listOf(
             SearchSuggestion.Keyword("七里香 周杰伦"),
-            SearchSuggestion.AlbumMatch(5, "七里香", "周杰伦"),
+            SearchSuggestion.AlbumMatch(5, "七里香", "周杰伦", "http://album"),
             SearchSuggestion.ArtistMatch(9, "周杰伦", "http://a")
         )
         val entries = entriesOf(buildRows(" 七里香 ", listOf("旧词"), listOf(song), suggestions))
@@ -49,7 +49,7 @@ class SearchDropdownTest {
                 DropdownEntry.Literal("七里香"),
                 DropdownEntry.SongHit(song),
                 DropdownEntry.ArtistHit(9, "周杰伦", "http://a"),
-                DropdownEntry.AlbumHit(5, "七里香", "周杰伦"),
+                DropdownEntry.AlbumHit(5, "七里香", "周杰伦", "http://album"),
                 DropdownEntry.Keyword("七里香 周杰伦")
             ),
             entries

@@ -706,6 +706,23 @@ class CloudViewModel(
         dt = durationMs
     )
 
+    fun addToPlayNext(song: CloudSong) {
+        val item = QueueItem(
+            songId = song.playSongId,
+            title = song.name,
+            artist = song.artist,
+            coverUrl = song.coverUrl.orEmpty(),
+            durationMs = song.durationMs
+        )
+        playerManager.addToPlayNext(listOf(item))
+        viewModelScope.launch { _toastEvent.emit(AppI18n.current.playlist.toastAddedToPlayNext) }
+    }
+
+    fun addKugouToPlayNext(track: UnifiedTrack) {
+        playerManager.addToPlayNext(listOf(QueueItem.fromUnified(track)))
+        viewModelScope.launch { _toastEvent.emit(AppI18n.current.playlist.toastAddedToPlayNext) }
+    }
+
     fun batchPlayNext() {
         viewModelScope.launch {
             if (_selectedCloudPlatform.value == MusicPlatform.KUGOU) {

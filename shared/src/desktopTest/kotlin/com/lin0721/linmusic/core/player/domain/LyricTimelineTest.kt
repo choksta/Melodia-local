@@ -171,4 +171,57 @@ class LyricTimelineTest {
         assertEquals(1500, prepared.backgroundLine!!.timeMs + prepared.backgroundLine.words.single().startOffsetMs)
         assertEquals(setOf(0), LyricTimeline.activeIndices(listOf(prepared), 3400))
     }
+
+    @Test fun retimingShiftsRubyOffsetsInSyncKeepingAbsoluteTimes() {
+        val prepared = LyricTimeline.prepareLines(listOf(
+            LyricLine(
+                timeMs = 1000,
+                durationMs = 1500,
+                text = "愛",
+                words = listOf(
+                    WordInfo(
+                        text = "愛",
+                        startOffsetMs = 200,
+                        durationMs = 800,
+                        ruby = listOf(
+                            RubySegment("あ", startOffsetMs = 200, durationMs = 350),
+                            RubySegment("い", startOffsetMs = 600, durationMs = 400)
+                        )
+                    )
+                ),
+                backgroundLine = LyricLine(
+                    timeMs = 1500,
+                    durationMs = 2000,
+                    text = "溢",
+                    words = listOf(
+                        WordInfo(
+                            text = "溢",
+                            startOffsetMs = 100,
+                            durationMs = 900,
+                            ruby = listOf(
+                                RubySegment("あ", startOffsetMs = 100, durationMs = 400),
+                                RubySegment("ふ", startOffsetMs = 550, durationMs = 450)
+                            )
+                        )
+                    )
+                )
+            )
+        )).single()
+
+        // 主行由 1000..2500 合并背景后扩展至 1200..2500 再提前 600ms 到 600ms
+        assertEquals(600L, prepared.timeMs)
+        val mainWord = prepared.words.single()
+        assertEquals(600L, mainWord.startOffsetMs)
+        assertEquals(listOf(RubySegment("あ", 600L, 350L), RubySegment("い", 1000L, 400L)), mainWord.ruby)
+        assertEquals(1200L, prepared.timeMs + mainWord.ruby[0].startOffsetMs)
+        assertEquals(1600L, prepared.timeMs + mainWord.ruby[1].startOffsetMs)
+
+        val bg = requireNotNull(prepared.backgroundLine)
+        assertEquals(600L, bg.timeMs)
+        val bgWord = bg.words.single()
+        assertEquals(1000L, bgWord.startOffsetMs)
+        assertEquals(listOf(RubySegment("あ", 1000L, 400L), RubySegment("ふ", 1450L, 450L)), bgWord.ruby)
+        assertEquals(1600L, bg.timeMs + bgWord.ruby[0].startOffsetMs)
+        assertEquals(2050L, bg.timeMs + bgWord.ruby[1].startOffsetMs)
+    }
 }

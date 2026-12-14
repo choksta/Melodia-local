@@ -114,7 +114,7 @@
           <RegistryValue Type="integer" Name="NoModify" Value="1" />
           <RegistryValue Type="integer" Name="NoRepair" Value="1" />
           <RegistryValue Type="integer" Name="EstimatedSize" Value="$(var.JpAppSizeKb)" />
-          <RegistryValue Type="string" Name="URLInfoAbout" Value="https://github.com/lin0721/Melodia" />
+          <RegistryValue Type="string" Name="URLInfoAbout" Value="https://github.com/ShuiGongYU/Melodia" />
         </RegistryKey>
       </Component>
     </DirectoryRef>

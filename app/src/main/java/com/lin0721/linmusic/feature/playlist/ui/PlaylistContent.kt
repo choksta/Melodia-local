@@ -421,7 +421,8 @@ fun PlaylistContent(
                     selectionUi        = selectionUi,
                     externalPlatforms  = externalPlatforms,
                     showIndex          = showTrackIndex,
-                    animateItems       = animateSortTransition && searchQuery.isEmpty() && pendingLocateTrackId == null
+                    animateItems       = animateSortTransition && searchQuery.isEmpty() && pendingLocateTrackId == null,
+                    onSwipeToQueue     = onAddToPlayNext
                 )
 
                 if (isLoadingMoreTracks) {
@@ -445,7 +446,8 @@ fun PlaylistContent(
                     onRefreshRecommendations = onRefreshRecommendations,
                     onPlaySong               = onPlayRecommendedSong,
                     onAddRecommendSong       = onAddRecommendSong,
-                    showIndex                = showTrackIndex
+                    showIndex                = showTrackIndex,
+                    onSwipeToQueue           = onAddToPlayNext
                 )
             }
 

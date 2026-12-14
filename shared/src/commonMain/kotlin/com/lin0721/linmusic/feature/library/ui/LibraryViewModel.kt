@@ -271,7 +271,7 @@ class LibraryViewModel(
                         listStore.updatePlaylistMetadataIfPresent(
                             event.resolvedPlaylistId,
                             coverUrl = event.newCoverUrl,
-                            hasCustomCover = if (event.resolvedPlaylistId.platform == MusicPlatform.KUGOU) true else null
+                            hasCustomCover = true
                         )
                     }
                     is PlaylistMutationEvent.Created -> {

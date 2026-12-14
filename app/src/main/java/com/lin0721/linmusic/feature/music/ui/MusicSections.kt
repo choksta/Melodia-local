@@ -31,6 +31,7 @@ import coil3.compose.SubcomposeAsyncImage
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
+import com.lin0721.linmusic.core.ui.components.SwipeToQueueContainer
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
@@ -108,48 +109,59 @@ fun MusicPlaylistRow(playlists: List<StylePlaylistItem>, onClick: (StylePlaylist
 
 // 曲目行：带序号，点击整段入队从该首起播；当前播放项高亮
 @Composable
-fun MusicSongRow(index: Int, track: Track, isCurrent: Boolean, onClick: () -> Unit) {
+fun MusicSongRow(
+    index: Int,
+    track: Track,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+    onSwipeToQueue: (() -> Unit)? = null
+) {
     val highlight = MaterialTheme.colorScheme.primary
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = MusicEdgePadding, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+    SwipeToQueueContainer(
+        enabled = onSwipeToQueue != null,
+        onSwipeToQueue = { onSwipeToQueue?.invoke() }
     ) {
-        Text(
-            text = "${index + 1}",
-            color = if (isCurrent) highlight else MelodiaColors.TextSecondary,
-            fontSize = 12.sp,
-            modifier = Modifier.width(26.dp)
-        )
-        SubcomposeAsyncImage(
-            model = track.al.picUrl.withStyleCoverParam("120y120"),
-            contentDescription = track.name,
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(RadiusCompact)),
-            contentScale = ContentScale.Crop,
-            loading = { CoverPlaceholder() },
-            error = { CoverPlaceholder() }
-        )
-        Column(modifier = Modifier.weight(1f).padding(start = 11.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onClick() }
+                .padding(horizontal = MusicEdgePadding, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = track.name,
-                color = if (isCurrent) highlight else MaterialTheme.colorScheme.onSurface,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = "${index + 1}",
+                color = if (isCurrent) highlight else MelodiaColors.TextSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier.width(26.dp)
             )
-            Text(
-                text = listOf(track.ar.joinToString("/") { it.name }, track.al.name)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · "),
-                color = MelodiaColors.TextSecondary,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 1.dp)
+            SubcomposeAsyncImage(
+                model = track.al.picUrl.withStyleCoverParam("120y120"),
+                contentDescription = track.name,
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(RadiusCompact)),
+                contentScale = ContentScale.Crop,
+                loading = { CoverPlaceholder() },
+                error = { CoverPlaceholder() }
             )
+            Column(modifier = Modifier.weight(1f).padding(start = 11.dp)) {
+                Text(
+                    text = track.name,
+                    color = if (isCurrent) highlight else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOf(track.ar.joinToString("/") { it.name }, track.al.name)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    color = MelodiaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
         }
     }
 }

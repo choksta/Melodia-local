@@ -43,16 +43,126 @@ class TtmlLyricParserTest {
     }
 
     @Test fun backgroundBracketsAreStrippedKeepingWordTiming() {
-        // 括号在无时间的文本节点里：原逐字校验本来就过不了，去括号后整行展示
+        // 裸露在时间标签外的半角括号去括号后仍应保留逐字 timing
         val outer = parse("""<t:p begin="1s" end="4s"><t:span begin="1s" end="2s">main</t:span><t:span m:role="x-bg" begin="2500ms" end="4s">(<t:span begin="2500ms" end="4s">back</t:span>)</t:span></t:p>""").single()
-        assertEquals("back", requireNotNull(outer.backgroundLine).text)
-        assertTrue(requireNotNull(outer.backgroundLine).words.isEmpty())
-        // 全角括号同样去除
-        val fullWidth = parse("""<t:p begin="1s" end="4s"><t:span begin="1s" end="2s">main</t:span><t:span m:role="x-bg" begin="2500ms" end="4s"><t:span begin="2500ms" end="4s">（合唱）</t:span></t:span></t:p>""").single()
-        assertEquals("合唱", requireNotNull(fullWidth.backgroundLine).text)
+        val outerBg = requireNotNull(outer.backgroundLine)
+        assertEquals("back", outerBg.text)
+        assertEquals(listOf(WordInfo("back", 0, 1500)), outerBg.words)
+        // 全角裸括号与多词混合场景同样去除并保留拼接一致性
+        val fullWidth = parse("""<t:p begin="1s" end="4s"><t:span begin="1s" end="2s">main</t:span><t:span m:role="x-bg" begin="2500ms" end="4s">（<t:span begin="2500ms" end="3s">合</t:span><t:span begin="3s" end="4s">唱）</t:span></t:span></t:p>""").single()
+        val fullBg = requireNotNull(fullWidth.backgroundLine)
+        assertEquals("合唱", fullBg.text)
+        assertEquals(listOf(WordInfo("合", 0, 500), WordInfo("唱", 500, 1000)), fullBg.words)
+        assertEquals(fullBg.text, fullBg.words.joinToString("") { it.text })
         // 只剩括号的背景行直接丢弃
         val empty = parse("""<t:p begin="1s" end="4s"><t:span begin="1s" end="2s">main</t:span><t:span m:role="x-bg" begin="2500ms" end="4s">()</t:span></t:p>""").single()
         assertNull(empty.backgroundLine)
+    }
+
+    @Test fun rubyBackgroundHarmony722013PreservesBaseTextAndSegmentTimings() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:tts="http://www.w3.org/ns/ttml#styling"
+                xmlns:amll="http://www.example.com/ns/amll">
+              <body><div>
+                <p begin="2:28.000" end="2:35.000">
+                  <span begin="2:28.000" end="2:28.700">main</span>
+                  <span ttm:role="x-bg">
+                    <span tts:ruby="container" amll:rubyPhraseStart="true">(<span tts:ruby="base">愛</span><span tts:ruby="textContainer"><span tts:ruby="text" begin="2:28.760" end="2:29.070">あ</span><span tts:ruby="text" begin="2:29.180" end="2:29.500">い</span></span></span>
+                    <span tts:ruby="container" amll:rubyPhraseStart="true"><span tts:ruby="base">溢</span><span tts:ruby="textContainer"><span tts:ruby="text" begin="2:29.590" end="2:29.860">あ</span><span tts:ruby="text" begin="2:29.960" end="2:30.290">ふ</span></span></span>
+                    <span begin="2:30.380" end="2:30.690">れ</span><span begin="2:30.720" end="2:30.980">て</span><span tts:ruby="container"><span tts:ruby="base">行</span><span tts:ruby="textContainer"><span tts:ruby="text" begin="2:31.020" end="2:31.340">い</span></span></span><span begin="2:31.380" end="2:31.650">く</span><span begin="2:31.680" end="2:31.950">わ</span> <span tts:ruby="container"><span tts:ruby="base">止</span><span tts:ruby="textContainer"><span tts:ruby="text" begin="2:32.020" end="2:32.350">と</span></span></span><span begin="2:32.380" end="2:32.640">め</span><span begin="2:32.680" end="2:32.920">る</span><span begin="2:32.960" end="2:33.210">こ</span><span begin="2:33.240" end="2:33.480">と</span><span begin="2:33.520" end="2:33.760">は</span><span begin="2:33.800" end="2:34.020">で</span><span begin="2:34.050" end="2:34.260">き</span><span begin="2:34.280" end="2:34.420">な</span><span begin="2:34.440" end="2:34.520">い</span><span begin="2:34.540" end="2:34.840">…)</span>
+                  </span>
+                </p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val line = TtmlLyricParser.parse(xml).single()
+        val bg = requireNotNull(line.backgroundLine)
+        assertEquals("愛溢れて行くわ 止めることはできない…", bg.text)
+        assertEquals(148_760L, bg.timeMs)
+        assertEquals(6_080L, bg.durationMs)
+        assertTrue(bg.words.isNotEmpty())
+        assertEquals(bg.text, bg.words.joinToString("") { it.text })
+
+        val ai = bg.words.first { it.text == "愛" }
+        assertEquals(0L, ai.startOffsetMs)
+        assertEquals(740L, ai.durationMs)
+        assertEquals(listOf(RubySegment("あ", 0L, 310L), RubySegment("い", 420L, 320L)), ai.ruby)
+
+        val afu = bg.words.first { it.text == "溢" }
+        assertEquals(830L, afu.startOffsetMs)
+        assertEquals(700L, afu.durationMs)
+        assertEquals(listOf(RubySegment("あ", 830L, 270L), RubySegment("ふ", 1200L, 330L)), afu.ruby)
+
+        val iku = bg.words.first { it.text == "行" }
+        assertEquals(2_260L, iku.startOffsetMs)
+        assertEquals(320L, iku.durationMs)
+        assertEquals(listOf(RubySegment("い", 2_260L, 320L)), iku.ruby)
+
+        val tomeru = bg.words.first { it.text == "止" }
+        assertEquals(3_260L, tomeru.startOffsetMs)
+        assertEquals(330L, tomeru.durationMs)
+        assertEquals(listOf(RubySegment("と", 3_260L, 330L)), tomeru.ruby)
+    }
+
+    @Test fun rubyInMainLineExtractsBaseTextAndSegmentTimings() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">
+              <body><div>
+                <p begin="1s" end="4s">
+                  <span tts:ruby="container"><span tts:ruby="base">夢</span><span tts:ruby="textContainer"><span tts:ruby="text" begin="1s" end="1.4s">ゆ</span><span tts:ruby="text" begin="1.4s" end="2s">め</span></span></span>
+                  <span tts:ruby="container"><span tts:ruby="base">見</span><span tts:ruby="text" begin="2.5s" end="3s">み</span></span>
+                </p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val line = TtmlLyricParser.parse(xml).single()
+        assertEquals("夢見", line.text)
+        assertEquals(
+            listOf(
+                WordInfo("夢", 0L, 1000L, listOf(RubySegment("ゆ", 0L, 400L), RubySegment("め", 400L, 600L))),
+                WordInfo("見", 1500L, 500L, listOf(RubySegment("み", 1500L, 500L)))
+            ),
+            line.words
+        )
+    }
+
+    @Test fun rubyWithoutTextTimesDistributesContainerOrBaseWindowByCharLength() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">
+              <body><div>
+                <p begin="1s" end="4s">
+                  <span tts:ruby="container" begin="1s" end="1.9s"><span tts:ruby="base">今日</span><span tts:ruby="textContainer"><span tts:ruby="text">き</span><span tts:ruby="text">ょう</span></span></span>
+                  <span tts:ruby="container"><span tts:ruby="base" begin="2s" end="3s">明日</span><span tts:ruby="textContainer"><span tts:ruby="text">あ</span><span tts:ruby="text">した</span></span></span>
+                </p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val line = TtmlLyricParser.parse(xml).single()
+        assertEquals("今日明日", line.text)
+        assertEquals(
+            listOf(
+                WordInfo("今日", 0L, 900L, listOf(RubySegment("き", 0L, 300L), RubySegment("ょう", 300L, 600L))),
+                WordInfo("明日", 1000L, 1000L, listOf(RubySegment("あ", 1000L, 333L), RubySegment("した", 1333L, 667L)))
+            ),
+            line.words
+        )
+    }
+
+    @Test fun untimedRubyOutputsCleanBaseTextWithoutFurigana() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">
+              <body><div>
+                <p begin="1s" end="3s">
+                  <span tts:ruby="container"><span tts:ruby="base">桜</span><span tts:ruby="textContainer"><span tts:ruby="text">さく</span><span tts:ruby="text">ら</span></span></span>咲く
+                </p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val line = TtmlLyricParser.parse(xml).single()
+        assertEquals("桜咲く", line.text)
+        assertTrue(line.words.isEmpty())
     }
 
     @Test fun inlineRomanizationOverridesExternalRomanization() {

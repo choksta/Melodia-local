@@ -515,6 +515,9 @@ private fun PlayerLayoutPreviewCard(
             val visibleActions = remember(config) {
                 PlayerButtonLayout.resolveActionButtons(emptyList(), config)
             }
+            val isDefaultActionLayout = remember(config) {
+                PlayerButtonLayout.normalize(config).actionButtons == PlayerButtonLayout.DEFAULT_ACTIONS
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -526,8 +529,8 @@ private fun PlayerLayoutPreviewCard(
                 contentAlignment = Alignment.Center
             ) {
                 AnimatedContent(
-                    targetState = visibleActions,
-                    contentKey = { it.joinToString(",") },
+                    targetState = visibleActions to isDefaultActionLayout,
+                    contentKey = { (list, isDefault) -> "${list.joinToString(",")}:$isDefault" },
                     transitionSpec = {
                         motion.transform(
                             ContentTransform(
@@ -540,16 +543,55 @@ private fun PlayerLayoutPreviewCard(
                         )
                     },
                     label = "previewActionRow"
-                ) { actions ->
+                ) { (actions, isDefault) ->
                     if (actions.isEmpty()) {
                         Text(
                             text = pd.noActionButtonsHint,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
+                    } else if (isDefault) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = MelodiaSpacing.xs)
+                        ) {
+                            Icon(
+                                imageVector = playerButtonIcon(PlayerButton.DEVICE),
+                                contentDescription = pd.playerButtonTitle(PlayerButton.DEVICE),
+                                tint = MelodiaColors.TextSecondary,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .align(Alignment.CenterStart)
+                            )
+                            Box(modifier = Modifier.align(Alignment.Center)) {
+                                QualityBadgeText(label = "Hi-Res", onClick = null)
+                            }
+                            Row(
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                                horizontalArrangement = Arrangement.spacedBy(MelodiaSpacing.sm),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = playerButtonIcon(PlayerButton.SHARE),
+                                    contentDescription = pd.playerButtonTitle(PlayerButton.SHARE),
+                                    tint = MelodiaColors.TextSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Icon(
+                                    imageVector = playerButtonIcon(PlayerButton.QUEUE),
+                                    contentDescription = pd.playerButtonTitle(PlayerButton.QUEUE),
+                                    tint = MelodiaColors.TextSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                     } else {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(MelodiaSpacing.sm, Alignment.CenterHorizontally),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = MelodiaSpacing.xs),
+                            horizontalArrangement = if (actions.size > 1) Arrangement.SpaceBetween else Arrangement.Start,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             actions.forEach { key ->

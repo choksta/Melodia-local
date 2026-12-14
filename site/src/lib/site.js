@@ -1,4 +1,4 @@
-export const REPO = "https://github.com/rinchao0721/Melodia";
+export const REPO = "https://github.com/ShuiGongYU/Melodia";
 export const RELEASES = `${REPO}/releases`;
 
 export const withBase = (path = "") => {

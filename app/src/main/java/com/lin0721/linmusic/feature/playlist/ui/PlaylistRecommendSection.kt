@@ -36,7 +36,8 @@ fun LazyListScope.playlistRecommendItems(
     onRefreshRecommendations: () -> Unit,
     onPlaySong: (Track) -> Unit,
     onAddRecommendSong: (Track) -> Unit,
-    showIndex: Boolean = false
+    showIndex: Boolean = false,
+    onSwipeToQueue: ((Track) -> Unit)? = null
 ) {
     item(key = "recommendation_header") {
         RecommendationHeader(
@@ -59,6 +60,7 @@ fun LazyListScope.playlistRecommendItems(
             index = if (showIndex) index + 1 else null,
             copyable = true,
             onClick = { onPlaySong(track) },
+            onSwipeToQueue = onSwipeToQueue?.let { cb -> { cb(track) } },
             trailingSlot = {
                 MelodiaIconButton(
                     onClick = { onAddRecommendSong(track) },

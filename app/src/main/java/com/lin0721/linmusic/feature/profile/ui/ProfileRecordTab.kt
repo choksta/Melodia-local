@@ -46,7 +46,8 @@ fun LazyListScope.profileRecordItems(
     onSubTabSelected: (Int) -> Unit,
     // 他人的播放次数拿不到，看别人主页时不展示这一列
     showPlayCount: Boolean,
-    strings: ProfileStrings
+    strings: ProfileStrings,
+    onSwipeToQueue: ((ProfileListenRankItem) -> Unit)? = null
 ) {
     item(key = "record_subtabs") {
         ProfileRankSubTabs(subTab = subTab, onSubTabSelected = onSubTabSelected)
@@ -80,6 +81,7 @@ fun LazyListScope.profileRecordItems(
                 ),
                 index = index + 1,
                 onClick = {},
+                onSwipeToQueue = onSwipeToQueue?.let { cb -> { cb(item) } },
                 trailingSlot = {
                     if (showPlayCount) {
                         Text(

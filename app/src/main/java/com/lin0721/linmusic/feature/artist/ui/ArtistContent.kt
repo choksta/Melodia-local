@@ -278,7 +278,8 @@ fun ArtistContent(
                         showLikedBadge = showLikedBadge,
                         onOpenCollectSheet = { collectSongId = it },
                         onOpenMoreOptions = { track -> optionsTrack = track },
-                        onRequireLogin = onRequireLogin
+                        onRequireLogin = onRequireLogin,
+                        onSwipeToQueue = onAddToPlayNext
                     )
                     1 -> artistAlbumTab(
                         albums = albums,

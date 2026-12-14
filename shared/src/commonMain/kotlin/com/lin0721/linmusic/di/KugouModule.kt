@@ -22,6 +22,7 @@ import com.lin0721.linmusic.core.kugou.KugouArtistLink
 import com.lin0721.linmusic.core.kugou.KugouTrackLinkResolver
 import com.lin0721.linmusic.core.kugou.KugouPlaylistService
 import com.lin0721.linmusic.core.kugou.KugouSearchService
+import com.lin0721.linmusic.core.platform.repository.ArtistAvatarResolver
 import com.lin0721.linmusic.core.platform.repository.KugouPlatformAlbumRepository
 import com.lin0721.linmusic.core.platform.repository.KugouPlatformArtistRepository
 import com.lin0721.linmusic.core.platform.repository.KugouPlatformCloudRepository
@@ -217,6 +218,7 @@ val kugouModule = module {
         )
     }
     single<PlatformArtistRepository> { get<PlatformArtistRouter>() }
+    single { ArtistAvatarResolver(get()) }
 
     single { NeteasePlatformAlbumRepository(get()) }
     single { KugouPlatformAlbumRepository(get(), isKugouEnabled()) }

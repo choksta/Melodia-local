@@ -501,6 +501,10 @@ private fun DailyRecommendReadyContent(
                                         viewModel.play(originalIndex)
                                     }
                                 },
+                                onSwipeToQueue = {
+                                    playerManager.addToPlayNext(listOf(song.toQueueItem()))
+                                    ToastManager.showToast(AppI18n.current.home.toastAddedToPlayNext)
+                                },
                                 onArtistClick = {
                                     if (selectionUi.active) {
                                         selectionUi.onToggle(song.id)
@@ -748,7 +752,8 @@ private fun DailyRecommendReadyContent(
         ArtistPickerSheet(
             artists = artistPickerEntries,
             onArtistClick = onArtistClick,
-            onDismiss = { artistPickerEntries = emptyList() }
+            onDismiss = { artistPickerEntries = emptyList() },
+            resolveAvatars = viewModel::resolveArtistAvatars
         )
     }
 }

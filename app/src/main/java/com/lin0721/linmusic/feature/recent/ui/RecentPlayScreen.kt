@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.EntityCoverShape
@@ -32,6 +33,7 @@ import com.lin0721.linmusic.core.ui.components.SearchResultRowSkeleton
 import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
 import com.lin0721.linmusic.core.ui.components.SongRow
 import com.lin0721.linmusic.core.ui.components.SongRowData
+import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.feature.recent.domain.RecentSong
@@ -84,6 +86,10 @@ fun RecentPlayScreen(
                     currentTrackId = nowPlaying?.songId?.toString(),
                     isPlaying = isPlaying,
                     onSongClick = { viewModel.playSong(it) },
+                    onSongSwipeToQueue = {
+                        viewModel.addToPlayNext(it)
+                        ToastManager.showToast(AppI18n.current.playlist.toastAddedToPlayNext)
+                    },
                     onPlaylistClick = onPlaylistClick,
                     onAlbumClick = onAlbumClick,
                     onEntityClick = onEntityClick
@@ -101,6 +107,7 @@ private fun RecentPlayList(
     currentTrackId: String?,
     isPlaying: Boolean,
     onSongClick: (RecentSong) -> Unit,
+    onSongSwipeToQueue: (RecentSong) -> Unit,
     onPlaylistClick: (id: Long) -> Unit,
     onAlbumClick: (id: Long) -> Unit,
     onEntityClick: (entityId: String, isAlbum: Boolean) -> Unit
@@ -156,7 +163,8 @@ private fun RecentPlayList(
                             ),
                             isActive = currentTrackId == track.id.toString(),
                             isPlaying = isPlaying,
-                            onClick = { onSongClick(song) }
+                            onClick = { onSongClick(song) },
+                            onSwipeToQueue = { onSongSwipeToQueue(song) }
                         )
                     }
                 }

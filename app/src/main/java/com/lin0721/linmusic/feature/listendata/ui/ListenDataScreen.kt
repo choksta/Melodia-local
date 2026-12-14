@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
@@ -42,6 +43,9 @@ import com.lin0721.linmusic.core.ui.components.SearchResultRowSkeleton
 import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
 import com.lin0721.linmusic.core.ui.components.SongRow
 import com.lin0721.linmusic.core.ui.components.SongRowData
+import com.lin0721.linmusic.core.ui.components.ToastManager
+import com.lin0721.linmusic.feature.listendata.domain.RankSong
+import com.lin0721.linmusic.feature.listendata.domain.TodaySong
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.DataEnterSpec
 import com.lin0721.linmusic.core.ui.theme.LocalUiMotion
@@ -115,7 +119,11 @@ fun ListenDataScreen(
                         content = content,
                         currentTrackId = currentTrack?.mediaId,
                         isPlaying = isPlaying,
-                        onSongClick = { viewModel.playSongAt(it) }
+                        onSongClick = { viewModel.playSongAt(it) },
+                        onSongSwipeToQueue = { song ->
+                            viewModel.addToPlayNext(song.id, song.name, song.artistName, song.coverUrl)
+                            ToastManager.showToast(AppI18n.current.playlist.toastAddedToPlayNext)
+                        }
                     )
 
                     is ListenDataContent.Period -> PeriodList(
@@ -127,6 +135,10 @@ fun ListenDataScreen(
                         currentTrackId = currentTrack?.mediaId,
                         isPlaying = isPlaying,
                         onSongClick = { viewModel.playSongAt(it) },
+                        onSongSwipeToQueue = { song ->
+                            viewModel.addToPlayNext(song.id, song.name, song.artistName, song.coverUrl)
+                            ToastManager.showToast(AppI18n.current.playlist.toastAddedToPlayNext)
+                        },
                         onHighlightClick = { viewModel.playHighlight(it) },
                         onArtistClick = onArtistClick
                     )
@@ -157,7 +169,8 @@ private fun TodayList(
     content: ListenDataContent.Today,
     currentTrackId: String?,
     isPlaying: Boolean,
-    onSongClick: (Int) -> Unit
+    onSongClick: (Int) -> Unit,
+    onSongSwipeToQueue: (TodaySong) -> Unit
 ) {
     val ld = S.social.listenData
     if (content.songs.isEmpty()) {
@@ -199,7 +212,8 @@ private fun TodayList(
                 isActive = currentTrackId == song.id.toString(),
                 isPlaying = isPlaying,
                 index = index + 1,
-                onClick = { onSongClick(index) }
+                onClick = { onSongClick(index) },
+                onSwipeToQueue = { onSongSwipeToQueue(song) }
             )
         }
     }
@@ -216,6 +230,7 @@ private fun PeriodList(
     currentTrackId: String?,
     isPlaying: Boolean,
     onSongClick: (Int) -> Unit,
+    onSongSwipeToQueue: (RankSong) -> Unit,
     onHighlightClick: (Long) -> Unit,
     onArtistClick: (Long) -> Unit
 ) {
@@ -285,7 +300,8 @@ private fun PeriodList(
                     isActive = currentTrackId == song.id.toString(),
                     isPlaying = isPlaying,
                     index = index + 1,
-                    onClick = { onSongClick(index) }
+                    onClick = { onSongClick(index) },
+                    onSwipeToQueue = { onSongSwipeToQueue(song) }
                 )
             }
             if (rankSongs.size > COLLAPSED_RANK_COUNT) {

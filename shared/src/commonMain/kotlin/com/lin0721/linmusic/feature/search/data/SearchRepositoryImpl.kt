@@ -269,7 +269,12 @@ class SearchRepositoryImpl(
             .distinctBy { it.id }
             .take(MAX_ALBUM_SUGGESTIONS)
             .map { album ->
-                SearchSuggestion.AlbumMatch(id = album.id, text = album.name, artistName = album.artist?.name.orEmpty())
+                SearchSuggestion.AlbumMatch(
+                    id = album.id,
+                    text = album.name,
+                    artistName = album.artist?.name.orEmpty(),
+                    coverUrl = album.picUrl?.takeIf { it.isNotBlank() } ?: album.blurPicUrl.orEmpty()
+                )
             }
         val keywords = keywordData?.result?.allMatch.orEmpty()
             .map { it.keyword }

@@ -17,6 +17,9 @@ import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.platform.repository.UnifiedCollectedAlbum
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserPlaylist
+import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverMeta
+import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverResolver
+import com.lin0721.linmusic.core.playlistexternal.PlaylistExternalTrackStore
 import com.lin0721.linmusic.core.preferences.PreferencesStores
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.userartist.UserArtistRepository
@@ -502,5 +505,208 @@ class LibraryListStoreTest {
         val subFlow = store.observeUserSubcount(accountId)
         waitUntil { subFlow.value.data }
         assertEquals(1, subcountFetchCalls)
+    }
+
+    @Test
+    fun `网易云自定义封面歌单加删歌时列表与详情封面均不被首曲覆盖`() = runBlocking {
+        val customCover = "https://p1.music.126.net/custom_cover_1001.jpg"
+        val playlistsRepo = FakeUserPlaylistsRepo {
+            Result.success(
+                listOf(
+                    UserPlaylist(id = 66L, name = "LM-日", coverImgUrl = customCover, trackCount = 2, userId = 100L)
+                )
+            )
+        }
+        val playlistContentRepo = object : PlaylistRepository by FakePlaylistRepository() {
+            override fun getPlaylistDetail(id: Long): Flow<Result<PlaylistDetail>> = flowOf(
+                Result.success(
+                    PlaylistDetail(
+                        id = id,
+                        name = "LM-日",
+                        coverImgUrl = customCover,
+                        trackCount = 2,
+                        creator = PlaylistCreator(userId = 100L, nickname = "me"),
+                        tracks = listOf(
+                            Track(id = 1L, name = "Track1", al = Album(id = 1L, name = "A1", picUrl = "https://p2.music.126.net/song1.jpg")),
+                            Track(id = 2L, name = "Track2", al = Album(id = 2L, name = "A2", picUrl = "https://p2.music.126.net/song2.jpg"))
+                        )
+                    )
+                )
+            )
+        }
+        var libraryListStoreRef: LibraryListStore? = null
+        val contentStore = PlaylistContentStore(
+            playlistRepository = playlistContentRepo,
+            metadataCache = testMetadataCache(dir) { uid },
+            onlineState = FakeOnlineState(true),
+            ttlMs = 60_000L,
+            diskWriteDebounceMs = 0L,
+            nowMs = { nowMs },
+            scope = storeScope,
+            libraryListStoreProvider = { libraryListStoreRef }
+        )
+        val libraryStore = LibraryListStore(
+            userPlaylistRepository = playlistsRepo,
+            userArtistRepository = FakeUserArtistsRepo(),
+            libraryRepository = FakeLibRepo(),
+            metadataCache = testMetadataCache(dir) { uid },
+            onlineState = FakeOnlineState(true),
+            ttlMs = 60_000L,
+            diskWriteDebounceMs = 0L,
+            nowMs = { nowMs },
+            scope = storeScope
+        )
+        libraryListStoreRef = libraryStore
+
+        val accountId = AccountId.netease(100L)
+        val listFlow = libraryStore.observeUserPlaylists(accountId)
+        val contentFlow = contentStore.observe(PlaylistContentKey.Playlist(PlaylistId.netease(66L)))
+        waitUntil { listFlow.value.data?.takeIf { it.isNotEmpty() } }
+        waitUntil { contentFlow.value.data }
+
+        val addedTrack = Track(id = 3L, name = "絶縁", al = Album(id = 3L, name = "A3", picUrl = "https://p2.music.126.net/new_song.jpg"))
+        assertTrue(contentStore.addNeteaseTracks(66L, listOf(addedTrack)) { Result.success(Unit) }.isSuccess)
+
+        val afterAdd = listFlow.value.data!!.first { it.id == PlaylistId.netease(66L) }
+        assertEquals(3, afterAdd.trackCount)
+        assertEquals(customCover, afterAdd.coverUrl)
+        assertEquals(customCover, contentFlow.value.data!!.detail.coverImgUrl)
+
+        assertTrue(contentStore.removeNeteaseTracks(66L, setOf(3L)) { Result.success(Unit) }.isSuccess)
+
+        val afterRemove = listFlow.value.data!!.first { it.id == PlaylistId.netease(66L) }
+        assertEquals(2, afterRemove.trackCount)
+        assertEquals(customCover, afterRemove.coverUrl)
+        assertEquals(customCover, contentFlow.value.data!!.detail.coverImgUrl)
+    }
+
+    @Test
+    fun `未打开详情页的非空网易云歌单无自动封面元数据时加歌保持原封面，有自动封面元数据时同步更新`() = runBlocking {
+        val customCover = "https://p1.music.126.net/custom_uncached.jpg"
+        val autoCover = "https://p1.music.126.net/auto_uncached.jpg"
+        val playlistsRepo = FakeUserPlaylistsRepo {
+            Result.success(
+                listOf(
+                    UserPlaylist(id = 71L, name = "未缓存自定义", coverImgUrl = customCover, trackCount = 5, userId = 100L),
+                    UserPlaylist(id = 72L, name = "未缓存自动", coverImgUrl = autoCover, trackCount = 5, userId = 100L),
+                    UserPlaylist(id = 73L, name = "空歌单", coverImgUrl = "https://p1.music.126.net/default_empty.jpg", trackCount = 0, userId = 100L)
+                )
+            )
+        }
+        val externalStore = PlaylistExternalTrackStore(PreferencesStores.get(File(dir, "ext_cover_meta.preferences_pb")))
+        externalStore.saveCoverMeta(
+            PlaylistId.netease(72L),
+            PlaylistCoverMeta(
+                isAutoCover = true,
+                observedRemoteCover = PlaylistCoverResolver.normalizeCoverIdentity(autoCover),
+                remoteTopTrackAt = 1000L,
+                isLikedPlaylist = false
+            )
+        )
+        var libraryListStoreRef: LibraryListStore? = null
+        val contentStore = PlaylistContentStore(
+            playlistRepository = FakePlaylistRepository(),
+            metadataCache = testMetadataCache(dir) { uid },
+            onlineState = FakeOnlineState(true),
+            ttlMs = 60_000L,
+            diskWriteDebounceMs = 0L,
+            nowMs = { nowMs },
+            scope = storeScope,
+            libraryListStoreProvider = { libraryListStoreRef },
+            externalTrackStore = externalStore
+        )
+        val libraryStore = LibraryListStore(
+            userPlaylistRepository = playlistsRepo,
+            userArtistRepository = FakeUserArtistsRepo(),
+            libraryRepository = FakeLibRepo(),
+            metadataCache = testMetadataCache(dir) { uid },
+            onlineState = FakeOnlineState(true),
+            ttlMs = 60_000L,
+            diskWriteDebounceMs = 0L,
+            nowMs = { nowMs },
+            scope = storeScope
+        )
+        libraryListStoreRef = libraryStore
+
+        val accountId = AccountId.netease(100L)
+        val listFlow = libraryStore.observeUserPlaylists(accountId)
+        waitUntil { listFlow.value.data?.takeIf { it.size == 3 } }
+
+        val newTrack = Track(id = 9L, name = "NewSong", al = Album(id = 9L, name = "B", picUrl = "https://p2.music.126.net/new9.jpg"))
+        assertTrue(contentStore.addNeteaseTracks(71L, listOf(newTrack)) { Result.success(Unit) }.isSuccess)
+        assertTrue(contentStore.addNeteaseTracks(72L, listOf(newTrack)) { Result.success(Unit) }.isSuccess)
+        assertTrue(contentStore.addNeteaseTracks(73L, listOf(newTrack)) { Result.success(Unit) }.isSuccess)
+
+        val items = listFlow.value.data!!.associateBy { it.id }
+        // 71 无详情缓存也无 coverMeta，保守保持原封面
+        assertEquals(customCover, items[PlaylistId.netease(71L)]!!.coverUrl)
+        assertEquals(6, items[PlaylistId.netease(71L)]!!.trackCount)
+        // 72 命中 isAutoCover=true 且封面一致，同步更新为新首曲封面
+        assertEquals("https://p2.music.126.net/new9.jpg", items[PlaylistId.netease(72L)]!!.coverUrl)
+        // 73 原曲目数为 0，加首曲后同步更新封面
+        assertEquals("https://p2.music.126.net/new9.jpg", items[PlaylistId.netease(73L)]!!.coverUrl)
+    }
+
+    @Test
+    fun `网易云自动封面歌单连续两次加歌均能同步更新为最新首曲封面`() = runBlocking {
+        val playlistsRepo = FakeUserPlaylistsRepo {
+            Result.success(
+                listOf(
+                    UserPlaylist(id = 88L, name = "自动歌单", coverImgUrl = "https://p1.music.126.net/old.jpg", trackCount = 1, userId = 100L)
+                )
+            )
+        }
+        val playlistContentRepo = object : PlaylistRepository by FakePlaylistRepository() {
+            override fun getPlaylistDetail(id: Long): Flow<Result<PlaylistDetail>> = flowOf(
+                Result.success(
+                    PlaylistDetail(
+                        id = id,
+                        name = "自动歌单",
+                        coverImgUrl = "https://p2.music.126.net/old.jpg?param=200y200",
+                        trackCount = 1,
+                        creator = PlaylistCreator(userId = 100L, nickname = "me"),
+                        tracks = listOf(Track(id = 1L, name = "Old", al = Album(id = 1L, name = "A", picUrl = "https://p1.music.126.net/old.jpg")))
+                    )
+                )
+            )
+        }
+        var libraryListStoreRef: LibraryListStore? = null
+        val contentStore = PlaylistContentStore(
+            playlistRepository = playlistContentRepo,
+            metadataCache = testMetadataCache(dir) { uid },
+            onlineState = FakeOnlineState(true),
+            ttlMs = 60_000L,
+            diskWriteDebounceMs = 0L,
+            nowMs = { nowMs },
+            scope = storeScope,
+            libraryListStoreProvider = { libraryListStoreRef }
+        )
+        val libraryStore = LibraryListStore(
+            userPlaylistRepository = playlistsRepo,
+            userArtistRepository = FakeUserArtistsRepo(),
+            libraryRepository = FakeLibRepo(),
+            metadataCache = testMetadataCache(dir) { uid },
+            onlineState = FakeOnlineState(true),
+            ttlMs = 60_000L,
+            diskWriteDebounceMs = 0L,
+            nowMs = { nowMs },
+            scope = storeScope
+        )
+        libraryListStoreRef = libraryStore
+
+        val accountId = AccountId.netease(100L)
+        val listFlow = libraryStore.observeUserPlaylists(accountId)
+        val contentFlow = contentStore.observe(PlaylistContentKey.Playlist(PlaylistId.netease(88L)))
+        waitUntil { listFlow.value.data?.takeIf { it.isNotEmpty() } }
+        waitUntil { contentFlow.value.data }
+
+        val track2 = Track(id = 2L, name = "Second", al = Album(id = 2L, name = "B", picUrl = "https://p1.music.126.net/second.jpg"))
+        assertTrue(contentStore.addNeteaseTracks(88L, listOf(track2)) { Result.success(Unit) }.isSuccess)
+        assertEquals("https://p1.music.126.net/second.jpg", listFlow.value.data!!.first().coverUrl)
+
+        val track3 = Track(id = 3L, name = "Third", al = Album(id = 3L, name = "C", picUrl = "https://p1.music.126.net/third.jpg"))
+        assertTrue(contentStore.addNeteaseTracks(88L, listOf(track3)) { Result.success(Unit) }.isSuccess)
+        assertEquals("https://p1.music.126.net/third.jpg", listFlow.value.data!!.first().coverUrl)
+        assertEquals("https://p1.music.126.net/third.jpg", contentFlow.value.data!!.detail.coverImgUrl)
     }
 }

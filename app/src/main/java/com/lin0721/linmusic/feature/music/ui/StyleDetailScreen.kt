@@ -227,7 +227,8 @@ private fun StyleDetailList(
                     index = index,
                     track = track,
                     isCurrent = nowPlayingSongId == track.id,
-                    onClick = { viewModel.playSongAt(index) }
+                    onClick = { viewModel.playSongAt(index) },
+                    onSwipeToQueue = { viewModel.addToPlayNext(track) }
                 )
             }
             if (data.isLoadingMore) {

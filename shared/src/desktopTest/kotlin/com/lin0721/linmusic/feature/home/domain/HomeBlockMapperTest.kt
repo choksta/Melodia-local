@@ -1,7 +1,9 @@
 package com.lin0721.linmusic.feature.home.domain
 
+import com.lin0721.linmusic.feature.home.data.HomeArtistDto
 import com.lin0721.linmusic.feature.home.data.HomeBlockDto
 import com.lin0721.linmusic.feature.home.data.HomeBlockPageData
+import com.lin0721.linmusic.feature.home.data.HomeBlockPageResponse
 import com.lin0721.linmusic.feature.home.data.HomeCreativeDto
 import com.lin0721.linmusic.feature.home.data.HomeDjMainSongDto
 import com.lin0721.linmusic.feature.home.data.HomeDjProgramDto
@@ -10,8 +12,10 @@ import com.lin0721.linmusic.feature.home.data.HomeResourceExtInfoDto
 import com.lin0721.linmusic.feature.home.data.HomeImageDto
 import com.lin0721.linmusic.feature.home.data.HomeLabelDto
 import com.lin0721.linmusic.feature.home.data.HomeResourceDto
+import com.lin0721.linmusic.feature.home.data.HomeSongDataDto
 import com.lin0721.linmusic.feature.home.data.HomeTitleDto
 import com.lin0721.linmusic.feature.home.data.HomeUiElementDto
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -325,5 +329,128 @@ class HomeBlockMapperTest {
             """{"offset":10}""",
             HomeBlockPageData(cursor = """{"offset":10}""").toHomeBlockPage().nextCursor
         )
+    }
+
+    @Test
+    fun `单曲卡片优先解析extInfo的artists并拼接多歌手`() {
+        val page = HomeBlockPageData(
+            blocks = listOf(
+                block(
+                    "HOMEPAGE_BLOCK_STYLE_RCMD",
+                    ui(sub = "根据某首歌推荐"),
+                    listOf(
+                        HomeResourceDto(
+                            resourceType = "song",
+                            resourceId = "1001",
+                            uiElement = ui(main = "晴天"),
+                            resourceExtInfo = HomeResourceExtInfoDto(
+                                artists = listOf(
+                                    HomeArtistDto(id = 1, name = " 周杰伦 "),
+                                    HomeArtistDto(id = 2, name = ""),
+                                    HomeArtistDto(id = 3, name = " 温岚 ")
+                                ),
+                                songData = HomeSongDataDto(
+                                    artists = listOf(HomeArtistDto(id = 9, name = "回退歌手"))
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        ).toHomeBlockPage()
+
+        val card = page.shelves.single().cards.single() as HomeCard.Song
+        assertEquals("周杰伦 / 温岚", card.artist)
+    }
+
+    @Test
+    fun `单曲卡片在extInfo的artists为空时回退songData的artists`() {
+        val page = HomeBlockPageData(
+            blocks = listOf(
+                block(
+                    "HOMEPAGE_BLOCK_NEW_ALBUM_NEW_SONG",
+                    ui(sub = "新歌新碟"),
+                    listOf(
+                        HomeResourceDto(
+                            resourceType = "song",
+                            resourceId = "1002",
+                            uiElement = ui(main = "夜曲"),
+                            resourceExtInfo = HomeResourceExtInfoDto(
+                                artists = emptyList(),
+                                songData = HomeSongDataDto(
+                                    artists = listOf(
+                                        HomeArtistDto(id = 1, name = "周杰伦"),
+                                        HomeArtistDto(id = 2, name = "  ")
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        ).toHomeBlockPage()
+
+        val card = page.shelves.single().cards.single() as HomeCard.Song
+        assertEquals("周杰伦", card.artist)
+    }
+
+    @Test
+    fun `单曲卡片歌手均缺失时安全返回空串且JSON反序列化兼容`() {
+        val raw = """
+            {
+              "code": 200,
+              "data": {
+                "blocks": [
+                  {
+                    "blockCode": "HOMEPAGE_BLOCK_TOPLIST",
+                    "uiElement": { "subTitle": { "title": "排行榜" } },
+                    "creatives": [
+                      {
+                        "resources": [
+                          {
+                            "resourceType": "song",
+                            "resourceId": "2001",
+                            "uiElement": {
+                              "mainTitle": { "title": "有外层歌手" },
+                              "image": { "imageUrl": "http://p1.music.126.net/a.jpg" }
+                            },
+                            "resourceExtInfo": {
+                              "artists": [{ "id": 10, "name": "陈奕迅" }]
+                            }
+                          },
+                          {
+                            "resourceType": "song",
+                            "resourceId": "2002",
+                            "uiElement": {
+                              "mainTitle": { "title": "仅有songData歌手" },
+                              "image": { "imageUrl": "http://p1.music.126.net/b.jpg" }
+                            },
+                            "resourceExtInfo": {
+                              "songData": { "artists": [{ "id": 11, "name": "林俊杰" }, { "id": 12, "name": "蔡健雅" }] }
+                            }
+                          },
+                          {
+                            "resourceType": "song",
+                            "resourceId": "2003",
+                            "uiElement": {
+                              "mainTitle": { "title": "无歌手信息" },
+                              "image": { "imageUrl": "http://p1.music.126.net/c.jpg" }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+        val response = json.decodeFromString(HomeBlockPageResponse.serializer(), raw)
+        val cards = response.data!!.toHomeBlockPage().shelves.single().cards.map { it as HomeCard.Song }
+
+        assertEquals("陈奕迅", cards[0].artist)
+        assertEquals("林俊杰 / 蔡健雅", cards[1].artist)
+        assertEquals("", cards[2].artist)
     }
 }

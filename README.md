@@ -8,7 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x-purple?style=flat-square)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-GPLv3-green?style=flat-square)](LICENSE)
 
-[上游官网](https://shuigongyu.github.io/Melodia/) · [插件格式](docs/plugin-format.md) · [皮肤格式](docs/skin-format.md)
+[上游官网](https://shuigongyu.github.io/Melodia/) · [插件格式](https://shuigongyu.github.io/Melodia/docs/plugin-format/) · [皮肤格式](https://shuigongyu.github.io/Melodia/docs/skin-format/)
 </div>
 
 ---
@@ -112,7 +112,7 @@
 本仓库仅发布 **Android APK**，不提供 Windows 桌面端安装包（如需桌面端，请参照下方「构建与开发」自行编译，或使用上游发布的安装包）。
 
 - **安装包下载**：前往 [Releases](https://github.com/choksta/Melodia-local/releases) 获取最新 APK
-- **应用内更新**：设置 → 关于与更新 → 检查更新，可获取新版本并在应用内完成安装
+- **更新检查**：设置 → 关于与更新 → 检查更新；发现新版本后点「前往下载」会打开该版本对应的 Release 页面
 - **问题与建议**：[Issues](https://github.com/choksta/Melodia-local/issues)
 - **安装说明**：包名为 `com.choksta.melodia`，可与官方版本并存安装；覆盖安装不会清除已有数据
 

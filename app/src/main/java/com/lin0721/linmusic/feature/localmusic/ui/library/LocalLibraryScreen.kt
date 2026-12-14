@@ -128,6 +128,7 @@ fun LocalLibraryScreen(
                     onSortChange = viewModel::setSortOrder,
                     onPlayTracks = viewModel::playTracks,
                     onOpenTrackMenu = { track, queue -> viewModel.openTrackMenu(track, queue) },
+                    onPlayNext = viewModel::playNext,
                     onOpenAlbum = navigation.openAlbum,
                     onOpenArtist = navigation.openArtist,
                     onShuffleAll = viewModel::shuffleAll
@@ -255,6 +256,7 @@ private fun LocalLibraryContent(
     onSortChange: (LocalMusicSortOrder) -> Unit,
     onPlayTracks: (List<LocalTrack>, LocalTrack?) -> Unit,
     onOpenTrackMenu: (LocalTrack, List<LocalTrack>) -> Unit,
+    onPlayNext: (LocalTrack) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     onShuffleAll: () -> Unit
@@ -308,6 +310,7 @@ private fun LocalLibraryContent(
                     bottomInset = bottomInset,
                     onPlayTracks = onPlayTracks,
                     onOpenTrackMenu = onOpenTrackMenu,
+                    onPlayNext = onPlayNext,
                     onOpenAlbum = onOpenAlbum,
                     onOpenArtist = onOpenArtist
                 )
@@ -344,7 +347,8 @@ private fun LocalLibraryContent(
                                     playingMediaId = playingMediaId,
                                     isPlaying = isPlaying,
                                     onClick = { onPlayTracks(sorted, track) },
-                                    onMoreClick = { onOpenTrackMenu(track, sorted) }
+                                    onMoreClick = { onOpenTrackMenu(track, sorted) },
+                                    onSwipeToQueue = { onPlayNext(track) }
                                 )
                             }
                         }
@@ -644,6 +648,7 @@ private fun LibrarySearchResultList(
     bottomInset: Dp,
     onPlayTracks: (List<LocalTrack>, LocalTrack?) -> Unit,
     onOpenTrackMenu: (LocalTrack, List<LocalTrack>) -> Unit,
+    onPlayNext: (LocalTrack) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit
 ) {
@@ -690,7 +695,8 @@ private fun LibrarySearchResultList(
                     playingMediaId = playingMediaId,
                     isPlaying = isPlaying,
                     onClick = { onPlayTracks(matchedSongs, track) },
-                    onMoreClick = { onOpenTrackMenu(track, matchedSongs) }
+                    onMoreClick = { onOpenTrackMenu(track, matchedSongs) },
+                    onSwipeToQueue = { onPlayNext(track) }
                 )
             }
         }

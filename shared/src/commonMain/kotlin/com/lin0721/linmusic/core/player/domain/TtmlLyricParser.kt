@@ -7,7 +7,18 @@ object TtmlLyricParser {
     private const val MAX_TIME_MS = 604_800_000L
 
     private data class LocalizedTranslation(val text: String, val priority: Int)
-    private data class TimedWord(val text: String, val begin: Long, val end: Long)
+    private data class TimedRuby(val text: String, val begin: Long, val end: Long)
+    private data class TimedWord(
+        val text: String,
+        val begin: Long,
+        val end: Long,
+        val ruby: List<TimedRuby> = emptyList()
+    )
+    private data class RubyContainerResult(
+        val text: String,
+        val word: TimedWord?,
+        val valid: Boolean
+    )
 
     private val doctypeOrEntity = Regex("<!\\s*(DOCTYPE|ENTITY)", RegexOption.IGNORE_CASE)
 
@@ -64,38 +75,9 @@ object TtmlLyricParser {
             end = time(element.attribute("end")),
             alignment = alignment,
             translation = element.directTranslation()?.text,
-            romanization = element.directAnnotation("x-roman")
-        )?.let(::stripBackgroundBrackets)
-    }
-
-    // AMLL 背景和声习惯用半角/全角圆括号包裹（如 "(Yeah)"），展示时去掉括号；
-    // 逐字 timing 保留在去括号后的字词上，并用 words 拼接重建文本，
-    // 保证与 LyricResolver 的严格一致校验（words 拼接 == 文本）兼容，不会退化丢词
-    private fun stripBackgroundBrackets(line: LyricLine): LyricLine? {
-        fun strip(s: String): String = s.filterNot { it == '(' || it == ')' || it == '（' || it == '）' }
-        if (line.words.isEmpty()) {
-            val text = strip(line.text).trim()
-            if (text.isEmpty()) return null
-            return line.copy(text = text)
-        }
-        val kept = line.words.mapNotNull { word ->
-            val text = strip(word.text)
-            if (text.isBlank()) null else word.copy(text = text)
-        }.toMutableList()
-        if (kept.isNotEmpty()) {
-            kept[0] = kept[0].copy(text = kept[0].text.trimStart())
-            if (kept[0].text.isEmpty()) kept.removeAt(0)
-        }
-        if (kept.isNotEmpty()) {
-            kept[kept.lastIndex] = kept[kept.lastIndex].copy(text = kept[kept.lastIndex].text.trimEnd())
-            if (kept[kept.lastIndex].text.isEmpty()) kept.removeAt(kept.lastIndex)
-        }
-        if (kept.isEmpty()) {
-            val text = strip(line.text).trim()
-            if (text.isEmpty()) return null
-            return line.copy(text = text, words = emptyList())
-        }
-        return line.copy(text = kept.joinToString("") { it.text }, words = kept)
+            romanization = element.directAnnotation("x-roman"),
+            stripBrackets = true
+        )
     }
 
     private fun parseTrack(
@@ -105,7 +87,8 @@ object TtmlLyricParser {
         alignment: LyricAlignment,
         translation: String?,
         romanization: String?,
-        backgroundLine: LyricLine? = null
+        backgroundLine: LyricLine? = null,
+        stripBrackets: Boolean = false
     ): LyricLine? {
         if (start != null && end != null && end <= start) return null
         val parts = mutableListOf<TimedWord>()
@@ -115,20 +98,30 @@ object TtmlLyricParser {
         fun walk(node: XmlNode, depth: Int) {
             require(depth <= 64) { "TTML nesting is too deep" }
             when (node) {
-                is XmlText -> {
-                    val value = node.value
-                    if (!(value.isBlank() && (value.contains('\n') || value.contains('\r')))) text.append(value)
-                }
+                is XmlText -> text.append(normalizeText(node.value, stripBrackets))
 
                 is XmlElement -> {
                     if (node.role() in setOf("x-translation", "x-roman", "x-bg")) return
+                    val rubyRole = node.attribute("ruby")
+                    if (rubyRole == "textContainer" || rubyRole == "text") return
+                    if (node.localName == "span" && rubyRole == "container") {
+                        val result = parseRubyContainer(node, stripBrackets, depth)
+                        text.append(result.text)
+                        if (!result.valid) {
+                            validWords = false
+                        } else if (result.word != null) {
+                            if (result.word.begin < previousStart) validWords = false
+                            parts += result.word
+                            previousStart = result.word.begin
+                        }
+                        return
+                    }
                     if (node.localName == "br") {
                         text.append(' ')
                         validWords = false
                         return
                     }
-                    val timed = node.localName == "span" &&
-                        (node.hasAttribute("begin") || node.hasAttribute("end"))
+                    val timed = node.localName == "span" && node.hasTimeAttributes()
                     if (timed) {
                         val before = text.length
                         node.children.forEach { walk(it, depth + 1) }
@@ -162,8 +155,19 @@ object TtmlLyricParser {
         val words = if (validWords && timedParts.isNotEmpty() &&
             parts.all { it.begin >= resolvedStart && it.end <= resolvedEnd } &&
             parts.joinToString("") { it.text }.filterNot(Char::isWhitespace) == content.filterNot(Char::isWhitespace)) {
-            attachInterstitialSpaces(content, parts.map {
-                WordInfo(it.text, it.begin - resolvedStart, it.end - it.begin)
+            attachInterstitialSpaces(content, parts.map { part ->
+                WordInfo(
+                    text = part.text,
+                    startOffsetMs = part.begin - resolvedStart,
+                    durationMs = part.end - part.begin,
+                    ruby = part.ruby.map { seg ->
+                        RubySegment(
+                            text = seg.text,
+                            startOffsetMs = seg.begin - resolvedStart,
+                            durationMs = seg.end - seg.begin
+                        )
+                    }
+                )
             })
         } else emptyList()
         return LyricLine(
@@ -176,6 +180,141 @@ object TtmlLyricParser {
             alignment = alignment,
             backgroundLine = backgroundLine
         )
+    }
+
+    // AMLL 背景和声括号（含裸露在时间标签外的半角/全角圆括号）在采集阶段剥离，
+    // 确保去括号后 words 仍与行正文一致；换行缩进空白一并跳过。
+    private fun normalizeText(raw: String, stripBrackets: Boolean): String {
+        val cleaned = if (stripBrackets) {
+            raw.filterNot { it == '(' || it == ')' || it == '（' || it == '）' }
+        } else raw
+        return if (cleaned.isBlank() && (cleaned.contains('\n') || cleaned.contains('\r'))) "" else cleaned
+    }
+
+    private fun parseRubyContainer(
+        container: XmlElement,
+        stripBrackets: Boolean,
+        baseDepth: Int
+    ): RubyContainerResult {
+        val wordText = StringBuilder()
+        val baseElements = mutableListOf<XmlElement>()
+        val rubyTextElements = mutableListOf<XmlElement>()
+        var hasBr = false
+
+        fun collect(node: XmlNode, depth: Int) {
+            require(depth <= 64) { "TTML nesting is too deep" }
+            when (node) {
+                is XmlText -> wordText.append(normalizeText(node.value, stripBrackets))
+                is XmlElement -> {
+                    if (node.role() in setOf("x-translation", "x-roman", "x-bg")) return
+                    when (node.attribute("ruby")) {
+                        "textContainer" -> {
+                            val nodes = collectRubyTextNodes(node, depth + 1)
+                            if (nodes.isNotEmpty()) rubyTextElements += nodes
+                            else if (node.textContent.isNotBlank()) rubyTextElements += node
+                            return
+                        }
+                        "text" -> {
+                            rubyTextElements += node
+                            return
+                        }
+                        "base" -> {
+                            if (node.hasTimeAttributes()) baseElements += node
+                            node.children.forEach { collect(it, depth + 1) }
+                            return
+                        }
+                    }
+                    if (node.localName == "br") {
+                        wordText.append(' ')
+                        hasBr = true
+                        return
+                    }
+                    node.children.forEach { collect(it, depth + 1) }
+                }
+            }
+        }
+        container.children.forEach { collect(it, baseDepth + 1) }
+
+        val extracted = wordText.toString()
+        if (hasBr) return RubyContainerResult(extracted, null, valid = false)
+        if (extracted.isBlank()) return RubyContainerResult(extracted, null, valid = true)
+
+        val rubyNodes = rubyTextElements.filter { it.textContent.isNotBlank() }
+        val timedWord = resolveRubyTimedWord(extracted, container, baseElements, rubyNodes)
+        return RubyContainerResult(extracted, timedWord, valid = timedWord != null)
+    }
+
+    private fun collectRubyTextNodes(textContainer: XmlElement, depth: Int): List<XmlElement> {
+        require(depth <= 64) { "TTML nesting is too deep" }
+        val result = mutableListOf<XmlElement>()
+        for (child in textContainer.childElements()) {
+            if (child.attribute("ruby") == "text") result += child
+            else result += collectRubyTextNodes(child, depth + 1)
+        }
+        return result
+    }
+
+    private fun resolveRubyTimedWord(
+        wordText: String,
+        container: XmlElement,
+        baseElements: List<XmlElement>,
+        rubyNodes: List<XmlElement>
+    ): TimedWord? {
+        if (rubyNodes.any { it.hasTimeAttributes() }) {
+            val segments = rubyNodes.map { node ->
+                val (begin, end) = parseTimeRange(node) ?: return null
+                TimedRuby(node.textContent, begin, end)
+            }
+            return TimedWord(
+                text = wordText,
+                begin = segments.minOf { it.begin },
+                end = segments.maxOf { it.end },
+                ruby = segments
+            )
+        }
+        val containerRange = if (container.hasTimeAttributes()) {
+            parseTimeRange(container) ?: return null
+        } else null
+        val baseRange = if (baseElements.isNotEmpty()) {
+            val ranges = baseElements.map { parseTimeRange(it) ?: return null }
+            ranges.minOf { it.first } to ranges.maxOf { it.second }
+        } else null
+        val (wordBegin, wordEnd) = containerRange ?: baseRange ?: return null
+        return TimedWord(
+            text = wordText,
+            begin = wordBegin,
+            end = wordEnd,
+            ruby = distributeRubySegments(rubyNodes, wordBegin, wordEnd)
+        )
+    }
+
+    private fun distributeRubySegments(
+        rubyNodes: List<XmlElement>,
+        begin: Long,
+        end: Long
+    ): List<TimedRuby> {
+        if (rubyNodes.isEmpty()) return emptyList()
+        val texts = rubyNodes.map { it.textContent }
+        val totalLength = texts.sumOf { it.length }
+        if (totalLength <= 0) return emptyList()
+        val totalDuration = end - begin
+        var accLength = 0
+        var cursor = begin
+        return texts.mapIndexed { index, segText ->
+            accLength += segText.length
+            val segEnd = if (index == texts.lastIndex) end else begin + (totalDuration * accLength) / totalLength
+            TimedRuby(segText, cursor, segEnd).also { cursor = segEnd }
+        }
+    }
+
+    private fun XmlElement.hasTimeAttributes(): Boolean =
+        hasAttribute("begin") || hasAttribute("end")
+
+    private fun parseTimeRange(element: XmlElement): Pair<Long, Long>? {
+        val begin = time(element.attribute("begin")) ?: return null
+        val end = time(element.attribute("end")) ?: return null
+        if (end < begin) return null
+        return begin to end
     }
 
     private fun attachInterstitialSpaces(content: String, parts: List<WordInfo>): List<WordInfo> {

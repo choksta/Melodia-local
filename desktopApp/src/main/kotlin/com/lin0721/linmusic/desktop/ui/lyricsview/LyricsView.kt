@@ -1071,17 +1071,19 @@ private fun LyricsRow(
         horizontalAlignment = alignment.horizontal
     ) {
         val lyricFont = LocalMelodiaFonts.current.lyrics
-        if (active && line.words.isNotEmpty()) {
+        val hasRuby = remember(line) { line.words.any { it.ruby.isNotEmpty() } }
+        if (line.words.isNotEmpty() && (active || hasRuby)) {
             KaraokeText(
                 line = line,
                 positionProvider = clock,
-                inactiveColor = InactiveColor,
+                inactiveColor = if (active) InactiveColor else color,
                 activeColor = LocalImmersiveColors.current.highlight,
                 fontSize = fontSize,
                 lineHeight = fontSize * 1.3f,
                 textAlign = alignment.textAlign,
                 isPlaying = isPlaying,
-                advancedEffect = settings.advancedEffect
+                advancedEffect = settings.advancedEffect,
+                isActive = active
             )
         } else {
             Text(
@@ -1130,7 +1132,8 @@ private fun BackgroundVocal(
     val fontSize = (settings.backgroundFontSize.value * fontScale).sp
     Column(Modifier.fillMaxWidth(0.9f).padding(top = 8.dp), horizontalAlignment = alignment.horizontal) {
         val lyricFont = LocalMelodiaFonts.current.lyrics
-        if (active && line.words.isNotEmpty()) {
+        val hasRuby = remember(line) { line.words.any { it.ruby.isNotEmpty() } }
+        if (line.words.isNotEmpty() && (active || hasRuby)) {
             KaraokeText(
                 line = line,
                 positionProvider = clock,
@@ -1141,7 +1144,8 @@ private fun BackgroundVocal(
                 textAlign = alignment.textAlign,
                 isPlaying = isPlaying,
                 advancedEffect = settings.advancedEffect,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                isActive = active
             )
         } else {
             Text(

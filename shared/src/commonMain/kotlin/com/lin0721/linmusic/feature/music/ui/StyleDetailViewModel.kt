@@ -245,6 +245,17 @@ class StyleDetailViewModel(
         playbackController.playQueue(queue, index.coerceIn(queue.indices), playContext = "style_$styleName")
     }
 
+    fun addToPlayNext(track: Track) {
+        val item = QueueItem(
+            songId = track.id,
+            title = track.name,
+            artist = track.ar.joinToString("/") { it.name },
+            coverUrl = track.al.picUrl
+        )
+        playbackController.addToPlayNext(listOf(item))
+        viewModelScope.launch { _toastEvent.emit(AppI18n.current.playlist.toastAddedToPlayNext) }
+    }
+
     fun playFavourite() {
         val track: Track = currentData()?.head?.favouriteSong ?: return
         viewModelScope.launch {

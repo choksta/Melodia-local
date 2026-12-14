@@ -30,6 +30,10 @@ class FullscreenState internal constructor(
     internal var syncGeneration by mutableStateOf(0)
         private set
 
+    // 每次进入全屏递增，用于区分不同次全屏会话
+    internal var sessionId by mutableStateOf(0)
+        private set
+
     val isFullscreen: Boolean
         get() = isBorderlessFullscreen || windowState.placement == WindowPlacement.Fullscreen
 
@@ -89,6 +93,7 @@ class FullscreenState internal constructor(
 
     private fun enter() {
         if (isFullscreen) return
+        sessionId++
         pendingExitRestore = null
         restorePlacement = windowState.placement
         val window = attachedWindow

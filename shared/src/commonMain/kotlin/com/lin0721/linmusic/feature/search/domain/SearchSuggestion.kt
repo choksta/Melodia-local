@@ -28,5 +28,10 @@ sealed interface SearchSuggestion {
 
     data class ArtistMatch(val id: Long, override val text: String, val avatarUrl: String) : SearchSuggestion
 
-    data class AlbumMatch(val id: Long, override val text: String, val artistName: String) : SearchSuggestion
+    data class AlbumMatch(
+        val id: Long,
+        override val text: String,
+        val artistName: String,
+        val coverUrl: String = ""
+    ) : SearchSuggestion
 }

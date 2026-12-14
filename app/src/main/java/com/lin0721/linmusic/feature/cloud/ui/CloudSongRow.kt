@@ -33,6 +33,7 @@ import coil3.compose.SubcomposeAsyncImage
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
+import com.lin0721.linmusic.core.ui.components.SwipeToQueueContainer
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
@@ -53,77 +54,83 @@ fun CloudSongRow(
     onClick: () -> Unit,
     onOptionsClick: () -> Unit,
     selectionChecked: Boolean? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    onSwipeToQueue: (() -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressable(MelodiaPress.Row, onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = MelodiaSpacing.md, vertical = MelodiaSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically
+    SwipeToQueueContainer(
+        enabled = selectionChecked == null && onSwipeToQueue != null,
+        onSwipeToQueue = { onSwipeToQueue?.invoke() }
     ) {
-        var lastChecked by remember { mutableStateOf(false) }
-        if (selectionChecked != null) lastChecked = selectionChecked
-        AnimatedVisibility(
-            visible = selectionChecked != null,
-            enter = expandHorizontally(uiTween(SELECTION_ANIMATION_MS)) + fadeIn(uiTween(SELECTION_ANIMATION_MS)),
-            exit = shrinkHorizontally(uiTween(SELECTION_ANIMATION_MS)) + fadeOut(uiTween(SELECTION_ANIMATION_MS))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pressable(MelodiaPress.Row, onClick = onClick, onLongClick = onLongClick)
+                .padding(horizontal = MelodiaSpacing.md, vertical = MelodiaSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(
-                checked = lastChecked,
-                onCheckedChange = null,
-                modifier = Modifier.padding(end = MelodiaSpacing.md)
-            )
-        }
-        Box(modifier = Modifier.size(CoverSize)) {
-            SubcomposeAsyncImage(
-                model = song.coverUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                loading = { CoverPlaceholder() },
-                error = { CoverPlaceholder() },
-                modifier = Modifier
-                    .size(CoverSize)
-                    .clip(RoundedCornerShape(RadiusCompact))
-            )
-            if (song.isUnmatched) {
-                Text(
-                    text = S.cloud.unrecognizedBadge,
-                    color = contentColorOn(MelodiaColors.Vip),
-                    fontSize = 9.sp,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .background(MelodiaColors.Vip, RoundedCornerShape(bottomStart = RadiusCompact, topEnd = 6.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
+            var lastChecked by remember { mutableStateOf(false) }
+            if (selectionChecked != null) lastChecked = selectionChecked
+            AnimatedVisibility(
+                visible = selectionChecked != null,
+                enter = expandHorizontally(uiTween(SELECTION_ANIMATION_MS)) + fadeIn(uiTween(SELECTION_ANIMATION_MS)),
+                exit = shrinkHorizontally(uiTween(SELECTION_ANIMATION_MS)) + fadeOut(uiTween(SELECTION_ANIMATION_MS))
+            ) {
+                Checkbox(
+                    checked = lastChecked,
+                    onCheckedChange = null,
+                    modifier = Modifier.padding(end = MelodiaSpacing.md)
                 )
             }
-        }
-
-        Column(modifier = Modifier.padding(start = MelodiaSpacing.sm).weight(1f)) {
-            Text(
-                text = song.name,
-                color = MelodiaColors.TextPrimary,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${song.artist} · ${song.fileSizeText}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-        }
-
-        if (selectionChecked == null) {
-            MelodiaIconButton(onClick = onOptionsClick) {
-                Icon(
-                    imageVector = MelodiaIcons.MoreVert,
-                    contentDescription = S.cloud.moreActionsDesc,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+            Box(modifier = Modifier.size(CoverSize)) {
+                SubcomposeAsyncImage(
+                    model = song.coverUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    loading = { CoverPlaceholder() },
+                    error = { CoverPlaceholder() },
+                    modifier = Modifier
+                        .size(CoverSize)
+                        .clip(RoundedCornerShape(RadiusCompact))
                 )
+                if (song.isUnmatched) {
+                    Text(
+                        text = S.cloud.unrecognizedBadge,
+                        color = contentColorOn(MelodiaColors.Vip),
+                        fontSize = 9.sp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .background(MelodiaColors.Vip, RoundedCornerShape(bottomStart = RadiusCompact, topEnd = 6.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.padding(start = MelodiaSpacing.sm).weight(1f)) {
+                Text(
+                    text = song.name,
+                    color = MelodiaColors.TextPrimary,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${song.artist} · ${song.fileSizeText}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+
+            if (selectionChecked == null) {
+                MelodiaIconButton(onClick = onOptionsClick) {
+                    Icon(
+                        imageVector = MelodiaIcons.MoreVert,
+                        contentDescription = S.cloud.moreActionsDesc,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

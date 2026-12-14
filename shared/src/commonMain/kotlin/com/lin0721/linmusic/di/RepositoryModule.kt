@@ -279,7 +279,8 @@ val repositoryModule = module {
             metadataCache = getOrNull(),
             onlineState = getOrNull(),
             coordinator = get(),
-            libraryListStoreProvider = { getOrNull<LibraryListStore>() }
+            libraryListStoreProvider = { getOrNull<LibraryListStore>() },
+            externalTrackStore = getOrNull()
         )
     }
 

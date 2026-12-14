@@ -43,6 +43,7 @@ import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
 import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
+import com.lin0721.linmusic.core.ui.components.SwipeToQueueContainer
 import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
@@ -111,7 +112,12 @@ fun DownloadsScreen(
                         DownloadedSongRow(
                             record = record,
                             onClick = { viewModel.play(record) },
-                            onDeleteClick = { deleteTarget = record }
+                            onDeleteClick = { deleteTarget = record },
+                            onSwipeToQueue = if (!record.isPodcast) {
+                                { viewModel.addToPlayNext(record) }
+                            } else {
+                                null
+                            }
                         )
                     }
                 }
@@ -237,66 +243,76 @@ private fun DownloadedHeader(records: List<DownloadRecord>, onPlayAll: () -> Uni
 }
 
 @Composable
-private fun DownloadedSongRow(record: DownloadRecord, onClick: () -> Unit, onDeleteClick: () -> Unit) {
+private fun DownloadedSongRow(
+    record: DownloadRecord,
+    onClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+    onSwipeToQueue: (() -> Unit)? = null
+) {
     val strings = S.download
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressable(MelodiaPress.Row, onClick = onClick)
-            .padding(horizontal = MelodiaSpacing.md, vertical = MelodiaSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically
+    SwipeToQueueContainer(
+        enabled = onSwipeToQueue != null,
+        onSwipeToQueue = { onSwipeToQueue?.invoke() }
     ) {
-        // 下载记录不存封面地址，从文件内嵌封面提取
-        val cover = rememberQueueItemCoverUrl(coverUrl = "", songId = record.songId, localUri = record.mediaStoreUri)
-        SubcomposeAsyncImage(
-            model = cover.ifBlank { null },
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            loading = { CoverPlaceholder() },
-            error = { CoverPlaceholder() },
-            modifier = Modifier.size(CoverSize).clip(RoundedCornerShape(RadiusCompact))
-        )
-        Column(modifier = Modifier.padding(start = MelodiaSpacing.sm).weight(1f)) {
-            Text(
-                text = record.displayName(),
-                color = MelodiaColors.TextPrimary,
-                fontSize = 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pressable(MelodiaPress.Row, onClick = onClick)
+                .padding(horizontal = MelodiaSpacing.md, vertical = MelodiaSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 下载记录不存封面地址，从文件内嵌封面提取
+            val cover = rememberQueueItemCoverUrl(coverUrl = "", songId = record.songId, localUri = record.mediaStoreUri)
+            SubcomposeAsyncImage(
+                model = cover.ifBlank { null },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                loading = { CoverPlaceholder() },
+                error = { CoverPlaceholder() },
+                modifier = Modifier.size(CoverSize).clip(RoundedCornerShape(RadiusCompact))
             )
-            Spacer(Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (record.isPodcast) {
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .border(1.dp, MelodiaColors.Accent, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp)
-                    ) {
-                        Text(text = strings.podcastBadge, color = MelodiaColors.AccentText, fontSize = 10.sp, maxLines = 1)
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .border(1.dp, MutedText, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp)
-                ) {
-                    Text(text = getQualityDisplayName(record.quality), color = MelodiaColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
-                }
-                Spacer(Modifier.width(6.dp))
+            Column(modifier = Modifier.padding(start = MelodiaSpacing.sm).weight(1f)) {
                 Text(
-                    text = listOf(record.artistName, formatSize(record.fileSize))
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    color = MutedText,
-                    fontSize = 12.sp,
+                    text = record.displayName(),
+                    color = MelodiaColors.TextPrimary,
+                    fontSize = 15.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (record.isPodcast) {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .border(1.dp, MelodiaColors.Accent, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            Text(text = strings.podcastBadge, color = MelodiaColors.AccentText, fontSize = 10.sp, maxLines = 1)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .border(1.dp, MutedText, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp)
+                    ) {
+                        Text(text = getQualityDisplayName(record.quality), color = MelodiaColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = listOf(record.artistName, formatSize(record.fileSize))
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        color = MutedText,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-        }
-        MelodiaIconButton(onClick = onDeleteClick) {
-            Icon(MelodiaIcons.Delete, contentDescription = strings.deleteDownloadDesc, tint = MutedText, modifier = Modifier.size(20.dp))
+            MelodiaIconButton(onClick = onDeleteClick) {
+                Icon(MelodiaIcons.Delete, contentDescription = strings.deleteDownloadDesc, tint = MutedText, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }

@@ -25,11 +25,15 @@ import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.platform.AccountId
+import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.platform.UnifiedTrack
+import com.lin0721.linmusic.core.platform.repository.ArtistAvatarKey
+import com.lin0721.linmusic.core.platform.repository.ArtistAvatarResolver
+import com.lin0721.linmusic.core.platform.repository.PlatformAlbumRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformArtistRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformSearchRouter
 import com.lin0721.linmusic.core.platform.repository.UnifiedSearchResultItem
@@ -67,8 +71,10 @@ import com.lin0721.linmusic.feature.search.domain.HotSearch
 import com.lin0721.linmusic.feature.search.domain.SearchResultItem
 import com.lin0721.linmusic.feature.search.domain.SearchSuggestion
 import com.lin0721.linmusic.feature.search.domain.SearchType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,9 +91,12 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // 输入时展示的歌曲命中卡片数量
 private const val SONG_HIT_LIMIT = 2
+private const val MAX_ALBUM_COVER_CACHE_SIZE = 200
 
 class SearchViewModel(
     private val repository: SearchRepository,
@@ -110,7 +119,9 @@ class SearchViewModel(
     private val songQualityCache: SongQualityCache? = null,
     private val platformSearchRouter: PlatformSearchRouter? = null,
     private val platformArtistRouter: PlatformArtistRouter? = null,
-    private val libraryListStore: LibraryListStore? = null
+    private val libraryListStore: LibraryListStore? = null,
+    private val artistAvatarResolver: ArtistAvatarResolver? = null,
+    private val platformAlbumRepository: PlatformAlbumRepository? = null
 ) : ViewModel() {
 
     val userProfile: StateFlow<UserProfile?> = userPreferences.userProfile
@@ -236,8 +247,11 @@ class SearchViewModel(
     private var searchJob: Job? = null
     private var kugouSearchJob: Job? = null
     private var suggestJob: Job? = null
+    private var albumCoverJob: Job? = null
     private var hitsJob: Job? = null
     private var linkResolveJob: Job? = null
+    private val albumCoverCacheMutex = Mutex()
+    private val albumCoverCache = LinkedHashMap<Long, String>()
     // 须在 init 之前声明：Main.immediate 下 init 里的收集会同步执行到 loadDiscoveryData
     private var discoveryJob: Job? = null
     private var kugouDiscoveryJob: Job? = null
@@ -641,6 +655,7 @@ class SearchViewModel(
         searchJob?.cancel()
         kugouSearchJob?.cancel()
         suggestJob?.cancel()
+        albumCoverJob?.cancel()
         cancelExternalJobs()
         hitsJob?.cancel()
         linkResolveJob?.cancel()
@@ -672,6 +687,7 @@ class SearchViewModel(
 
     private fun requestSuggestions(query: String) {
         suggestJob?.cancel()
+        albumCoverJob?.cancel()
         hitsJob?.cancel()
         val platform = _selectedPlatform.value
         val useKugou = platform == MusicPlatform.KUGOU && isKugouNativeActive()
@@ -716,7 +732,7 @@ class SearchViewModel(
                             is UnifiedSearchSuggestion.AlbumMatch -> {
                                 val leg = item.id.toDeterministicLegacyId()
                                 albumIds[leg] = item.id.canonical
-                                SearchSuggestion.AlbumMatch(leg, item.text, item.artistName)
+                                SearchSuggestion.AlbumMatch(leg, item.text, item.artistName, item.coverUrl)
                             }
                         }
                     }
@@ -762,13 +778,16 @@ class SearchViewModel(
         suggestJob = viewModelScope.launch {
             delay(300)
             repository.getSuggestions(query).firstOrNull()?.onSuccess { suggestions ->
+                val cachedApplied = applyCachedAlbumCovers(suggestions)
+                if (_inputState.value.query != query) return@launch
                 _inputState.value = _inputState.value.copy(
-                    suggestions = suggestions,
+                    suggestions = cachedApplied,
                     suggestionQuery = query,
                     platform = MusicPlatform.NETEASE,
                     suggestionArtistEntityIds = emptyMap(),
                     suggestionAlbumEntityIds = emptyMap()
                 )
+                launchMissingAlbumCoverEnrichment(query, cachedApplied)
             }
         }
         if (songHitsEnabled) {
@@ -785,6 +804,99 @@ class SearchViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun applyCachedAlbumCovers(suggestions: List<SearchSuggestion>): List<SearchSuggestion> {
+        val hasMissing = suggestions.any { it is SearchSuggestion.AlbumMatch && it.coverUrl.isBlank() && it.id > 0L }
+        if (!hasMissing) return suggestions
+        return albumCoverCacheMutex.withLock {
+            suggestions.map { item ->
+                if (item is SearchSuggestion.AlbumMatch && item.coverUrl.isBlank() && item.id > 0L) {
+                    val cached = getAlbumCoverCacheLocked(item.id)
+                    if (cached != null) item.copy(coverUrl = cached) else item
+                } else {
+                    item
+                }
+            }
+        }
+    }
+
+    private fun launchMissingAlbumCoverEnrichment(query: String, suggestions: List<SearchSuggestion>) {
+        val albumRepo = platformAlbumRepository ?: return
+        val missingIds = suggestions.asSequence()
+            .filterIsInstance<SearchSuggestion.AlbumMatch>()
+            .filter { it.coverUrl.isBlank() && it.id > 0L }
+            .map { it.id }
+            .distinct()
+            .toList()
+        if (missingIds.isEmpty()) return
+
+        albumCoverJob?.cancel()
+        albumCoverJob = viewModelScope.launch {
+            coroutineScope {
+                missingIds.forEach { albumId ->
+                    launch {
+                        fetchAndApplyAlbumCover(albumRepo, query, albumId)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchAndApplyAlbumCover(
+        albumRepo: PlatformAlbumRepository,
+        query: String,
+        albumId: Long
+    ) {
+        val coverUrl = try {
+            albumRepo.getAlbumDetail(AlbumId.netease(albumId))
+                .firstOrNull()
+                ?.getOrNull()
+                ?.coverUrl
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return
+
+        albumCoverCacheMutex.withLock {
+            putAlbumCoverCacheLocked(albumId, coverUrl)
+        }
+
+        // 仅回写同一查询下的网易云联想结果，防止旧请求覆盖新输入
+        _inputState.update { state ->
+            if (state.suggestionQuery != query || state.query != query || state.platform != MusicPlatform.NETEASE) {
+                state
+            } else {
+                var changed = false
+                val updated = state.suggestions.map { item ->
+                    if (item is SearchSuggestion.AlbumMatch && item.id == albumId && item.coverUrl != coverUrl) {
+                        changed = true
+                        item.copy(coverUrl = coverUrl)
+                    } else {
+                        item
+                    }
+                }
+                if (changed) state.copy(suggestions = updated) else state
+            }
+        }
+    }
+
+    private fun getAlbumCoverCacheLocked(albumId: Long): String? {
+        val cached = albumCoverCache.remove(albumId) ?: return null
+        albumCoverCache[albumId] = cached
+        return cached
+    }
+
+    private fun putAlbumCoverCacheLocked(albumId: Long, coverUrl: String) {
+        if (coverUrl.isBlank()) return
+        albumCoverCache.remove(albumId)
+        if (albumCoverCache.size >= MAX_ALBUM_COVER_CACHE_SIZE) {
+            albumCoverCache.keys.firstOrNull()?.let(albumCoverCache::remove)
+        }
+        albumCoverCache[albumId] = coverUrl
     }
 
     private fun requestLinkDetection(query: String) {
@@ -926,6 +1038,7 @@ class SearchViewModel(
         searchJob?.cancel()
         kugouSearchJob?.cancel()
         suggestJob?.cancel()
+        albumCoverJob?.cancel()
         hitsJob?.cancel()
         linkResolveJob?.cancel()
         cancelExternalJobs()
@@ -1618,6 +1731,9 @@ class SearchViewModel(
         val startIndex = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         playerManager.playQueue(queueItems, startIndex, "搜索")
     }
+
+    suspend fun resolveArtistAvatars(keys: List<ArtistAvatarKey>): Map<String, String> =
+        artistAvatarResolver?.resolveAvatars(keys).orEmpty()
 
     // 从点击的节目起播，当前节目搜索结果作为队列。搜索结果不带收听进度，从头播放
     fun playProgram(program: PodcastProgram) {

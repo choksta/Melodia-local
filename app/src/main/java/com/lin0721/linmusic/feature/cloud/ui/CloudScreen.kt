@@ -209,6 +209,7 @@ fun CloudScreen(
                     onRetry = { viewModel.loadKugou(refresh = true) },
                     onLoadMore = { viewModel.loadMoreKugou() },
                     onPlayTrack = { track, all -> viewModel.playKugouTrack(track, all) },
+                    onAddToPlayNext = { track -> viewModel.addKugouToPlayNext(track) },
                     onRequestDelete = { kugouDeletingTarget = it }
                 )
             } else {
@@ -301,7 +302,8 @@ fun CloudScreen(
                                             else viewModel.playSong(song)
                                         },
                                         onLongClick = { viewModel.enterSelection(song.songId) },
-                                        onOptionsClick = { viewModel.openOptions(song) }
+                                        onOptionsClick = { viewModel.openOptions(song) },
+                                        onSwipeToQueue = { viewModel.addToPlayNext(song) }
                                     )
                                 }
 
@@ -572,6 +574,7 @@ private fun KugouCloudContent(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     onPlayTrack: (com.lin0721.linmusic.core.platform.UnifiedTrack, List<com.lin0721.linmusic.core.platform.UnifiedTrack>) -> Unit,
+    onAddToPlayNext: (com.lin0721.linmusic.core.platform.UnifiedTrack) -> Unit,
     onRequestDelete: (UnifiedCloudTrack) -> Unit
 ) {
     if (!kugouLoggedIn) {
@@ -644,6 +647,7 @@ private fun KugouCloudContent(
                             else onPlayTrack(cloudTrack.track, unifiedList)
                         },
                         onLongClick = { selectionUi.onEnter(display.id) },
+                        onSwipeToQueue = { onAddToPlayNext(cloudTrack.track) },
                         trailingSlot = {
                             if (!selectionUi.active) {
                                 MelodiaIconButton(

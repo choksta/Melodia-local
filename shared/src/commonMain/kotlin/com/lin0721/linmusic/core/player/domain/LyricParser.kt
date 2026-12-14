@@ -33,11 +33,93 @@ object LyricParser {
                     timeMs = lineStartTime,
                     durationMs = lineDuration,
                     text = fullTextBuilder.toString(),
-                    words = wordsList
+                    words = mergeReadings(wordsList)
                 )
             }
         }.sortedBy { it.timeMs }
     }
+
+    private const val MAX_READING_FOLLOW_GAP_MS = 200L
+
+    // 假名注音的时长常为 0 或极短，扫色会一晃而过，与所注汉字及紧邻的后一个字并成一个单元匀速推进
+    private fun mergeReadings(words: List<WordInfo>): List<WordInfo> {
+        val merged = ArrayList<WordInfo>(words.size)
+        var index = 0
+        while (index < words.size) {
+            val readingEnd = readingEnd(words, index)
+            if (readingEnd == null || merged.lastOrNull { it.text.any(Char::isLetter) }?.text?.lastOrNull(Char::isLetter)?.let(::isKanji) != true) {
+                merged += words[index++]
+                continue
+            }
+            var head = merged.removeAt(merged.lastIndex)
+            // 汉字与括号间可能夹着撇号等符号
+            while (merged.isNotEmpty() && (head.text.none(::isKanji) || merged.last().text.all(::isKanji))) {
+                val previous = merged.removeAt(merged.lastIndex)
+                val headEndMs = maxOf(previous.startOffsetMs + previous.durationMs, head.startOffsetMs + head.durationMs)
+                head = previous.copy(
+                    text = previous.text + head.text,
+                    durationMs = headEndMs - previous.startOffsetMs
+                )
+            }
+            val readingEndMs = maxOf(
+                head.startOffsetMs + head.durationMs,
+                words.subList(index, readingEnd).maxOf { it.startOffsetMs + it.durationMs }
+            )
+            val nextWord = words.getOrNull(readingEnd)
+            // 下一词本身带后续注音或中间隔着明显气口停顿时，不提前并入
+            val canAbsorbNext = nextWord != null &&
+                !startsNextReading(words, readingEnd) &&
+                nextWord.startOffsetMs - readingEndMs <= MAX_READING_FOLLOW_GAP_MS
+            val next = if (canAbsorbNext) readingEnd + 1 else readingEnd
+            val tail = words.subList(index, next)
+            val endMs = maxOf(head.startOffsetMs + head.durationMs, tail.maxOf { it.startOffsetMs + it.durationMs })
+            merged += head.copy(
+                text = head.text + tail.joinToString("") { it.text },
+                durationMs = endMs - head.startOffsetMs
+            )
+            index = next
+        }
+        return merged
+    }
+
+    // 判断 start 是否指向下一段注音或其前置汉字词
+    private fun startsNextReading(words: List<WordInfo>, start: Int): Boolean {
+        if (start >= words.size) return false
+        if (words[start].text.startsWith('（')) return true
+        var i = start
+        var seenKanji = false
+        while (i < words.size) {
+            val text = words[i].text
+            if (text.startsWith('（')) break
+            if (text.any(Char::isLetter) && text.all { !it.isLetter() || isKanji(it) }) {
+                seenKanji = true
+                i++
+            } else if (seenKanji && text.none(Char::isLetter)) {
+                i++
+            } else {
+                break
+            }
+        }
+        return seenKanji && i < words.size && readingEnd(words, i) != null
+    }
+
+    // 从 start 起是全角括号包住的假名时返回其结束下标（不含）
+    private fun readingEnd(words: List<WordInfo>, start: Int): Int? {
+        if (!words[start].text.startsWith('（')) return null
+        val reading = StringBuilder()
+        for (i in start until words.size) {
+            reading.append(words[i].text.trim())
+            if (reading.endsWith('）')) {
+                val kana = reading.substring(1, reading.length - 1)
+                return if (kana.isNotEmpty() && kana.all(::isKana)) i + 1 else null
+            }
+        }
+        return null
+    }
+
+    private fun isKanji(char: Char) = char == '々' || Character.isIdeographic(char.code)
+
+    private fun isKana(char: Char) = char in '\u3041'..'\u30FF' || char.isWhitespace()
 
     private val lrcTimeTag = Regex("""\[(\d{2,}):(\d{2})[.:](\d{2,3})]""")
     private val wordTimeTag = Regex("""<(\d{2,}):(\d{2})[.:](\d{2,3})>""")

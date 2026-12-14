@@ -108,7 +108,9 @@ internal fun SearchResultsContent(
     onSelectKugouType: (KugouSearchType) -> Unit = {},
     onLoadMoreKugou: () -> Unit = {},
     onPlaylistEntityClick: (entityId: String, isAlbum: Boolean) -> Unit = { _, _ -> },
-    onArtistEntityClick: (entityId: String) -> Unit = {}
+    onArtistEntityClick: (entityId: String) -> Unit = {},
+    onSongSwipeToQueue: ((Track) -> Unit)? = null,
+    onExternalSongSwipeToQueue: ((ExternalTrack) -> Unit)? = null
 ) {
     val motion = LocalUiMotion.current
     val searchStrings = S.search
@@ -177,7 +179,8 @@ internal fun SearchResultsContent(
                                 showLikedBadge = showLikedBadge,
                                 onOpenMoreOptions = onOpenMoreOptions,
                                 onPlaylistEntityClick = onPlaylistEntityClick,
-                                onArtistEntityClick = onArtistEntityClick
+                                onArtistEntityClick = onArtistEntityClick,
+                                onSongSwipeToQueue = onSongSwipeToQueue
                             )
                         }
                     }
@@ -222,7 +225,8 @@ internal fun SearchResultsContent(
                                 showLikedBadge = showLikedBadge,
                                 onOpenMoreOptions = onOpenMoreOptions,
                                 onPlaylistEntityClick = onPlaylistEntityClick,
-                                onArtistEntityClick = onArtistEntityClick
+                                onArtistEntityClick = onArtistEntityClick,
+                                onSongSwipeToQueue = onSongSwipeToQueue
                             )
                         }
                     }
@@ -238,7 +242,8 @@ internal fun SearchResultsContent(
                         onSongClick = onExternalSongClick,
                         onOpenOptions = onOpenExternalOptions,
                         onLoadMore = { onLoadMoreExternal(platform) },
-                        onRetry = { onRetryExternal(platform) }
+                        onRetry = { onRetryExternal(platform) },
+                        onSwipeToQueue = onExternalSongSwipeToQueue
                     )
                 }
             }
@@ -256,7 +261,8 @@ private fun ExternalSearchResultsList(
     onSongClick: (ExternalTrack) -> Unit,
     onOpenOptions: (ExternalTrack) -> Unit,
     onLoadMore: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onSwipeToQueue: ((ExternalTrack) -> Unit)? = null
 ) {
     when (state) {
         ExternalSearchUiState.Idle, ExternalSearchUiState.Loading -> {
@@ -319,6 +325,7 @@ private fun ExternalSearchResultsList(
                         isPlaying = isPlaying,
                         copyable = true,
                         onClick = { onSongClick(track) },
+                        onSwipeToQueue = onSwipeToQueue?.let { cb -> { cb(track) } },
                         trailingSlot = {
                             MelodiaIconButton(
                                 onClick = { onOpenOptions(track) },
@@ -377,7 +384,8 @@ private fun SearchResultsList(
     showLikedBadge: Boolean,
     onOpenMoreOptions: (Track) -> Unit,
     onPlaylistEntityClick: (String, Boolean) -> Unit = { _, _ -> },
-    onArtistEntityClick: (String) -> Unit = {}
+    onArtistEntityClick: (String) -> Unit = {},
+    onSongSwipeToQueue: ((Track) -> Unit)? = null
 ) {
     when (state) {
         SearchResultsUiState.Idle, SearchResultsUiState.Loading -> {
@@ -434,6 +442,7 @@ private fun SearchResultsList(
                                 copyable = true,
                                 onClick = { onSongClick(track) },
                                 onArtistClick = { onSongArtistClick(track) },
+                                onSwipeToQueue = onSongSwipeToQueue?.let { cb -> { cb(track) } },
                                 trailingSlot = {
                                     SongTrailingActions(
                                         track = track,
@@ -522,6 +531,7 @@ private fun SearchResultsList(
                                 copyable = true,
                                 onClick = { onSongClick(track) },
                                 onArtistClick = { onSongArtistClick(track) },
+                                onSwipeToQueue = onSongSwipeToQueue?.let { cb -> { cb(track) } },
                                 bottomSlot = if (matchedLines.isEmpty()) null else {
                                     {
                                         Spacer(Modifier.height(MelodiaSpacing.xxs))
