@@ -10,8 +10,8 @@ private const val MAX_FREE = "MaxHeapFreeRatio"
 
 // 后台时调低堆空闲比例，回收后把空闲堆还给系统；前台恢复原值，避免频繁扩缩堆影响流畅度
 object HeapTrim {
-    private const val BACKGROUND_MIN_FREE = "10"
-    private const val BACKGROUND_MAX_FREE = "30"
+    private const val BACKGROUND_MIN_FREE = "5"
+    private const val BACKGROUND_MAX_FREE = "15"
 
     private val bean: HotSpotDiagnosticMXBean? by lazy {
         try {

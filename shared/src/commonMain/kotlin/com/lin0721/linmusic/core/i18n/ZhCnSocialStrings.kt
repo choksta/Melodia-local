@@ -149,6 +149,7 @@ private val ZhCnMessageStrings: MessageStrings = object : MessageStrings {
     override val cardKindPlaylist = "歌单"
     override val cardKindAlbum = "专辑"
     override val cardKindMv = "MV"
+    override val cardKindArtist = "艺人"
     override val cardKindGeneral = "分享"
     override val listenInviteTitle = "一起听邀请"
     override val listenEndedNotice = "一起听已结束"
@@ -196,6 +197,7 @@ private val ZhCnMessageStrings: MessageStrings = object : MessageStrings {
         PrivateCardKind.Playlist -> cardKindPlaylist
         PrivateCardKind.Album -> cardKindAlbum
         PrivateCardKind.Mv -> cardKindMv
+        PrivateCardKind.Artist -> cardKindArtist
         PrivateCardKind.General -> cardKindGeneral
     }
 

@@ -84,10 +84,13 @@ internal object ZhCnDesktopStrings : DesktopStrings {
     override val closeActionTitle = "关闭主窗口时"
     override val closeActionMinimizeToTray = "最小化到托盘"
     override val closeActionExit = "直接退出"
+    override val closeActionTrayUnavailableHint = "未检测到系统托盘服务，无法最小化到托盘"
     override val autoStartTitle = "开机自动启动"
     override val autoStartUnsupported = "当前系统暂不支持"
     override val autoStartInstallerOnly = "仅安装版可用"
     override val autoStartUpdateFailedToast = "修改开机启动失败"
+    override val useSystemTitleBarTitle = "使用系统标题栏"
+    override val useSystemTitleBarSubtitle = "开启后使用窗口管理器的边框与标题栏，立即重建窗口生效"
 
     // 全局快捷键与媒体键
     override val hotkeysCategory = "快捷键"
@@ -95,6 +98,8 @@ internal object ZhCnDesktopStrings : DesktopStrings {
     override val mediaKeysFallbackSubtitle = "系统卡片不可用，已改用全局媒体键"
     override val globalHotkeysTitle = "全局热键"
     override val globalHotkeysSubtitle = "点击组合键后按下新的快捷键即可修改"
+    override val hotkeysSystemManagedSubtitle = "当前会话由系统管理全局快捷键，点击按钮在系统弹窗中绑定或修改"
+    override val hotkeysOpenSystemSettingsButton = "绑定 / 修改快捷键"
     override val hotkeyPlayPause = "播放/暂停"
     override val hotkeyPrevious = "上一首"
     override val hotkeyNext = "下一首"
@@ -125,9 +130,12 @@ internal object ZhCnDesktopStrings : DesktopStrings {
     override val renderBackendSoftware = "软件渲染"
     override val renderBackendChangedToast = "渲染方式已更改，重启后生效"
     override val renderFallbackOptionOpenGl = "改用 OpenGL"
+    override val renderFallbackOptionSoftware = "改用软件渲染"
     override val renderFallbackOptionContinue = "继续使用当前方式"
     override val renderFallbackDialogMessage =
         "Melodia 上次运行时意外退出，可能是 DirectX 渲染出现问题。\n是否改用 OpenGL 渲染？之后可在 设置 › 界面与歌词 › 渲染方式 中修改。"
+    override val renderFallbackOpenGlDialogMessage =
+        "Melodia 上次运行时意外退出，可能是 OpenGL 渲染出现问题。\n是否改用软件渲染？之后可在 设置 › 界面与歌词 › 渲染方式 中修改。"
     override val uiScaleSubtitleDesktop = "整体放大界面，松手后生效"
     override val nowPlayingCardsTitle = "正在播放面板信息卡片"
     override val nowPlayingCardsSubtitle = "拖动调整信息卡片的顺序，关闭开关可隐藏对应卡片"

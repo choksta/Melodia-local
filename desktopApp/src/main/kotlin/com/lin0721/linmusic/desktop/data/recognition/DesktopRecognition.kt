@@ -2,7 +2,7 @@ package com.lin0721.linmusic.desktop.data.recognition
 
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.player.QueueItem
-import com.lin0721.linmusic.desktop.platform.windows.audio.WasapiLoopbackCapture
+import com.lin0721.linmusic.desktop.platform.LoopbackCaptureService
 import com.lin0721.linmusic.desktop.player.DesktopPlaybackController
 import com.lin0721.linmusic.feature.recognition.data.RecognitionHistoryPreferences
 import com.lin0721.linmusic.feature.recognition.data.RecognitionPreferences
@@ -38,13 +38,19 @@ class DesktopRecognition(
     private val fingerprinter: FingerprintGenerator,
     private val controller: DesktopPlaybackController,
     private val scope: CoroutineScope,
+    private val loopbackCapture: LoopbackCaptureService,
     // 打开弹窗时提前加载指纹引擎
     private val warmUp: suspend () -> Unit = {},
-    private val captureFactory: (RecognitionMode) -> AudioCapture = ::defaultCapture,
+    private val captureFactory: (RecognitionMode) -> AudioCapture = { mode ->
+        when (mode) {
+            RecognitionMode.MICROPHONE -> JavaSoundMicrophoneCapture()
+            RecognitionMode.PLAYBACK -> loopbackCapture.createRecognitionCapture()
+        }
+    },
     exclusiveOutput: Flow<Boolean> = flowOf(false)
 ) {
 
-    val loopbackSupported: Boolean = WasapiLoopbackCapture.isSupported
+    val loopbackSupported: Boolean = loopbackCapture.isSupported
 
     // 独占输出期间播放器即使暂停也占着设备，内录打不开
     val loopbackBlocked: StateFlow<Boolean> = exclusiveOutput.stateIn(scope, SharingStarted.Eagerly, false)
@@ -145,9 +151,4 @@ class DesktopRecognition(
         pausedPlayback = false
         controller.playNextNow(QueueItem(songId = songId, title = title, artist = artists, coverUrl = coverUrl), startPositionMs)
     }
-}
-
-private fun defaultCapture(mode: RecognitionMode): AudioCapture = when (mode) {
-    RecognitionMode.MICROPHONE -> JavaSoundMicrophoneCapture()
-    RecognitionMode.PLAYBACK -> WasapiLoopbackCapture()
 }

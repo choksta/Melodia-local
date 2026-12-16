@@ -3,6 +3,9 @@ package com.lin0721.linmusic
 import androidx.compose.runtime.snapshots.Snapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import kotlinx.serialization.json.Json
 import org.junit.Test
@@ -98,19 +101,85 @@ class MelodiaNavigationStateTest {
     @Test
     fun `从主页搜索框进入时自动聚焦`() = inSnapshot {
         val nav = MelodiaNavigationState()
-        nav.openSearch(autoFocus = true)
+        nav.openSearch()
         assertEquals(Screen.Search, nav.currentScreen)
-        assertTrue(nav.searchAutoFocus)
+        val request = requireNotNull(nav.searchFocusRequest)
+        nav.consumeSearchFocusRequest(request)
+        assertNull(nav.searchFocusRequest)
+    }
+
+    @Test
+    fun `搜索栈停在详情页时点击主页搜索框直接回到搜索框`() = inSnapshot {
+        val nav = MelodiaNavigationState()
+        nav.openTab(Screen.Search)
+        val root = nav.currentEntry
+        nav.openArtist(1L)
+        nav.openTab(Screen.Home)
+
+        nav.openSearch()
+        assertEquals(root, nav.currentEntry)
+        assertNotNull(nav.searchFocusRequest)
     }
 
     @Test
     fun `从底栏进入搜索页时不自动聚焦`() = inSnapshot {
         val nav = MelodiaNavigationState()
-        nav.openSearch(autoFocus = true)
+        nav.openSearch()
         nav.navigateTo(Screen.Home)
         nav.openTab(Screen.Search)
         assertEquals(Screen.Search, nav.currentScreen)
-        assertFalse(nav.searchAutoFocus)
+        assertNull(nav.searchFocusRequest)
+    }
+
+    @Test
+    fun `连续点击底栏搜索只在重选时聚焦且不重复入栈`() = inSnapshot {
+        val nav = MelodiaNavigationState()
+        nav.openTab(Screen.Search)
+        val root = nav.currentEntry
+        val snapshot = nav.toSnapshot()
+        assertNull(nav.searchFocusRequest)
+
+        nav.openTab(Screen.Search)
+        val first = requireNotNull(nav.searchFocusRequest)
+        nav.openTab(Screen.Search)
+        val second = requireNotNull(nav.searchFocusRequest)
+        assertNotEquals(first, second)
+        nav.consumeSearchFocusRequest(first)
+        assertEquals(second, nav.searchFocusRequest)
+        nav.consumeSearchFocusRequest(second)
+        assertNull(nav.searchFocusRequest)
+
+        nav.openTab(Screen.Search)
+        assertNotNull(nav.searchFocusRequest)
+        assertEquals(snapshot, nav.toSnapshot())
+        assertEquals(root, nav.currentEntry)
+        assertFalse(nav.canNavigateBack)
+    }
+
+    @Test
+    fun `搜索详情页点底栏只回根页面再点才聚焦`() = inSnapshot {
+        val nav = MelodiaNavigationState()
+        nav.openSearch()
+        nav.openArtist(1L)
+        assertNull(nav.searchFocusRequest)
+        nav.openTab(Screen.Search)
+        assertEquals(Screen.Search, nav.currentScreen)
+        assertNull(nav.searchFocusRequest)
+        nav.openTab(Screen.Search)
+        assertNotNull(nav.searchFocusRequest)
+    }
+
+    @Test
+    fun `未处理的聚焦请求在返回或切换底栏时失效`() = inSnapshot {
+        val nav = MelodiaNavigationState()
+        nav.openSearch()
+        nav.navigateBack()
+        assertNull(nav.searchFocusRequest)
+        nav.openSearch()
+        nav.openTab(Screen.Library)
+        assertNull(nav.searchFocusRequest)
+        nav.openTab(Screen.Search)
+        assertNull(nav.searchFocusRequest)
     }
 
     @Test
@@ -500,7 +569,7 @@ class MelodiaNavigationStateTest {
         val snapshot: NavigationSnapshot,
         val defaultRootTab: Screen,
         val showMusicNewWorks: Boolean,
-        val searchAutoFocus: Boolean,
+        val searchFocusRequest: Long?,
         val playerNavTargetStackDepth: Int,
         val playerNavOriginMediaId: String?
     )
@@ -509,7 +578,7 @@ class MelodiaNavigationStateTest {
         snapshot = nav.toSnapshot(),
         defaultRootTab = nav.defaultRootTab,
         showMusicNewWorks = nav.showMusicNewWorks,
-        searchAutoFocus = nav.searchAutoFocus,
+        searchFocusRequest = nav.searchFocusRequest,
         playerNavTargetStackDepth = nav.playerNavTargetStackDepth,
         playerNavOriginMediaId = nav.playerNavOriginMediaId
     )

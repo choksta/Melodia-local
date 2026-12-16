@@ -84,3 +84,8 @@
 
 # Room 运行时反射查找生成的 _Impl
 -keep class androidx.room.** { *; }
+
+# dbus-java：D-Bus 代理与 transport provider 通过 ServiceLoader 和反射加载
+-keep class org.freedesktop.dbus.** { *; }
+-keep interface * extends org.freedesktop.dbus.interfaces.DBusInterface { *; }
+-keep class * implements org.freedesktop.dbus.spi.transport.ITransportProvider { *; }

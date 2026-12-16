@@ -6,6 +6,7 @@ import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import java.io.FilenameFilter
 import java.lang.reflect.InvocationTargetException
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
@@ -23,6 +24,46 @@ private suspend fun <T> onEventThread(block: () -> T): T = withContext(Dispatche
     result as T
 }
 
+internal fun parseFileFilterExtensions(filter: String): Set<String> = filter
+    .split(';', ',')
+    .mapNotNull { token ->
+        val cleaned = token.trim().lowercase()
+        when {
+            cleaned.isEmpty() || cleaned == "*" || cleaned == "*.*" -> null
+            cleaned.startsWith("*.") -> cleaned.removePrefix("*.").takeIf { it.isNotEmpty() }
+            cleaned.startsWith(".") -> cleaned.removePrefix(".").takeIf { it.isNotEmpty() }
+            else -> cleaned
+        }
+    }
+    .toSet()
+
+private fun isLinuxOs(): Boolean = System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)
+
+private fun FileDialog.applyFilter(filter: String) {
+    if (isLinuxOs()) {
+        val extensions = parseFileFilterExtensions(filter)
+        if (extensions.isNotEmpty()) {
+            filenameFilter = FilenameFilter { _, name ->
+                val ext = name.substringAfterLast('.', "").lowercase()
+                ext in extensions
+            }
+        }
+    } else {
+        // Windows 原生对话框把 file 当作过滤模式
+        file = filter
+    }
+}
+
+private fun xdgOpen(target: String): Boolean = try {
+    ProcessBuilder("xdg-open", target)
+        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        .redirectError(ProcessBuilder.Redirect.DISCARD)
+        .start()
+    true
+} catch (_: Exception) {
+    false
+}
+
 // 取消返回 null
 suspend fun chooseDirectory(initial: File, title: String): File? = onEventThread {
     val chooser = JFileChooser(initial.takeIf { it.isDirectory }).apply {
@@ -35,8 +76,7 @@ suspend fun chooseDirectory(initial: File, title: String): File? = onEventThread
 // filter 形如 "*.js;*.zip"；取消返回 null
 suspend fun chooseFile(title: String, filter: String): File? = onEventThread {
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD).apply {
-        // Windows 原生对话框把 file 当作过滤模式
-        file = filter
+        applyFilter(filter)
         isVisible = true
     }
     dialog.file?.let { File(dialog.directory.orEmpty(), it) }
@@ -58,17 +98,18 @@ fun revealInFileManager(file: File): Boolean = try {
             Desktop.getDesktop().open(file.parentFile ?: file)
             true
         }
+        isLinuxOs() -> xdgOpen((file.parentFile ?: file).absolutePath)
         else -> false
     }
 } catch (_: Exception) {
-    false
+    if (file.exists() && isLinuxOs()) xdgOpen((file.parentFile ?: file).absolutePath) else false
 }
 
 // 多选版本；取消返回空列表
 suspend fun chooseFiles(title: String, filter: String): List<File> = onEventThread {
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD).apply {
         isMultipleMode = true
-        file = filter
+        applyFilter(filter)
         isVisible = true
     }
     dialog.files?.toList().orEmpty()

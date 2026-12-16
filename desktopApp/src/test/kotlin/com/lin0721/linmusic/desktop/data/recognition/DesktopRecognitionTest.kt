@@ -2,6 +2,7 @@ package com.lin0721.linmusic.desktop.data.recognition
 
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.preferences.PreferencesStores
+import com.lin0721.linmusic.desktop.platform.fallback.UnsupportedLoopbackCapture
 import com.lin0721.linmusic.desktop.player.SilentPlaybackController
 import com.lin0721.linmusic.feature.recognition.data.RecognitionHistoryPreferences
 import com.lin0721.linmusic.feature.recognition.data.RecognitionPreferences
@@ -75,6 +76,7 @@ class DesktopRecognitionTest {
         fingerprinter = FingerprintGenerator { "fp" },
         controller = controller,
         scope = scope,
+        loopbackCapture = UnsupportedLoopbackCapture(),
         captureFactory = { capture }
     )
 

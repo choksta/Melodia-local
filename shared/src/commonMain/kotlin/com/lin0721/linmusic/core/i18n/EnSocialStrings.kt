@@ -156,6 +156,7 @@ private val EnMessageStrings: MessageStrings = object : MessageStrings {
     override val cardKindPlaylist = "Playlist"
     override val cardKindAlbum = "Album"
     override val cardKindMv = "MV"
+    override val cardKindArtist = "Artist"
     override val cardKindGeneral = "Share"
     override val listenInviteTitle = "Listen Together Invite"
     override val listenEndedNotice = "Listen Together ended"
@@ -203,6 +204,7 @@ private val EnMessageStrings: MessageStrings = object : MessageStrings {
         PrivateCardKind.Playlist -> cardKindPlaylist
         PrivateCardKind.Album -> cardKindAlbum
         PrivateCardKind.Mv -> cardKindMv
+        PrivateCardKind.Artist -> cardKindArtist
         PrivateCardKind.General -> cardKindGeneral
     }
 

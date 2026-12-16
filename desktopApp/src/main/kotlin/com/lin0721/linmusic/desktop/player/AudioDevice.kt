@@ -40,6 +40,7 @@ interface AudioOutputControl {
 }
 
 private const val WASAPI_PREFIX = "wasapi/"
+private val LINUX_BACKEND_PREFIXES = listOf("pipewire/", "pulse/", "alsa/")
 
 private val HEADPHONE_KEYWORDS = listOf("耳机", "头戴", "headphone", "headset", "airpods", "buds", "bluetooth", "蓝牙")
 private val DISPLAY_KEYWORDS = listOf("hdmi", "displayport", "显示器", "monitor", "display audio", "nvidia high definition", "amd high definition")
@@ -54,8 +55,29 @@ internal fun classifyAudioDevice(name: String, description: String): AudioDevice
     }
 }
 
+internal fun filterAudioDevicesByOs(
+    devices: List<AudioDevice>,
+    osName: String = System.getProperty("os.name").orEmpty()
+): List<AudioDevice> {
+    if (osName.startsWith("Windows", ignoreCase = true)) {
+        val wasapi = devices.filter { it.isSystemDefault || it.name.startsWith(WASAPI_PREFIX) }
+        return if (wasapi.any { !it.isSystemDefault }) wasapi else devices
+    }
+    if (osName.startsWith("Linux", ignoreCase = true)) {
+        // Linux 混有多个音频后端的重复条目，按优先级只保留首个有真实设备的后端
+        for (prefix in LINUX_BACKEND_PREFIXES) {
+            val matched = devices.filter { it.isSystemDefault || it.name.startsWith(prefix) }
+            if (matched.any { !it.isSystemDefault }) return matched
+        }
+    }
+    return devices
+}
+
 // 解析 mpv 的 audio-device-list（JSON 数组）；格式不符或缺少 name 的条目跳过，系统默认置顶
-internal fun parseAudioDevices(json: String): List<AudioDevice> {
+internal fun parseAudioDevices(
+    json: String,
+    osName: String = System.getProperty("os.name").orEmpty()
+): List<AudioDevice> {
     val array = runCatching { Json.parseToJsonElement(json) }.getOrNull() as? JsonArray ?: return emptyList()
     val devices = array.mapNotNull { element ->
         val entry = element as? JsonObject ?: return@mapNotNull null
@@ -63,8 +85,5 @@ internal fun parseAudioDevices(json: String): List<AudioDevice> {
         val description = (entry["description"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: name
         AudioDevice(name, description, classifyAudioDevice(name, description))
     }.distinctBy { it.name }
-    // 列表里混有其他后端的泛称条目（如 openal），Windows 下只保留 WASAPI 设备；没有 WASAPI 时才全部保留
-    val wasapi = devices.filter { it.isSystemDefault || it.name.startsWith(WASAPI_PREFIX) }
-    val usable = if (wasapi.any { !it.isSystemDefault }) wasapi else devices
-    return usable.sortedByDescending { it.isSystemDefault }
+    return filterAudioDevicesByOs(devices, osName).sortedByDescending { it.isSystemDefault }
 }

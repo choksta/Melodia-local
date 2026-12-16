@@ -2,6 +2,8 @@ package com.lin0721.linmusic.feature.message.domain
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -299,5 +301,70 @@ class PrivateMessageParsersTest {
             selfUid = 100L
         )
         assertEquals("一起听邀请", legacyConv?.lastMessage)
+    }
+
+    private fun generalMessage(id: Long, webUrl: String?, nativeUrl: String?): PrivateMessage? {
+        val generalMsg = buildJsonObject {
+            put("title", "Iced Tea")
+            put("subTitle", "Kirara Magic")
+            put("cover", "http://cover")
+            put("resId", -1)
+            put("tag", "专辑")
+            if (webUrl != null) put("webUrl", webUrl)
+            if (nativeUrl != null) put("nativeUrl", nativeUrl)
+        }
+        val inner = buildJsonObject {
+            put("msg", "一首悠哉的歌，希望你会喜欢～")
+            put("type", 23)
+            put("generalMsg", generalMsg)
+        }
+        return parsePrivateMessage(buildJsonObject {
+            put("id", id)
+            put("time", 1L)
+            put("msg", inner.toString())
+        })
+    }
+
+    @Test
+    fun `艺人号type23通用卡片按跳转链接识别为专辑单曲或艺人`() {
+        val album = generalMessage(
+            30,
+            webUrl = "https://music.163.com/#/album?id=411535011",
+            nativeUrl = "orpheus://open?url1=orpheus%3A%2F%2Falbum%2F411535011&url2=https%3A%2F%2Fmusic.163.com%2F%23%2Falbum%3Fid%3D411535011"
+        )
+        val song = generalMessage(31, webUrl = "https://music.163.com/#/song?id=1868458922", nativeUrl = null)
+        val artistFromNative = generalMessage(
+            32,
+            webUrl = null,
+            nativeUrl = "orpheus://open?url1=orpheus%3A%2F%2Fartist%2F12191303&url2="
+        )
+
+        assertEquals(PrivateCardKind.Album, album?.card?.kind)
+        assertEquals(411535011L, album?.card?.resourceId)
+        assertEquals("Kirara Magic", album?.card?.subtitle)
+        assertEquals("一首悠哉的歌，希望你会喜欢～", album?.text)
+        assertEquals(PrivateCardKind.Song, song?.card?.kind)
+        assertEquals(1868458922L, song?.card?.resourceId)
+        assertEquals(PrivateCardKind.Artist, artistFromNative?.card?.kind)
+        assertEquals(12191303L, artistFromNative?.card?.resourceId)
+    }
+
+    @Test
+    fun `官方号type23卡片链接无法识别时保持通用卡片`() {
+        val vip = generalMessage(
+            33,
+            webUrl = "https://music.163.com/g/applink?scheme=orpheus%3A%2F%2Frnpage%3Fcomponent%3DReactNativeVip",
+            nativeUrl = "orpheus://open?url1=orpheus%3A%2F%2Frnpage%3Fcomponent%3Drn-community-fans-profile%26artistId%3D12191303&url2="
+        )
+        val concert = generalMessage(
+            34,
+            webUrl = "https://st.music.163.com/g/show/detail?concertId=34459558&nm_style=sbt",
+            nativeUrl = null
+        )
+
+        assertEquals(PrivateCardKind.General, vip?.card?.kind)
+        assertEquals(0L, vip?.card?.resourceId)
+        assertEquals("", vip?.card?.subtitle)
+        assertEquals(PrivateCardKind.General, concert?.card?.kind)
     }
 }

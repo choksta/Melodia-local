@@ -50,6 +50,7 @@ import com.lin0721.linmusic.feature.podcast.data.PodcastProgressPreferences
 import com.lin0721.linmusic.feature.podcast.domain.PodcastProgressEntry
 import com.lin0721.linmusic.feature.podcast.domain.buildPodcastFlushEntry
 import com.lin0721.linmusic.feature.podcast.domain.resolvePodcastResumePosition
+import com.lin0721.linmusic.desktop.app.AppVisibility
 import com.lin0721.linmusic.desktop.data.CacheLimits
 import com.lin0721.linmusic.desktop.data.DesktopCacheManager
 import com.lin0721.linmusic.desktop.data.DesktopPreferences
@@ -73,6 +74,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -93,6 +95,8 @@ private const val MIN_REPORT_PLAYED_MS = 5_000L
 private const val RESTART_THRESHOLD_MS = 3_000L
 
 private const val TICK_INTERVAL_MS = 1_000L
+
+private const val HIDDEN_POSITION_STEP_MS = 1_000L
 
 private const val PERIODIC_STATE_SAVE_INTERVAL_MS = 5_000L
 
@@ -271,6 +275,14 @@ class MpvPlaybackController(
     private var dlnaFirewallHintShown = false
     private var dlnaDisconnectedHandled = false
 
+    // mpv 上报的最新进度，界面不可见期间节流推送时暂存
+    @Volatile
+    private var latestPositionMs = 0L
+
+    // 本回调最近一次推送的进度；进度被跳转、切歌或恢复改写后两者不等，暂存值即作废
+    @Volatile
+    private var lastPushedPositionMs = Long.MIN_VALUE
+
     @Volatile
     private var podcastProgressMap: Map<Long, PodcastProgressEntry> = emptyMap()
 
@@ -282,6 +294,14 @@ class MpvPlaybackController(
             while (true) {
                 delay(TICK_INTERVAL_MS)
                 onTick()
+            }
+        }
+        scope.launch {
+            // 回到前台补推暂存进度，只在进度仍是本回调写入时才补
+            AppVisibility.uiHidden.drop(1).collect { hidden ->
+                if (!hidden && activeDlnaSession == null && _currentPosition.value == lastPushedPositionMs) {
+                    pushPosition(latestPositionMs)
+                }
             }
         }
         scope.launch { restoreAudioDevice() }
@@ -526,7 +546,7 @@ class MpvPlaybackController(
             flushCurrentPodcastProgress(markFinished = false)
         }
 
-        playbackQueue.setPlayContext(playContext)
+        playbackQueue.startContext(playContext)
         playbackQueue.setPlaySource(source)
         playbackQueue.replaceAll(items, startIndex)
         consecutiveFailures = 0
@@ -564,7 +584,7 @@ class MpvPlaybackController(
             personalFm.cancel()
         }
         playbackQueue.replaceWithSingle(QueueItem(songId, title, artist, coverUrl))
-        playbackQueue.setPlayContext(playContext)
+        playbackQueue.startContext(playContext)
         playbackQueue.setPlaySource(null)
         consecutiveFailures = 0
         saveQueueState()
@@ -966,11 +986,21 @@ class MpvPlaybackController(
     }
 
     override fun onPositionChanged(positionMs: Long) {
-        _currentPosition.value = positionMs
+        latestPositionMs = positionMs
+        // 界面不可见时按秒推送，后退或跳转照常立即推送
+        val delta = positionMs - _currentPosition.value
+        if (!AppVisibility.uiHidden.value || delta < 0L || delta >= HIDDEN_POSITION_STEP_MS) {
+            pushPosition(positionMs)
+        }
         if (positionMs >= crossfadeTriggerMs) {
             crossfadeTriggerMs = Long.MAX_VALUE
             scope.launch { startCrossfade() }
         }
+    }
+
+    private fun pushPosition(positionMs: Long) {
+        lastPushedPositionMs = positionMs
+        _currentPosition.value = positionMs
     }
 
     override fun onDurationChanged(durationMs: Long) {

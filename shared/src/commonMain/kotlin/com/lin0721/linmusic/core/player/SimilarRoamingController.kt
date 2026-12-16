@@ -38,6 +38,9 @@ class SimilarRoamingController(
     // 记录已触发过续接的歌曲，避免同一首歌反复拉取
     private var lastTriggeredSongId = -1L
 
+    // 手动进入漫游前的播放模式，自动续接不改模式故为 null
+    private var modeBeforeRoaming: PlayMode? = null
+
     val isRoaming: Boolean get() = queue.playContext.value == CONTEXT_ROAMING
 
     fun cancel() {
@@ -46,7 +49,11 @@ class SimilarRoamingController(
 
     // 进入漫游前备份队列，并强制切回列表循环
     fun prepare() {
-        queue.takeSnapshot()
+        // 漫游中重复开启时保留最初的备份
+        if (!isRoaming) {
+            queue.takeSnapshot()
+            modeBeforeRoaming = queue.playMode.value
+        }
         queue.setPlayMode(PlayMode.LIST_LOOP)
         stateStore.savePlayMode(PlayMode.LIST_LOOP)
         lastTriggeredSongId = -1L
@@ -70,7 +77,11 @@ class SimilarRoamingController(
         if (!settingsPreferences.autoPlayNext.first()) return
 
         lastTriggeredSongId = songId
-        queue.setPlayContext(CONTEXT_ROAMING)
+        if (!isRoaming) {
+            queue.takeSnapshot()
+            modeBeforeRoaming = null
+            queue.setPlayContext(CONTEXT_ROAMING)
+        }
         appendSimilarSongs(songId)
     }
 
@@ -78,7 +89,14 @@ class SimilarRoamingController(
     fun disable() {
         if (!isRoaming) return
         roamingJob?.cancel()
-        queue.exitSpecialContext()
+        // 漫游中手动改过模式则以用户选择为准
+        modeBeforeRoaming?.takeIf { queue.playMode.value == PlayMode.LIST_LOOP }?.let {
+            queue.setPlayMode(it)
+            stateStore.savePlayMode(it)
+        }
+        queue.exitSpecialContext(keepCurrent = true)
+        // 手动退出后，当前这首播完不再自动续接
+        lastTriggeredSongId = queue.currentItem()?.songId ?: -1L
         stateStore.saveQueue(queue)
     }
 

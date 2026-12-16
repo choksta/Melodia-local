@@ -39,6 +39,8 @@ import androidx.compose.ui.window.rememberDialogState
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.ui.theme.floatingOutline
 import com.lin0721.linmusic.core.ui.theme.themedShadow
+import com.lin0721.linmusic.desktop.platform.linux.LinuxSniTrayHost
+import com.lin0721.linmusic.desktop.platform.linux.isLinuxSniTrayAvailable
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import java.awt.GraphicsEnvironment
 import java.awt.Image
@@ -70,10 +72,17 @@ sealed interface TrayMenuEntry {
     data object Divider : TrayMenuEntry
 }
 
-val isTraySupported: Boolean
-    get() = runCatching { SystemTray.isSupported() }.getOrDefault(false)
+private val isLinuxPlatform: Boolean =
+    System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)
 
-// AWT 原生托盘菜单在 UTF-8 默认编码下无法显示中文，菜单改由 Compose 绘制
+val isTraySupported: Boolean
+    get() = if (isLinuxPlatform) {
+        isLinuxSniTrayAvailable()
+    } else {
+        runCatching { SystemTray.isSupported() }.getOrDefault(false)
+    }
+
+// Windows 下 AWT 原生托盘菜单在 UTF-8 默认编码下无法显示中文，改由 Compose 绘制；Linux 走 SNI + dbusmenu
 @Composable
 fun TrayHost(
     tooltip: String,
@@ -81,6 +90,11 @@ fun TrayHost(
     entries: List<TrayMenuEntry>,
     onOpenMain: () -> Unit
 ) {
+    if (isLinuxPlatform) {
+        if (!isTraySupported) return
+        LinuxSniTrayHost(tooltip = tooltip, header = header, entries = entries, onOpenMain = onOpenMain)
+        return
+    }
     if (!isTraySupported) return
     var menuAnchor by remember { mutableStateOf<Point?>(null) }
     val openMain by rememberUpdatedState(onOpenMain)

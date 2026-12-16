@@ -1,5 +1,5 @@
 name: Bug 反馈
-description: 报告 Melodia（Android / Windows 桌面端）中遇到的问题或异常行为
+description: 报告 Melodia（Android / Windows / Linux 桌面端）中遇到的问题或异常行为
 title: "[Bug] "
 labels:
   - bug
@@ -12,6 +12,7 @@ body:
         - Android 手机
         - Android 平板
         - Windows 桌面端
+        - Linux 桌面端
     validations:
       required: true
 
@@ -52,6 +53,9 @@ body:
         - 不适用
         - 安装版（setup.exe）
         - 免安装版（zip）
+        - deb
+        - AppImage
+        - AUR（melodia-bin）
     validations:
       required: false
 
@@ -59,7 +63,7 @@ body:
     id: device
     attributes:
       label: 设备与系统版本
-      placeholder: 例如：Xiaomi 14 Pro / Android 14，或 Windows 11 23H2
+      placeholder: 例如：Xiaomi 14 Pro / Android 14、Windows 11 23H2，或 Ubuntu 24.04 / GNOME Wayland
     validations:
       required: true
 
@@ -70,7 +74,7 @@ body:
       description: |
         可直接拖拽或粘贴文件上传，日志文件建议打包为 .zip / .txt
         - Android：「设置 - 关于 - 导出并分享日志」
-        - 桌面端：「设置 - 日志 - 打开目录」，即 `%APPDATA%\Melodia\logs`；遇到问题前可把日志级别调到「详细」再复现
+        - 桌面端：「设置 - 日志 - 打开目录」，Windows 为 `%APPDATA%\Melodia\logs`，Linux 为 `~/.local/share/melodia/logs`；遇到问题前可把日志级别调到「详细」再复现
     validations:
       required: false
 

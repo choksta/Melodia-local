@@ -39,6 +39,7 @@ class DesktopPreferencesStartupSnapshotTest {
         assertEquals(LibraryViewMode.LIST, snapshot.libraryViewMode)
         assertNull(snapshot.libraryWidthDp)
         assertNull(snapshot.nowPlayingWidthDp)
+        assertEquals(false, snapshot.useSystemTitleBar)
     }
 
     @Test
@@ -50,6 +51,7 @@ class DesktopPreferencesStartupSnapshotTest {
         preferences.saveLibraryViewMode(LibraryViewMode.LARGE_GRID)
         preferences.saveLibraryWidth(280f)
         preferences.saveNowPlayingWidth(360f)
+        preferences.saveUseSystemTitleBar(true)
 
         val snapshot = preferences.loadStartupSnapshot()
 
@@ -60,5 +62,6 @@ class DesktopPreferencesStartupSnapshotTest {
         assertEquals(LibraryViewMode.LARGE_GRID, snapshot.libraryViewMode)
         assertEquals(280f, snapshot.libraryWidthDp)
         assertEquals(360f, snapshot.nowPlayingWidthDp)
+        assertEquals(true, snapshot.useSystemTitleBar)
     }
 }

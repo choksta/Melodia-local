@@ -234,7 +234,7 @@ val desktopPlatformModule = module {
     single { LanLinkPreferences(store(PreferencesStores.LAN_LINK)) }
     single { LanLinkDesktopHost(get(), get(), get(), get(), ::desktopDeviceDisplayName) }
     single<ScriptSandboxFactory> { GraalScriptSandboxFactory() }
-    single { SpectrumHub() }
+    single { SpectrumHub(get()) }
     single<NativePluginHost> {
         DesktopNativePluginHost(get(), get(), get(), get(), safeMode = DesktopLaunchOptions.safeMode, spectrumFrames = get<SpectrumHub>().frames)
     }
@@ -279,7 +279,7 @@ val desktopPlatformModule = module {
             downloadPreferences.findVerifiedRecords(ids).mapTo(HashSet()) { it.songId } + audioCache.playableIds(ids)
         }
     }
-    single<LibraryPreferences> { DesktopLibraryPreferences() }
+    single<LibraryPreferences> { DesktopLibraryPreferences(store(DesktopLibraryPreferences.STORE_NAME)) }
     single {
         DesktopSongDownloader(
             downloadApi = get(),
@@ -411,6 +411,7 @@ val desktopPlatformModule = module {
         val engine = get<GraalAfpFingerprintEngine>()
         DesktopRecognition(
             get(), get(), get(), engine, get(), CoroutineScope(SupervisorJob() + Dispatchers.Main),
+            loopbackCapture = get(),
             warmUp = engine::warmUp,
             exclusiveOutput = get<SettingsPreferences>().exclusiveOutput
         )

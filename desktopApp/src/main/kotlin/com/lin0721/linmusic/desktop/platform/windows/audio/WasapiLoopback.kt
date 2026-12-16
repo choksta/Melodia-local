@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.desktop.platform.windows.audio
 
 import com.lin0721.linmusic.core.log.AppLogger
+import com.lin0721.linmusic.desktop.platform.LoopbackBlock
 import com.lin0721.linmusic.desktop.platform.windows.ComObject
 import com.lin0721.linmusic.desktop.platform.windows.Ole32
 import com.lin0721.linmusic.desktop.platform.windows.comGuid
@@ -70,9 +71,6 @@ internal class WasapiException(message: String, cause: Throwable? = null) : Exce
 internal enum class SampleFormat { FLOAT32, INT16, INT32 }
 
 internal class LoopbackFormat(val sampleRate: Int, val channels: Int, val sample: SampleFormat)
-
-// 单声道采样
-internal class LoopbackBlock(val samples: FloatArray, val sampleRate: Int)
 
 // 初始化完成、尚未启动的环回流；owned 按释放顺序排列
 internal class LoopbackEndpoint(

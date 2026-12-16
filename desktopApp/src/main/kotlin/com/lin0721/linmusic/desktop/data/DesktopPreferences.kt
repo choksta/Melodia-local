@@ -39,7 +39,8 @@ data class DesktopStartupSnapshot(
     val libraryMode: LibraryMode = LibraryMode.DEFAULT,
     val libraryViewMode: LibraryViewMode = LibraryViewMode.LIST,
     val libraryWidthDp: Float? = null,
-    val nowPlayingWidthDp: Float? = null
+    val nowPlayingWidthDp: Float? = null,
+    val useSystemTitleBar: Boolean = false
 )
 
 // 桌面端独有设置；快捷键以 “动作=修饰键:键码” 分号拼接存储，空值表示用户已清除该键
@@ -91,6 +92,7 @@ class DesktopPreferences(private val dataStore: DataStore<Preferences>) {
         private val KEY_MINI_LYRIC_ALIGN = stringPreferencesKey("mini_lyric_align")
         private val KEY_LIBRARY_SHORTCUTS = stringPreferencesKey("library_shortcuts")
         private val KEY_TITLE_BAR_LAYOUT = stringPreferencesKey("title_bar_layout")
+        private val KEY_USE_SYSTEM_TITLE_BAR = booleanPreferencesKey("use_system_title_bar")
         private val KEY_TRACK_COLUMNS = TrackListPage.entries.associateWith {
             stringPreferencesKey("track_columns_${it.name.lowercase()}")
         }
@@ -209,6 +211,9 @@ class DesktopPreferences(private val dataStore: DataStore<Preferences>) {
         prefs[KEY_CLOSE_ACTION]?.let { name -> CloseAction.entries.firstOrNull { it.name == name } } ?: CloseAction.TRAY
     }.distinctUntilChanged()
 
+    val useSystemTitleBar: Flow<Boolean> =
+        dataStore.data.map { it[KEY_USE_SYSTEM_TITLE_BAR] ?: false }.distinctUntilChanged()
+
     val nowPlayingPanelOpen: Flow<Boolean> = dataStore.data.map { it[KEY_NOW_PLAYING_OPEN] ?: true }.distinctUntilChanged()
 
     val libraryMode: Flow<LibraryMode> = dataStore.data.map(::parseLibraryMode).distinctUntilChanged()
@@ -298,6 +303,10 @@ class DesktopPreferences(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[KEY_CLOSE_ACTION] = action.name }
     }
 
+    suspend fun saveUseSystemTitleBar(enabled: Boolean) {
+        dataStore.edit { it[KEY_USE_SYSTEM_TITLE_BAR] = enabled }
+    }
+
     suspend fun saveRenderBackend(backend: RenderBackend) {
         dataStore.edit { it[KEY_RENDER_BACKEND] = backend.name }
     }
@@ -337,7 +346,8 @@ class DesktopPreferences(private val dataStore: DataStore<Preferences>) {
             libraryMode = parseLibraryMode(prefs),
             libraryViewMode = parseLibraryViewMode(prefs),
             libraryWidthDp = prefs[KEY_LIBRARY_WIDTH],
-            nowPlayingWidthDp = prefs[KEY_NOW_PLAYING_WIDTH]
+            nowPlayingWidthDp = prefs[KEY_NOW_PLAYING_WIDTH],
+            useSystemTitleBar = prefs[KEY_USE_SYSTEM_TITLE_BAR] ?: false
         )
     }
 

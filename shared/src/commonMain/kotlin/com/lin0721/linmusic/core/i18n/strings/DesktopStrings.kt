@@ -86,10 +86,13 @@ interface DesktopStrings {
     val closeActionTitle: String
     val closeActionMinimizeToTray: String
     val closeActionExit: String
+    val closeActionTrayUnavailableHint: String
     val autoStartTitle: String
     val autoStartUnsupported: String
     val autoStartInstallerOnly: String
     val autoStartUpdateFailedToast: String
+    val useSystemTitleBarTitle: String
+    val useSystemTitleBarSubtitle: String
 
     // 全局快捷键与媒体键
     val hotkeysCategory: String
@@ -97,6 +100,8 @@ interface DesktopStrings {
     val mediaKeysFallbackSubtitle: String
     val globalHotkeysTitle: String
     val globalHotkeysSubtitle: String
+    val hotkeysSystemManagedSubtitle: String
+    val hotkeysOpenSystemSettingsButton: String
     val hotkeyPlayPause: String
     val hotkeyPrevious: String
     val hotkeyNext: String
@@ -127,8 +132,10 @@ interface DesktopStrings {
     val renderBackendSoftware: String
     val renderBackendChangedToast: String
     val renderFallbackOptionOpenGl: String
+    val renderFallbackOptionSoftware: String
     val renderFallbackOptionContinue: String
     val renderFallbackDialogMessage: String
+    val renderFallbackOpenGlDialogMessage: String
     val uiScaleSubtitleDesktop: String
     val nowPlayingCardsTitle: String
     val nowPlayingCardsSubtitle: String

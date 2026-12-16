@@ -70,4 +70,24 @@ class CoverImageTest {
         assertTrue(CoverImage.prepareJpeg(File(dir, "missing.png")).isFailure)
         assertTrue(CoverImage.prepareJpeg(File(dir, "empty.png").apply { createNewFile() }).isFailure)
     }
+
+    @Test
+    fun thumbnailJpegSubsamplesLargeImageToTargetEdge() {
+        val file = writePng("large_cover.png", 2400, 1800, BufferedImage.TYPE_INT_RGB)
+        val thumb = CoverImage.thumbnailJpeg(file.readBytes(), 300).getOrThrow()
+        assertEquals(0xFF.toByte(), thumb[0])
+        assertEquals(0xD8.toByte(), thumb[1])
+        val result = decode(thumb)
+        assertEquals(300, result.width)
+        assertEquals(300, result.height)
+    }
+
+    @Test
+    fun thumbnailJpegDoesNotUpscaleSmallImage() {
+        val file = writePng("small_cover.png", 160, 120, BufferedImage.TYPE_INT_RGB)
+        val thumb = CoverImage.thumbnailJpeg(file.readBytes(), 300).getOrThrow()
+        val result = decode(thumb)
+        assertEquals(120, result.width)
+        assertEquals(120, result.height)
+    }
 }

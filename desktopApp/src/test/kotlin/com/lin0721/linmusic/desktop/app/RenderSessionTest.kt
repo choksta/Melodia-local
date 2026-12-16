@@ -19,8 +19,8 @@ class RenderSessionTest {
         dir.deleteRecursively()
     }
 
-    private fun session(envOverride: String? = null, isWindows: Boolean = true) =
-        RenderSession(marker, envOverride, isWindows)
+    private fun session(envOverride: String? = null, isWindows: Boolean = true, isLinux: Boolean = false) =
+        RenderSession(marker, envOverride, isWindows, isLinux)
 
     private class Recorder(private val answer: Boolean = true) {
         var asked = 0
@@ -137,5 +137,31 @@ class RenderSessionTest {
         target.end()
 
         assertFalse(marker.exists())
+    }
+
+    @Test
+    fun linuxRecordsAutoAsOpenGlAndFallsBackToSoftware() {
+        val recorder = Recorder(answer = true)
+        val first = session(isWindows = false, isLinux = true)
+        assertEquals("OPENGL", first.effectiveApi(RenderBackend.AUTO))
+        assertEquals("SOFTWARE", first.effectiveApi(RenderBackend.SOFTWARE))
+
+        first.begin(RenderBackend.AUTO, recorder.confirm, recorder.persist)
+        assertEquals(0, recorder.asked)
+        assertTrue(marker.readText().startsWith("OPENGL|"))
+
+        val chosen = session(isWindows = false, isLinux = true).begin(RenderBackend.AUTO, recorder.confirm, recorder.persist)
+        assertEquals(RenderBackend.SOFTWARE, chosen)
+        assertEquals(1, recorder.asked)
+        assertEquals(RenderBackend.SOFTWARE, recorder.persisted)
+        assertTrue(marker.readText().startsWith("SOFTWARE|"))
+    }
+
+    @Test
+    fun availableBackendsHidesDirect3dOutsideWindows() {
+        assertTrue(RenderBackend.DIRECT3D in availableRenderBackends("Windows 11"))
+        assertFalse(RenderBackend.DIRECT3D in availableRenderBackends("Linux"))
+        assertTrue(RenderBackend.OPENGL in availableRenderBackends("Linux"))
+        assertTrue(RenderBackend.SOFTWARE in availableRenderBackends("Linux"))
     }
 }

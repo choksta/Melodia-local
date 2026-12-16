@@ -232,8 +232,14 @@ class MelodiaNavigationState(
     var showMusicNewWorks by mutableStateOf(false)
         private set
 
-    var searchAutoFocus by mutableStateOf(false)
+    // 聚焦只属于本次点击，不随导航快照恢复。连续点击时旧回执不能清掉新请求。
+    private var nextSearchFocusId = 0L
+    var searchFocusRequest by mutableStateOf<Long?>(null)
         private set
+
+    fun consumeSearchFocusRequest(id: Long) {
+        if (searchFocusRequest == id) searchFocusRequest = null
+    }
 
     // 记录从全屏播放器发起跳转时所在 tab 的栈深与歌曲 ID；当前栈深大于该深度时表示处于从播放器打开的二级页面中
     var playerNavTargetStackDepth by mutableIntStateOf(-1)
@@ -260,6 +266,7 @@ class MelodiaNavigationState(
     }
 
     fun navigateTo(screen: Screen) {
+        searchFocusRequest = null
         when {
             isTopLevelTab(screen) -> {
                 if (activeTab == screen) {
@@ -292,6 +299,7 @@ class MelodiaNavigationState(
 
     // true 表示这次返回顺带弹出了全屏播放器；false 表示已在当前 tab 根、切回了首选根 tab（或已在首选根 tab 根，交还系统处理）
     fun navigateBack(): Boolean {
+        searchFocusRequest = null
         if (activeStack.size > 1) {
             val willExitPlayerNav = isNavigatingFromPlayer && (activeStack.size - 1) <= playerNavTargetStackDepth
             activeStack.removeAt(activeStack.lastIndex)
@@ -474,15 +482,17 @@ class MelodiaNavigationState(
         navigateTo(Screen.FollowList(uid, mode))
     }
 
-    // 从主页搜索框进入时自动弹键盘，从底栏进入时展示发现内容
-    fun openSearch(autoFocus: Boolean) {
-        searchAutoFocus = autoFocus
-        navigateTo(Screen.Search)
+    // 点击搜索框时直接进入编辑，即使搜索栈之前停留在详情页。
+    fun openSearch() {
+        if (currentScreen != Screen.Search) openTab(Screen.Search)
+        searchFocusRequest = ++nextSearchFocusId
     }
 
     // 底栏一级入口跳转：重置目标 Tab 的回退栈至第一级根界面，并切换激活态
     fun openTab(screen: Screen) {
-        searchAutoFocus = false
+        // 详情页也会高亮搜索标签，必须在清栈前判断实际显示的页面。
+        val reselectSearch = screen == Screen.Search && currentScreen == Screen.Search
+        searchFocusRequest = if (reselectSearch) ++nextSearchFocusId else null
         resetPlayerNavigation()
         resetStackToRoot(screen)
         activeTab = screen

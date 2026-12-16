@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -141,6 +142,7 @@ import com.lin0721.linmusic.core.ui.icons.Send
 private val BubbleBigRadius = 16.dp
 private val BubbleSmallRadius = 5.dp
 private val ChatAvatarSize = 34.dp
+private val PrivateCardWidth = 200.dp
 private const val JOINED_NOTICE_DURATION_MS = 2500L
 
 private data class PendingJoinRequest(
@@ -159,6 +161,7 @@ fun PrivateChatScreen(
     onBack: () -> Unit,
     onUserClick: (Long) -> Unit,
     onPlaylistClick: (id: Long, isAlbum: Boolean) -> Unit,
+    onArtistClick: (Long) -> Unit,
     viewModel: PrivateChatViewModel = koinViewModel(key = "private_chat_$userId"),
     listenTogetherViewModel: ListenTogetherViewModel = koinViewModel(),
     userPreferences: UserPreferences = koinInject()
@@ -355,6 +358,7 @@ fun PrivateChatScreen(
                                     onPeerClick = { onUserClick(userId) },
                                     onSongClick = { songId -> viewModel.playSong(songId) },
                                     onPlaylistClick = onPlaylistClick,
+                                    onArtistClick = onArtistClick,
                                     onCheckInvite = viewModel::checkInvite,
                                     onJoinInvite = { invite ->
                                         pendingConfirmInvite = invite
@@ -601,6 +605,7 @@ private fun PrivateChatMessageList(
     onPeerClick: () -> Unit,
     onSongClick: (Long) -> Unit,
     onPlaylistClick: (id: Long, isAlbum: Boolean) -> Unit,
+    onArtistClick: (Long) -> Unit,
     onCheckInvite: (String) -> Unit,
     onJoinInvite: (ListenTogetherInviteMessage) -> Unit
 ) {
@@ -662,6 +667,7 @@ private fun PrivateChatMessageList(
                     onPeerClick = onPeerClick,
                     onSongClick = onSongClick,
                     onPlaylistClick = onPlaylistClick,
+                    onArtistClick = onArtistClick,
                     onCheckInvite = onCheckInvite,
                     onJoinInvite = onJoinInvite
                 )
@@ -726,6 +732,7 @@ private fun PrivateChatMessageRow(
     onPeerClick: () -> Unit,
     onSongClick: (Long) -> Unit,
     onPlaylistClick: (id: Long, isAlbum: Boolean) -> Unit,
+    onArtistClick: (Long) -> Unit,
     onCheckInvite: (String) -> Unit,
     onJoinInvite: (ListenTogetherInviteMessage) -> Unit
 ) {
@@ -819,7 +826,8 @@ private fun PrivateChatMessageRow(
                                 nowPlayingSongId == card.resourceId,
                             isPlaying = isPlaying,
                             onSongClick = onSongClick,
-                            onPlaylistClick = onPlaylistClick
+                            onPlaylistClick = onPlaylistClick,
+                            onArtistClick = onArtistClick
                         )
                     }
                 }
@@ -983,24 +991,32 @@ private fun PrivateCardContainer(
     clickableModifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
+    Row(
+        modifier = modifier
+            .widthIn(min = 212.dp, max = 264.dp)
+            .privateCardSurface(isMine, shape, clickableModifier)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
+
+@Composable
+private fun Modifier.privateCardSurface(
+    isMine: Boolean,
+    shape: RoundedCornerShape,
+    clickableModifier: Modifier
+): Modifier {
     val containerColor = if (isMine) MelodiaColors.AccentContainer else MelodiaColors.CardSurface
     val borderModifier = if (isMine) {
         Modifier
     } else {
         Modifier.border(1.dp, MelodiaColors.Divider, shape)
     }
-
-    Row(
-        modifier = modifier
-            .widthIn(min = 212.dp, max = 264.dp)
-            .clip(shape)
-            .then(clickableModifier)
-            .background(containerColor)
-            .then(borderModifier)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content
-    )
+    return clip(shape)
+        .then(clickableModifier)
+        .background(containerColor)
+        .then(borderModifier)
 }
 
 @Composable
@@ -1124,7 +1140,8 @@ private fun PrivateCardBubble(
     isPlayingSong: Boolean,
     isPlaying: Boolean,
     onSongClick: (Long) -> Unit,
-    onPlaylistClick: (id: Long, isAlbum: Boolean) -> Unit
+    onPlaylistClick: (id: Long, isAlbum: Boolean) -> Unit,
+    onArtistClick: (Long) -> Unit
 ) {
     val clickableModifier = when (card.kind) {
         PrivateCardKind.Song -> if (card.resourceId > 0L) {
@@ -1142,23 +1159,30 @@ private fun PrivateCardBubble(
         } else {
             Modifier
         }
+        PrivateCardKind.Artist -> if (card.resourceId > 0L) {
+            Modifier.pressable(MelodiaPress.Row, shape = shape) { onArtistClick(card.resourceId) }
+        } else {
+            Modifier
+        }
         PrivateCardKind.Mv, PrivateCardKind.General -> Modifier
     }
 
-    PrivateCardContainer(
-        isMine = isMine,
-        shape = shape,
-        clickableModifier = clickableModifier
+    val m = S.social.message
+    val kindLabel = card.kind.localizedLabel(m)
+    Column(
+        modifier = Modifier
+            .width(PrivateCardWidth)
+            .privateCardSurface(isMine, shape, clickableModifier)
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(RadiusCompact))
+                .fillMaxWidth()
+                .aspectRatio(1f)
                 .background(MelodiaColors.CoverPlaceholder),
             contentAlignment = Alignment.Center
         ) {
             val coverUrl = card.cover?.takeIf { it.isNotBlank() }?.let { url ->
-                if (url.startsWith("http://") || url.startsWith("https://")) "$url?param=120y120" else url
+                if (url.startsWith("http://") || url.startsWith("https://")) "$url?param=400y400" else url
             }
             if (coverUrl != null) {
                 SubcomposeAsyncImage(
@@ -1166,78 +1190,74 @@ private fun PrivateCardBubble(
                     contentDescription = card.title,
                     contentScale = ContentScale.Crop,
                     loading = { CoverPlaceholder() },
-                    error = { CardFallbackCover(card.kind) },
+                    error = { CardFallbackCover(card.kind, iconSize = 40.dp) },
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                CardFallbackCover(card.kind)
+                CardFallbackCover(card.kind, iconSize = 40.dp)
             }
 
             if (card.kind == PrivateCardKind.Song) {
                 Box(
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(MelodiaColors.Scrim),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isPlayingSong) {
-                        Box(modifier = Modifier.scale(0.75f)) {
-                            PlayingEqualizerBars(color = MelodiaColors.OnPlayer, animate = isPlaying)
-                        }
+                        PlayingEqualizerBars(color = MelodiaColors.OnPlayer, animate = isPlaying)
                     } else {
                         Icon(
                             imageVector = MelodiaIcons.Play,
-                            contentDescription = S.social.message.playDesc,
+                            contentDescription = m.playDesc,
                             tint = MelodiaColors.OnPlayer,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
-
-        val m = S.social.message
-        val kindLabel = card.kind.localizedLabel(m)
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(
                 text = card.title.ifBlank { kindLabel },
                 color = if (isPlayingSong) MelodiaColors.AccentText else MelodiaColors.TextPrimary,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (card.subtitle.isNotBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = card.subtitle,
-                    color = MelodiaColors.TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = if (isPlayingSong) m.cardPlayingSubtitle(kindLabel) else kindLabel,
-                color = if (isPlayingSong) MelodiaColors.AccentText else MelodiaColors.TextTertiary,
-                fontSize = 10.sp,
-                maxLines = 1
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (isPlayingSong) m.cardPlayingSubtitle(kindLabel) else kindLabel,
+                    color = if (isPlayingSong) MelodiaColors.AccentText else MelodiaColors.TextTertiary,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
+                if (card.subtitle.isNotBlank()) {
+                    Text(
+                        text = " · ${card.subtitle}",
+                        color = MelodiaColors.TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun CardFallbackCover(kind: PrivateCardKind) {
+private fun CardFallbackCover(kind: PrivateCardKind, iconSize: Dp = 20.dp) {
     val icon = when (kind) {
         PrivateCardKind.Song -> MelodiaIcons.MusicNote
         PrivateCardKind.Playlist -> MelodiaIcons.Queue
         PrivateCardKind.Album -> MelodiaIcons.Album
         PrivateCardKind.Mv -> MelodiaIcons.Video
+        PrivateCardKind.Artist -> MelodiaIcons.Person
         PrivateCardKind.General -> MelodiaIcons.Share
     }
     Box(
@@ -1250,7 +1270,7 @@ private fun CardFallbackCover(kind: PrivateCardKind) {
             imageVector = icon,
             contentDescription = null,
             tint = MelodiaColors.TextSecondary,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(iconSize)
         )
     }
 }
@@ -1262,6 +1282,7 @@ private fun isBoilerplateCardText(text: String, card: PrivateCard): Boolean {
         PrivateCardKind.Playlist -> hasSharePrefix(text, "分享歌单", "Shared Playlist")
         PrivateCardKind.Album -> hasSharePrefix(text, "分享专辑", "Shared Album")
         PrivateCardKind.Mv -> hasSharePrefix(text, "分享MV", "Shared MV")
+        PrivateCardKind.Artist -> hasSharePrefix(text, "分享艺人", "Shared Artist")
         PrivateCardKind.General -> text == "分享" || text == "分享分享" || text == "Share" || text == "Shared Share"
     }
 }

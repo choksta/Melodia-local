@@ -18,7 +18,7 @@ class AudioDeviceTest {
             ]
         """.trimIndent()
 
-        val devices = parseAudioDevices(json)
+        val devices = parseAudioDevices(json, osName = "Windows 11")
 
         assertEquals(listOf(AUTO_AUDIO_DEVICE, "wasapi/{a}", "wasapi/{b}"), devices.map { it.name })
         assertTrue(devices.first().isSystemDefault)
@@ -26,9 +26,53 @@ class AudioDeviceTest {
 
     @Test
     fun fallsBackToAllDevicesWhenNoWasapi() {
-        val devices = parseAudioDevices("""[{"name":"auto"},{"name":"openal","description":"OpenAL"}]""")
+        val devices = parseAudioDevices("""[{"name":"auto"},{"name":"openal","description":"OpenAL"}]""", osName = "Windows 11")
 
         assertEquals(listOf(AUTO_AUDIO_DEVICE, "openal"), devices.map { it.name })
+    }
+
+    @Test
+    fun linuxPrefersPipewireOverPulseAndAlsa() {
+        val json = """
+            [
+              {"name":"auto","description":"Autoselect device"},
+              {"name":"alsa/default","description":"ALSA"},
+              {"name":"pulse/sink0","description":"Pulse Sink"},
+              {"name":"pipewire/sink0","description":"PipeWire Sink"}
+            ]
+        """.trimIndent()
+
+        val devices = parseAudioDevices(json, osName = "Linux")
+
+        assertEquals(listOf(AUTO_AUDIO_DEVICE, "pipewire/sink0"), devices.map { it.name })
+    }
+
+    @Test
+    fun linuxFallsBackToPulseThenAlsa() {
+        val pulseJson = """
+            [
+              {"name":"auto","description":"Autoselect device"},
+              {"name":"alsa/default","description":"ALSA"},
+              {"name":"pulse/sink0","description":"Pulse Sink"}
+            ]
+        """.trimIndent()
+        assertEquals(listOf(AUTO_AUDIO_DEVICE, "pulse/sink0"), parseAudioDevices(pulseJson, osName = "Linux").map { it.name })
+
+        val alsaJson = """
+            [
+              {"name":"auto","description":"Autoselect device"},
+              {"name":"alsa/default","description":"ALSA"},
+              {"name":"openal","description":"OpenAL"}
+            ]
+        """.trimIndent()
+        assertEquals(listOf(AUTO_AUDIO_DEVICE, "alsa/default"), parseAudioDevices(alsaJson, osName = "Linux").map { it.name })
+    }
+
+    @Test
+    fun linuxKeepsAllDevicesWhenNoPreferredBackend() {
+        val json = """[{"name":"auto"},{"name":"openal","description":"OpenAL"}]"""
+
+        assertEquals(listOf(AUTO_AUDIO_DEVICE, "openal"), parseAudioDevices(json, osName = "Linux").map { it.name })
     }
 
     @Test

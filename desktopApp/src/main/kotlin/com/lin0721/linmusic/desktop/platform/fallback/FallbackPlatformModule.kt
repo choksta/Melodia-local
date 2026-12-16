@@ -7,14 +7,22 @@ import com.lin0721.linmusic.desktop.platform.BrowserLocator
 import com.lin0721.linmusic.desktop.platform.GlobalHotkeyService
 import com.lin0721.linmusic.desktop.platform.HotkeyAction
 import com.lin0721.linmusic.desktop.platform.HotkeyCombo
+import com.lin0721.linmusic.desktop.platform.LoopbackBlock
+import com.lin0721.linmusic.desktop.platform.LoopbackCaptureService
 import com.lin0721.linmusic.desktop.platform.MediaSessionService
 import com.lin0721.linmusic.desktop.platform.TaskbarThumbnailService
 import com.lin0721.linmusic.desktop.platform.WindowEdge
 import com.lin0721.linmusic.desktop.platform.WindowEffects
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.feature.player.ui.PlayerViewModel
+import com.lin0721.linmusic.feature.recognition.domain.RecognitionException
+import com.lin0721.linmusic.feature.recognition.domain.RecognitionFailure
+import com.lin0721.linmusic.feature.recognition.engine.AudioCapture
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
 import org.koin.dsl.module
 import java.awt.Point
 import java.awt.Window
@@ -27,6 +35,21 @@ val fallbackPlatformModule = module {
     single<WindowEffects> { NoopWindowEffects() }
     single<TaskbarThumbnailService> { NoopTaskbarThumbnail() }
     single<BrowserLocator> { BrowserLocator { null } }
+    single<LoopbackCaptureService> { UnsupportedLoopbackCapture() }
+}
+
+internal class UnsupportedLoopbackCapture : LoopbackCaptureService {
+    override val isSupported: Boolean = false
+
+    override fun createRecognitionCapture(): AudioCapture = AudioCapture {
+        flow {
+            throw RecognitionException(RecognitionFailure.RECORDER_UNAVAILABLE, AppI18n.current.desktop.recognitionCaptureUnsupported)
+        }
+    }
+
+    override fun playbackBlocks(): Flow<LoopbackBlock> = flow {
+        throw UnsupportedOperationException(AppI18n.current.desktop.spectrumUnsupported)
+    }
 }
 
 internal class NoopTaskbarThumbnail : TaskbarThumbnailService {

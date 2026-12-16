@@ -57,6 +57,7 @@ import kotlin.coroutines.cancellation.CancellationException
 private const val TAG = "LocalLibrary"
 private const val MATCH_INTERVAL_MS = 400L
 private const val SCAN_PROGRESS_STEP = 20
+private const val SCAN_BATCH_SIZE = 100
 private const val NAME_MAX_LENGTH = 40
 private val MATCHED_STATES = setOf(LocalMatchState.AUTO, LocalMatchState.MANUAL)
 
@@ -80,6 +81,7 @@ class LocalLibraryRepository(
 ) {
     private val ready = CompletableDeferred<Unit>()
     private val scanMutex = Mutex()
+    private val scanRunner = LocalScanRunner(scanner::refresh)
     private var matchJob: Job? = null
 
     private val recordsSource: Flow<List<DownloadRecord>> = downloadPreferences.records
@@ -351,20 +353,21 @@ class LocalLibraryRepository(
             val normalized = paths.map(::normalizePath).distinctBy { it.lowercase() }
             val existingByLoc = guardDb { trackDao.getAll() }?.associateBy { it.location.lowercase() } ?: return@launch
             val downloads = records.value.associateBy { normalizePath(it.mediaStoreUri).lowercase() }
-            val upserts = ArrayList<LocalTrackEntity>(normalized.size)
-            withContext(ioDispatcher) {
-                for (path in normalized) {
-                    val file = File(path)
-                    if (!file.isFile) continue
-                    val prev = existingByLoc[path.lowercase()]?.toDesktopTrack()
-                    val scanned = scanner.refresh(path, prev) ?: continue
-                    val dl = downloads[path.lowercase()]
-                    upserts += scanned.toEntity(
-                        source = if (dl != null) LocalTrackSource.DOWNLOAD else LocalTrackSource.EXTERNAL,
-                        overrideSongId = dl?.songId ?: scanned.songId,
-                        overrideMatchState = if (dl != null) SharedMatchState.MANUAL else scanned.matchState.toShared()
-                    )
+            val items = withContext(ioDispatcher) {
+                normalized.mapNotNull { path ->
+                    if (!File(path).isFile) return@mapNotNull null
+                    ScanItem(path, existingByLoc[path.lowercase()]?.toDesktopTrack())
                 }
+            }
+            if (items.isEmpty()) return@launch
+            val scanned = scanRunner.scan(items).tracks
+            val upserts = scanned.map { track ->
+                val dl = downloads[track.path.lowercase()]
+                track.toEntity(
+                    source = if (dl != null) LocalTrackSource.DOWNLOAD else LocalTrackSource.EXTERNAL,
+                    overrideSongId = dl?.songId ?: track.songId,
+                    overrideMatchState = if (dl != null) SharedMatchState.MANUAL else track.matchState.toShared()
+                )
             }
             if (upserts.isNotEmpty() && guardDb { trackDao.upsert(upserts) } == null) return@launch
             if (onlineState.isOnline()) startAutoMatch()
@@ -407,40 +410,26 @@ class LocalLibraryRepository(
             collected.values.toList()
         }
 
-        _scanState.value = LocalScanState.Scanning(0, candidateFiles.size)
-        val entries = ArrayList<LocalMediaEntry>(candidateFiles.size)
-        withContext(ioDispatcher) {
-            candidateFiles.forEachIndexed { index, file ->
-                val norm = normalizePath(file.path)
-                val prev = existingByPath[norm.lowercase()]?.toDesktopTrack()
-                val scanned = scanner.refresh(norm, prev)
-                if (scanned != null) {
-                    val dl = downloadMap[norm.lowercase()]
-                    entries += LocalMediaEntry(
-                        location = scanned.path,
-                        mediaStoreId = null,
-                        title = scanned.title,
-                        artist = scanned.artist,
-                        album = scanned.album,
-                        albumArtist = null,
-                        year = scanned.year,
-                        trackNumber = scanned.trackNumber,
-                        durationMs = scanned.durationMs,
-                        sizeBytes = scanned.size,
-                        path = scanned.path,
-                        dateAddedMs = scanned.lastModified,
-                        dateModifiedMs = scanned.lastModified,
-                        qualityLevel = scanned.quality,
-                        hasEmbeddedCover = scanned.hasCover,
-                        source = if (dl != null) LocalTrackSource.DOWNLOAD else LocalTrackSource.EXTERNAL
-                    )
-                }
-                if ((index + 1) % SCAN_PROGRESS_STEP == 0 || index == candidateFiles.lastIndex) {
-                    _scanState.value = LocalScanState.Scanning(index + 1, candidateFiles.size)
+        val items = candidateFiles.map { file ->
+            val norm = normalizePath(file.path)
+            ScanItem(norm, existingByPath[norm.lowercase()]?.toDesktopTrack())
+        }
+        _scanState.value = LocalScanState.Scanning(0, items.size)
+        val pendingBatch = ArrayList<LocalMediaEntry>(SCAN_BATCH_SIZE)
+        val result = scanRunner.scan(items) { done, total, scanned ->
+            if (scanned != null) {
+                pendingBatch += scanned.toMediaEntry(downloadMap)
+                if (pendingBatch.size >= SCAN_BATCH_SIZE) {
+                    val batch = pendingBatch.toList()
+                    pendingBatch.clear()
+                    sharedLibrary.upsertEntries(batch)
                 }
             }
+            if (done % SCAN_PROGRESS_STEP == 0 || done == total) {
+                _scanState.value = LocalScanState.Scanning(done, total)
+            }
         }
-        sharedLibrary.syncEntries(entries)
+        sharedLibrary.syncEntries(result.tracks.map { it.toMediaEntry(downloadMap) })
         // 下载曲目自动绑定 downloadRecord.songId
         for (dl in downloadList) {
             val norm = normalizePath(dl.mediaStoreUri)
@@ -572,6 +561,28 @@ private fun LocalTrackEntity.toDesktopTrack(): LocalTrack = LocalTrack(
     matchState = runCatching { LocalMatchState.valueOf(matchState) }.getOrDefault(LocalMatchState.PENDING),
     quality = qualityLevel
 )
+
+private fun LocalTrack.toMediaEntry(downloadMap: Map<String, DownloadRecord>): LocalMediaEntry {
+    val dl = downloadMap[path.lowercase()]
+    return LocalMediaEntry(
+        location = path,
+        mediaStoreId = null,
+        title = title,
+        artist = artist,
+        album = album,
+        albumArtist = null,
+        year = year,
+        trackNumber = trackNumber,
+        durationMs = durationMs,
+        sizeBytes = size,
+        path = path,
+        dateAddedMs = lastModified,
+        dateModifiedMs = lastModified,
+        qualityLevel = quality,
+        hasEmbeddedCover = hasCover,
+        source = if (dl != null) LocalTrackSource.DOWNLOAD else LocalTrackSource.EXTERNAL
+    )
+}
 
 private fun LocalTrack.toEntity(
     source: LocalTrackSource,

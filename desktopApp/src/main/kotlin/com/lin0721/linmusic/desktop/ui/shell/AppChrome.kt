@@ -52,7 +52,8 @@ internal fun WindowScope.AppTitleBar(
     searchFocusRequests: Flow<Unit>,
     dropdown: SearchDropdownState,
     onTitleBarBoundsChange: (Rect) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    hideWindowControls: Boolean = false
 ) {
     val searchViewModel = deps.searchViewModel
     val searchInput by searchViewModel.inputState.collectAsState()
@@ -305,7 +306,8 @@ internal fun WindowScope.AppTitleBar(
                 windowState.placement = if (isMaximized) WindowPlacement.Floating else WindowPlacement.Maximized
             }
         },
-        onClose = onClose
+        onClose = onClose,
+        hideWindowControls = hideWindowControls
     )
 
     pendingSwitch?.let { entry ->

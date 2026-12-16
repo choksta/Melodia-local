@@ -236,7 +236,8 @@ internal fun WindowScope.TitleBar(
     hasUpdate: Boolean,
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    hideWindowControls: Boolean = false
 ) {
     val density = LocalDensity.current
     val editState = rememberTitleBarEditState(titleBarLayout)
@@ -465,7 +466,9 @@ internal fun WindowScope.TitleBar(
                     onSettingsClick = onSettingsClick,
                     hasUpdate = hasUpdate
                 )
-                WindowControlButtons(isMaximized, onMinimize, onToggleMaximize, onClose)
+                if (!hideWindowControls) {
+                    WindowControlButtons(isMaximized, onMinimize, onToggleMaximize, onClose)
+                }
             }
         }
 

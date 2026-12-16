@@ -214,6 +214,7 @@ fun MessagesPage(
                                 onOpenProfile = navigator.openProfile,
                                 onOpenPlaylist = navigator.openPlaylist,
                                 onOpenAlbum = navigator.openAlbum,
+                                onOpenArtist = navigator.openArtist,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

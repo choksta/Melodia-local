@@ -1,6 +1,6 @@
 package com.lin0721.linmusic.desktop.player.spectrum
 
-import com.lin0721.linmusic.desktop.platform.windows.audio.LoopbackBlock
+import com.lin0721.linmusic.desktop.platform.LoopbackBlock
 import com.lin0721.linmusic.plugin.api.PluginApiException
 import com.lin0721.linmusic.plugin.api.SpectrumFrame
 import kotlinx.coroutines.ExperimentalCoroutinesApi

@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalGlobalOverlayOpen
 import com.lin0721.linmusic.core.i18n.AppI18n
@@ -63,7 +64,9 @@ private const val ANIM_EXIT_DURATION = 150
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel = koinViewModel(),
-    autoFocus: Boolean = false,
+    focusRequest: Long?,
+    onFocusConsumed: (Long) -> Unit,
+    onActivate: () -> Unit,
     onOpenSidebar: () -> Unit = {},
     onPlaylistClick: (id: Long, isAlbum: Boolean) -> Unit = { _, _ -> },
     onArtistClick: (id: Long) -> Unit = {},
@@ -95,6 +98,7 @@ fun SearchScreen(
     val likedSongIds by viewModel.likedSongIds.collectAsStateWithLifecycle()
     val collectState by viewModel.collectState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
 
     val activeKugou = kugouAccount?.takeIf { isKugouEnabled }
@@ -120,14 +124,21 @@ fun SearchScreen(
         viewModel.toastEvent.collect { ToastManager.showToast(it) }
     }
 
-    LaunchedEffect(autoFocus) {
-        if (autoFocus) viewModel.activateSearch()
-    }
-
-    LaunchedEffect(mode) {
+    LaunchedEffect(mode, focusRequest) {
+        if (focusRequest == null) {
+            if (mode != SearchMode.Typing) focusManager.clearFocus()
+            return@LaunchedEffect
+        }
+        // 发现页只有占位文字，等输入框进入组合后再聚焦。结果页沿用编辑逻辑保留原词。
         when (mode) {
-            SearchMode.Typing -> focusRequester.requestFocus()
-            SearchMode.Results, SearchMode.Discovery -> focusManager.clearFocus()
+            SearchMode.Discovery -> viewModel.activateSearch()
+            SearchMode.Results -> viewModel.editQuery()
+            SearchMode.Typing -> {
+                focusRequester.requestFocus()
+                // 手动收起键盘后输入框可能仍有焦点，需要显式请求再次显示。
+                keyboardController?.show()
+                onFocusConsumed(focusRequest)
+            }
         }
     }
 
@@ -179,7 +190,7 @@ fun SearchScreen(
                 val keyword = inputState.query.takeIf { it.isNotBlank() } ?: remoteDefaultKeyword
                 if (!keyword.isNullOrBlank()) viewModel.searchWithKeyword(keyword)
             },
-            onActivate = viewModel::activateSearch,
+            onActivate = onActivate,
             onFieldFocused = viewModel::editQuery,
             onCancel = viewModel::cancelSearch,
             onOpenSidebar = onOpenSidebar,

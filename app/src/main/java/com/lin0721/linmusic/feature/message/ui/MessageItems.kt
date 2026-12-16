@@ -338,6 +338,8 @@ private val shareSummaryRules = listOf(
     "Shared Album" to PrivateCardKind.Album,
     "分享MV" to PrivateCardKind.Mv,
     "Shared MV" to PrivateCardKind.Mv,
+    "分享艺人" to PrivateCardKind.Artist,
+    "Shared Artist" to PrivateCardKind.Artist,
     "分享分享" to PrivateCardKind.General,
     "Shared Share" to PrivateCardKind.General
 )

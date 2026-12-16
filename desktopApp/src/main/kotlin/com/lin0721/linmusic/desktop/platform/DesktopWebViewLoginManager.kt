@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.desktop.platform
 
 import com.lin0721.linmusic.core.log.AppLogger
+import com.lin0721.linmusic.desktop.app.DesktopPaths
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,7 +79,7 @@ class DesktopWebViewLoginManager(
         }
 
         val tempDir = try {
-            Files.createTempDirectory("melodia_login_").toFile()
+            createLoginTempDir()
         } catch (e: Exception) {
             val err = d.webLoginTempDirFailed
             AppLogger.e(TAG, err, e)
@@ -316,6 +317,17 @@ class DesktopWebViewLoginManager(
 
     private fun allocateAvailablePort(): Int =
         ServerSocket(0).use { it.localPort }
+
+    // Linux 上 Snap/Flatpak 浏览器可能无法访问 /tmp，改用 XDG_CACHE_HOME 下的应用缓存目录
+    private fun createLoginTempDir(): File {
+        val isLinux = System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)
+        return if (isLinux) {
+            val baseDir = DesktopPaths.defaultCacheRoot.apply { mkdirs() }
+            Files.createTempDirectory(baseDir.toPath(), "melodia_login_").toFile()
+        } else {
+            Files.createTempDirectory("melodia_login_").toFile()
+        }
+    }
 }
 
 // 只取网易域名的 Cookie：浏览器里还可能有 Edge 自身或第三方域名的条目，混进请求头没有意义；

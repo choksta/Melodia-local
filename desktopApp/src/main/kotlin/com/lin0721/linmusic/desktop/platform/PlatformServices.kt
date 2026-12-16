@@ -2,6 +2,8 @@ package com.lin0721.linmusic.desktop.platform
 
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.feature.player.ui.PlayerViewModel
+import com.lin0721.linmusic.feature.recognition.engine.AudioCapture
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import java.awt.Point
 import java.awt.Window
@@ -39,6 +41,9 @@ interface GlobalHotkeyService {
 
     val isSupported: Boolean
 
+    // 由系统弹窗统一管理绑定（如 Wayland Portal），设置页据此隐藏应用内录制
+    val usesSystemConfiguration: Boolean get() = false
+
     // 在主线程回调
     var onAction: ((HotkeyAction) -> Unit)?
 
@@ -55,6 +60,8 @@ interface GlobalHotkeyService {
     fun pause()
 
     fun resume()
+
+    fun openSystemConfiguration() = Unit
 }
 
 // isEnabled 与 setEnabled 为阻塞调用，需在 IO 线程执行
@@ -135,4 +142,18 @@ interface WindowEffects {
 // 网页登录需要一个支持远程调试协议的 Chromium 内核浏览器
 fun interface BrowserLocator {
     fun findChromiumBrowser(): File?
+}
+
+// 单声道回环音频采样块
+class LoopbackBlock(val samples: FloatArray, val sampleRate: Int)
+
+// 系统音频回环采集，供识曲与频谱共用
+interface LoopbackCaptureService {
+    val isSupported: Boolean
+
+    // 供识曲使用的默认输出设备采集，已降采样至目标采样率
+    fun createRecognitionCapture(): AudioCapture
+
+    // 供频谱使用的播放进程回环采样流
+    fun playbackBlocks(): Flow<LoopbackBlock>
 }

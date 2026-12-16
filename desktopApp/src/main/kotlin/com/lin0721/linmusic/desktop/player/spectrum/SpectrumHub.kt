@@ -2,10 +2,8 @@ package com.lin0721.linmusic.desktop.player.spectrum
 
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.log.AppLogger
-import com.lin0721.linmusic.desktop.platform.windows.audio.LoopbackBlock
-import com.lin0721.linmusic.desktop.platform.windows.audio.WasapiLoopbackCapture
-import com.lin0721.linmusic.desktop.platform.windows.audio.loopbackBlocks
-import com.lin0721.linmusic.desktop.platform.windows.audio.openPlaybackLoopback
+import com.lin0721.linmusic.desktop.platform.LoopbackBlock
+import com.lin0721.linmusic.desktop.platform.LoopbackCaptureService
 import com.lin0721.linmusic.plugin.api.PluginApiException
 import com.lin0721.linmusic.plugin.api.SpectrumFrame
 import kotlinx.coroutines.CancellationException
@@ -34,10 +32,10 @@ class SpectrumHub internal constructor(
     scope: CoroutineScope,
     supported: Boolean
 ) {
-    constructor() : this(
-        blocks = { loopbackBlocks { ole32 -> openPlaybackLoopback(ole32, ProcessHandle.current().pid()) } },
+    constructor(loopbackCapture: LoopbackCaptureService) : this(
+        blocks = loopbackCapture::playbackBlocks,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        supported = WasapiLoopbackCapture.isSupported
+        supported = loopbackCapture.isSupported
     )
 
     val frames: Flow<SpectrumFrame> = if (supported) {

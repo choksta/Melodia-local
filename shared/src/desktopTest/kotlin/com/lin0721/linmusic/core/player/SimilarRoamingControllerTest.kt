@@ -155,4 +155,80 @@ class SimilarRoamingControllerTest {
         assertNull(h.queue.playContext.value)
         assertEquals(1, h.queue.currentIndex.value)
     }
+
+    // 模拟手动开启漫游：备份后整队替换为种子曲加相似歌曲
+    private fun Harness.startRoaming(similar: List<Long>) {
+        val seed = queue.currentItem()!!
+        controller.prepare()
+        queue.startContext(SimilarRoamingController.CONTEXT_ROAMING)
+        queue.replaceAll(listOf(seed) + similar.map { item(it) }, 0)
+    }
+
+    @Test
+    fun `退出漫游时正在播放的漫游曲插在进入前那首之后`() {
+        val h = harness(simi = { emptyList() }, ids = listOf(1, 2, 3, 4), startIndex = 2)
+        h.startRoaming(listOf(101, 102, 103))
+        h.queue.setCurrentIndex(2)
+
+        h.controller.disable()
+
+        assertEquals(listOf(1L, 2L, 3L, 102L, 4L), h.queue.ids())
+        assertEquals(102L, h.queue.currentItem()?.songId)
+    }
+
+    @Test
+    fun `退出漫游恢复随机模式与原播放顺序`() {
+        val h = harness(simi = { emptyList() }, ids = listOf(1))
+        h.queue.setPlayMode(PlayMode.SHUFFLE)
+        h.queue.replaceAll((1L..8L).map { item(it) }, 2)
+        val order = h.queue.ids()
+        h.startRoaming(listOf(101, 102))
+        h.queue.setCurrentIndex(1)
+
+        h.controller.disable()
+
+        assertEquals(PlayMode.SHUFFLE, h.queue.playMode.value)
+        assertEquals(listOf(order.first(), 101L) + order.drop(1), h.queue.ids())
+        assertEquals(1, h.queue.currentIndex.value)
+    }
+
+    @Test
+    fun `漫游中重复开启仍还原最初的队列`() {
+        val h = harness(simi = { emptyList() }, ids = listOf(1, 2, 3), startIndex = 1)
+        h.startRoaming(listOf(101))
+        h.startRoaming(listOf(102))
+
+        h.controller.disable()
+
+        assertEquals(listOf(1L, 2L, 3L), h.queue.ids())
+        assertNull(h.queue.playContext.value)
+    }
+
+    @Test
+    fun `自动续接后退出漫游会移除追加的曲目且当前这首不再续接`() = runBlocking {
+        val h = harness(simi = { listOf(track(7), track(8), track(9)) }, ids = listOf(1, 2), startIndex = 1)
+        h.controller.onProgressTick(songId = 2, remainingMs = 1000)
+        h.queue.setCurrentIndex(3)
+
+        h.controller.disable()
+        h.controller.onProgressTick(songId = 8, remainingMs = 1000)
+
+        assertEquals(listOf(1L, 2L, 8L), h.queue.ids())
+        assertNull(h.queue.playContext.value)
+        assertEquals(1, h.repository.simiCalls)
+    }
+
+    @Test
+    fun `改播普通队列后不会还原成漫游前的旧队列`() = runBlocking {
+        val h = harness(simi = { listOf(track(31)) }, ids = listOf(1, 2, 3))
+        h.startRoaming(listOf(101))
+        h.queue.startContext("新歌单")
+        h.queue.replaceAll(listOf(item(21), item(22)), 1)
+        h.controller.onProgressTick(songId = 22, remainingMs = 1000)
+
+        h.controller.disable()
+
+        assertEquals(listOf(21L, 22L), h.queue.ids())
+        assertEquals("新歌单", h.queue.playContext.value)
+    }
 }

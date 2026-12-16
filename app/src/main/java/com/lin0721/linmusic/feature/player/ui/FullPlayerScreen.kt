@@ -756,13 +756,9 @@ private fun FullPlayerScreenContent(
     val showInfoCards = pluginFullLayout?.frame?.cards != false
     val allCardsHidden = cardLayout.none { it.visible }
     val fillTail = MelodiaSpacing.md + navigationBarBottomPadding
-    val animatedCoverPadding by animateDpAsState(
-        targetValue = if (showMiniLyric) MelodiaSpacing.lg else 13.dp,
-        animationSpec = uiTween(durationMillis = 300, easing = FastOutSlowInEasing),
-        label = "cover_padding"
-    )
+    // 小歌词腾出的高度均分给各区块间距
     val animatedItemGap by animateDpAsState(
-        targetValue = if (showMiniLyric) 0.dp else 3.dp,
+        targetValue = if (showMiniLyric) 0.dp else MelodiaSpacing.sm,
         animationSpec = uiTween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "item_gap"
     )
@@ -1274,7 +1270,6 @@ private fun FullPlayerScreenContent(
                         qualityLabel = qualityLabel,
                         onQualityClick = { showQualityDetailSheet = true },
                         showMiniLyric = showMiniLyric,
-                        baseCoverPadding = animatedCoverPadding,
                         itemGap = animatedItemGap,
                         fillGap = if (allCardsHidden) fillGap else null,
                         fillTail = fillTail,

@@ -145,6 +145,7 @@ interface MessageStrings {
     val cardKindPlaylist: String
     val cardKindAlbum: String
     val cardKindMv: String
+    val cardKindArtist: String
     val cardKindGeneral: String
     val listenInviteTitle: String
     val listenEndedNotice: String

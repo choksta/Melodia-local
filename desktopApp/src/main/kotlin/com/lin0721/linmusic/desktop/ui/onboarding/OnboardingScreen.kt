@@ -83,6 +83,7 @@ fun WindowScope.OnboardingScreen(
     onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    hideWindowControls: Boolean = false,
     appLanguage: AppLanguage = AppLanguage.SYSTEM,
     onLanguageChange: (AppLanguage) -> Unit = {}
 ) {
@@ -171,8 +172,10 @@ fun WindowScope.OnboardingScreen(
                     }
                 }
             }
-            Row(Modifier.height(DesktopDimens.TitleBarHeight)) {
-                WindowControlButtons(isMaximized, onMinimize, onToggleMaximize, onClose)
+            if (!hideWindowControls) {
+                Row(Modifier.height(DesktopDimens.TitleBarHeight)) {
+                    WindowControlButtons(isMaximized, onMinimize, onToggleMaximize, onClose)
+                }
             }
         }
         Column(

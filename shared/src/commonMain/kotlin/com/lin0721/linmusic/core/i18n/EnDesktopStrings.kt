@@ -84,10 +84,13 @@ internal object EnDesktopStrings : DesktopStrings {
     override val closeActionTitle = "When Closing Main Window"
     override val closeActionMinimizeToTray = "Minimize to Tray"
     override val closeActionExit = "Exit Application"
+    override val closeActionTrayUnavailableHint = "No system tray service detected; minimize to tray is unavailable"
     override val autoStartTitle = "Launch on Startup"
     override val autoStartUnsupported = "Not supported on this OS"
     override val autoStartInstallerOnly = "Available in installed builds only"
     override val autoStartUpdateFailedToast = "Failed to update startup setting"
+    override val useSystemTitleBarTitle = "Use system title bar"
+    override val useSystemTitleBarSubtitle = "Show window manager decorations and title bar (recreates main window immediately)"
 
     // 全局快捷键与媒体键
     override val hotkeysCategory = "Shortcuts"
@@ -95,6 +98,8 @@ internal object EnDesktopStrings : DesktopStrings {
     override val mediaKeysFallbackSubtitle = "System media overlay unavailable; using global media keys"
     override val globalHotkeysTitle = "Global Shortcuts"
     override val globalHotkeysSubtitle = "Click a shortcut and press a new key combination to reassign"
+    override val hotkeysSystemManagedSubtitle = "Global shortcuts are managed by the system in this session. Use the button to bind or update them."
+    override val hotkeysOpenSystemSettingsButton = "Bind / Edit Shortcuts"
     override val hotkeyPlayPause = "Play / Pause"
     override val hotkeyPrevious = "Previous Track"
     override val hotkeyNext = "Next Track"
@@ -125,9 +130,12 @@ internal object EnDesktopStrings : DesktopStrings {
     override val renderBackendSoftware = "Software Rendering"
     override val renderBackendChangedToast = "Renderer updated. Restart to apply"
     override val renderFallbackOptionOpenGl = "Switch to OpenGL"
+    override val renderFallbackOptionSoftware = "Switch to Software Rendering"
     override val renderFallbackOptionContinue = "Keep Current"
     override val renderFallbackDialogMessage =
         "Melodia exited unexpectedly during the last run, possibly due to a DirectX rendering issue.\nSwitch to OpenGL rendering? You can change this later in Settings › Interface & Lyrics › Renderer."
+    override val renderFallbackOpenGlDialogMessage =
+        "Melodia exited unexpectedly during the last run, possibly due to an OpenGL rendering issue.\nSwitch to software rendering? You can change this later in Settings › Interface & Lyrics › Renderer."
     override val uiScaleSubtitleDesktop = "Scale the entire interface; applies on release"
     override val nowPlayingCardsTitle = "Now Playing Info Cards"
     override val nowPlayingCardsSubtitle = "Drag to reorder info cards; toggle switches to show or hide"

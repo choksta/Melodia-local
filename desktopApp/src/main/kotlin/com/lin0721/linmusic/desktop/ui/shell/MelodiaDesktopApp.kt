@@ -140,7 +140,8 @@ fun WindowScope.MelodiaDesktopApp(
     settingsRequests: Flow<String>,
     loginRequests: Flow<Unit>,
     onEnterMiniPlayer: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    useSystemTitleBar: Boolean = false
 ) {
     val focusManager = LocalFocusManager.current
     val controller = deps.playbackController
@@ -457,6 +458,7 @@ fun WindowScope.MelodiaDesktopApp(
                         windowState.placement = if (isMaximized) WindowPlacement.Floating else WindowPlacement.Maximized
                     },
                     onClose = onClose,
+                    hideWindowControls = useSystemTitleBar,
                     appLanguage = appLanguage,
                     onLanguageChange = deps.commonSettingsViewModel::setAppLanguage
                 )
@@ -478,7 +480,8 @@ fun WindowScope.MelodiaDesktopApp(
                                 searchFocusRequests = searchFocusRequests,
                                 dropdown = searchDropdown,
                                 onTitleBarBoundsChange = { titleBarBounds.value = it },
-                                onClose = onClose
+                                onClose = onClose,
+                                hideWindowControls = useSystemTitleBar
                             )
                         }
                         Workspace(state, deps, frameHost, audioOutput, hasNowPlaying = hasNowPlaying, isFullscreen, Modifier.weight(1f))
@@ -505,7 +508,7 @@ fun WindowScope.MelodiaDesktopApp(
                     Snackbar(data, containerColor = DesktopColors.PopupSurface, contentColor = DesktopColors.TextPrimary)
                 }
             }
-            WindowResizeHandles(enabled = !isMaximized && !isFullscreen)
+            WindowResizeHandles(enabled = !useSystemTitleBar && !isMaximized && !isFullscreen)
         }
         // 弹窗内的歌曲菜单依赖导航器，须放在 Provider 内
         DesktopModalDialogsHost(state, deps)

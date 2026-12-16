@@ -58,54 +58,64 @@ class LocalLibraryRepository(
 
         for (entry in entries) {
             incomingLocations += entry.location
-            val prev = existingByLocation[entry.location]
-            val identityChanged = prev != null && (prev.title != entry.title || prev.artist != entry.artist)
-            val prevState = prev?.matchState ?: LocalMatchState.PENDING.name
-            val resetMatch = identityChanged && prevState in AUTO_MATCH_STATES
-
-            val nextMatchState = if (resetMatch) LocalMatchState.PENDING.name else prevState
-            val nextMatchedSongId = if (resetMatch) null else prev?.matchedSongId
-            val nextSongId = if (resetMatch) null else prev?.songId
-
-            val unchanged = prev != null &&
-                prev.dateModifiedMs == entry.dateModifiedMs &&
-                prev.sizeBytes == entry.sizeBytes &&
-                prev.title == entry.title &&
-                prev.artist == entry.artist &&
-                prev.album == entry.album &&
-                prev.qualityLevel == entry.qualityLevel &&
-                prev.source == entry.source.name &&
-                !resetMatch
-
-            if (!unchanged) {
-                upserts += LocalTrackEntity(
-                    location = entry.location,
-                    mediaStoreId = entry.mediaStoreId,
-                    songId = nextSongId,
-                    title = entry.title,
-                    artist = entry.artist,
-                    album = entry.album,
-                    durationMs = entry.durationMs,
-                    sizeBytes = entry.sizeBytes,
-                    path = entry.path,
-                    dateAddedMs = entry.dateAddedMs,
-                    dateModifiedMs = entry.dateModifiedMs,
-                    source = entry.source.name,
-                    albumArtist = entry.albumArtist,
-                    year = entry.year,
-                    trackNumber = entry.trackNumber,
-                    qualityLevel = entry.qualityLevel,
-                    matchState = nextMatchState,
-                    matchedSongId = nextMatchedSongId,
-                    hasEmbeddedCover = entry.hasEmbeddedCover,
-                    folder = entry.folder ?: folderPathOf(entry.path)
-                )
-            }
+            buildUpsertEntity(entry, existingByLocation[entry.location])?.let(upserts::add)
         }
 
         val toDelete = existingByLocation.keys.filter { it !in incomingLocations }
         trackDao.applySync(upserts, toDelete)
         return upserts.size
+    }
+
+    suspend fun upsertEntries(entries: List<LocalMediaEntry>): Int {
+        if (entries.isEmpty()) return 0
+        val existingByLocation = trackDao.getByLocations(entries.map { it.location }).associateBy { it.location }
+        val upserts = entries.mapNotNull { buildUpsertEntity(it, existingByLocation[it.location]) }
+        if (upserts.isNotEmpty()) trackDao.upsert(upserts)
+        return upserts.size
+    }
+
+    private fun buildUpsertEntity(entry: LocalMediaEntry, prev: LocalTrackEntity?): LocalTrackEntity? {
+        val identityChanged = prev != null && (prev.title != entry.title || prev.artist != entry.artist)
+        val prevState = prev?.matchState ?: LocalMatchState.PENDING.name
+        val resetMatch = identityChanged && prevState in AUTO_MATCH_STATES
+
+        val nextMatchState = if (resetMatch) LocalMatchState.PENDING.name else prevState
+        val nextMatchedSongId = if (resetMatch) null else prev?.matchedSongId
+        val nextSongId = if (resetMatch) null else prev?.songId
+
+        val unchanged = prev != null &&
+            prev.dateModifiedMs == entry.dateModifiedMs &&
+            prev.sizeBytes == entry.sizeBytes &&
+            prev.title == entry.title &&
+            prev.artist == entry.artist &&
+            prev.album == entry.album &&
+            prev.qualityLevel == entry.qualityLevel &&
+            prev.source == entry.source.name &&
+            !resetMatch
+
+        if (unchanged) return null
+        return LocalTrackEntity(
+            location = entry.location,
+            mediaStoreId = entry.mediaStoreId,
+            songId = nextSongId,
+            title = entry.title,
+            artist = entry.artist,
+            album = entry.album,
+            durationMs = entry.durationMs,
+            sizeBytes = entry.sizeBytes,
+            path = entry.path,
+            dateAddedMs = entry.dateAddedMs,
+            dateModifiedMs = entry.dateModifiedMs,
+            source = entry.source.name,
+            albumArtist = entry.albumArtist,
+            year = entry.year,
+            trackNumber = entry.trackNumber,
+            qualityLevel = entry.qualityLevel,
+            matchState = nextMatchState,
+            matchedSongId = nextMatchedSongId,
+            hasEmbeddedCover = entry.hasEmbeddedCover,
+            folder = entry.folder ?: folderPathOf(entry.path)
+        )
     }
 
     suspend fun updateMatch(location: String, matchState: LocalMatchState, matchedSongId: Long?) {

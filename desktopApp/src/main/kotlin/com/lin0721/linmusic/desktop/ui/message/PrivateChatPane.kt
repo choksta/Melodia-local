@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -126,6 +127,7 @@ private val ChatAvatarSize = 36.dp
 private val OuterBubbleRadius = 16.dp
 private val InnerBubbleRadius = 5.dp
 private val CardCoverSize = 44.dp
+private val LargeCardWidth = 220.dp
 private val RenderedShareCardWidth = 240.dp
 private val RenderedShareCardRadius = 12.dp
 private const val RenderedShareCardCoverSize = 540
@@ -154,6 +156,7 @@ internal fun PrivateChatPane(
     onOpenProfile: (Long) -> Unit,
     onOpenPlaylist: (id: Long, title: String) -> Unit,
     onOpenAlbum: (id: Long, title: String) -> Unit,
+    onOpenArtist: (id: Long, name: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val chatState by viewModel.state.collectAsState()
@@ -297,6 +300,7 @@ internal fun PrivateChatPane(
                                 onPlaySong = viewModel::playSong,
                                 onOpenPlaylist = onOpenPlaylist,
                                 onOpenAlbum = onOpenAlbum,
+                                onOpenArtist = onOpenArtist,
                                 onCheckInvite = viewModel::checkInvite,
                                 onJoinInvite = { invite, msg ->
                                     confirmTarget = PendingListenInvite(
@@ -449,6 +453,7 @@ private fun ChatMessageList(
     onPlaySong: (Long) -> Unit,
     onOpenPlaylist: (Long, String) -> Unit,
     onOpenAlbum: (Long, String) -> Unit,
+    onOpenArtist: (Long, String) -> Unit,
     onCheckInvite: (String) -> Unit,
     onJoinInvite: (ListenTogetherInviteMessage, PrivateMessage) -> Unit
 ) {
@@ -540,6 +545,7 @@ private fun ChatMessageList(
                     onPlaySong = onPlaySong,
                     onOpenPlaylist = onOpenPlaylist,
                     onOpenAlbum = onOpenAlbum,
+                    onOpenArtist = onOpenArtist,
                     onCheckInvite = onCheckInvite,
                     onJoinInvite = onJoinInvite
                 )
@@ -574,6 +580,7 @@ private fun ChatItemRow(
     onPlaySong: (Long) -> Unit,
     onOpenPlaylist: (Long, String) -> Unit,
     onOpenAlbum: (Long, String) -> Unit,
+    onOpenArtist: (Long, String) -> Unit,
     onCheckInvite: (String) -> Unit,
     onJoinInvite: (ListenTogetherInviteMessage, PrivateMessage) -> Unit
 ) {
@@ -626,6 +633,7 @@ private fun ChatItemRow(
                     onPlaySong = onPlaySong,
                     onOpenPlaylist = onOpenPlaylist,
                     onOpenAlbum = onOpenAlbum,
+                    onOpenArtist = onOpenArtist,
                     onCheckInvite = onCheckInvite,
                     onJoinInvite = onJoinInvite
                 )
@@ -644,6 +652,7 @@ private fun MessageContentBlock(
     onPlaySong: (Long) -> Unit,
     onOpenPlaylist: (Long, String) -> Unit,
     onOpenAlbum: (Long, String) -> Unit,
+    onOpenArtist: (Long, String) -> Unit,
     onCheckInvite: (String) -> Unit,
     onJoinInvite: (ListenTogetherInviteMessage, PrivateMessage) -> Unit
 ) {
@@ -708,7 +717,8 @@ private fun MessageContentBlock(
                 isPlaying = isPlaying,
                 onPlaySong = onPlaySong,
                 onOpenPlaylist = onOpenPlaylist,
-                onOpenAlbum = onOpenAlbum
+                onOpenAlbum = onOpenAlbum,
+                onOpenArtist = onOpenArtist
             )
         }
         if (extraText != null) {
@@ -775,6 +785,23 @@ private fun CardBubbleContainer(
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit
 ) {
+    Row(
+        Modifier.widthIn(min = 210.dp, max = maxWidth.coerceAtMost(320.dp))
+            .graphicsLayer { if (dimmed) alpha = 0.55f }
+            .cardBubbleSurface(isMine, shape, highlighted, onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
+
+@Composable
+private fun Modifier.cardBubbleSurface(
+    isMine: Boolean,
+    shape: RoundedCornerShape,
+    highlighted: Boolean,
+    onClick: (() -> Unit)?
+): Modifier {
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
     val containerColor = if (isMine) DesktopColors.AccentContainer else DesktopColors.CardSurface
@@ -783,25 +810,17 @@ private fun CardBubbleContainer(
         isMine -> DesktopColors.Accent.copy(alpha = if (hovered && onClick != null) 0.35f else 0.18f)
         else -> if (hovered && onClick != null) DesktopColors.Outline else DesktopColors.Divider
     }
-
-    Row(
-        Modifier.widthIn(min = 210.dp, max = maxWidth.coerceAtMost(320.dp))
-            .graphicsLayer { if (dimmed) alpha = 0.55f }
-            .clip(shape)
-            .background(containerColor)
-            .border(1.dp, borderColor, shape)
-            .hoverable(hoverSource)
-            .then(
-                if (onClick != null) {
-                    Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick)
-                } else {
-                    Modifier
-                }
-            )
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content
-    )
+    return clip(shape)
+        .background(containerColor)
+        .border(1.dp, borderColor, shape)
+        .hoverable(hoverSource)
+        .then(
+            if (onClick != null) {
+                Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick)
+            } else {
+                Modifier
+            }
+        )
 }
 
 @Composable
@@ -920,7 +939,8 @@ private fun ShareCardBubble(
     isPlaying: Boolean,
     onPlaySong: (Long) -> Unit,
     onOpenPlaylist: (Long, String) -> Unit,
-    onOpenAlbum: (Long, String) -> Unit
+    onOpenAlbum: (Long, String) -> Unit,
+    onOpenArtist: (Long, String) -> Unit
 ) {
     val isSong = card.kind == PrivateCardKind.Song
     val isCurrentSong = isSong && card.resourceId > 0L && currentSongId == card.resourceId
@@ -929,46 +949,38 @@ private fun ShareCardBubble(
         PrivateCardKind.Song -> card.resourceId.takeIf { it > 0L }?.let { id -> { onPlaySong(id) } }
         PrivateCardKind.Playlist -> card.resourceId.takeIf { it > 0L }?.let { id -> { onOpenPlaylist(id, card.title) } }
         PrivateCardKind.Album -> card.resourceId.takeIf { it > 0L }?.let { id -> { onOpenAlbum(id, card.title) } }
+        PrivateCardKind.Artist -> card.resourceId.takeIf { it > 0L }?.let { id -> { onOpenArtist(id, card.title) } }
         PrivateCardKind.Mv, PrivateCardKind.General -> null
     }
 
-    CardBubbleContainer(
-        isMine = isMine,
-        shape = shape,
-        maxWidth = maxWidth,
-        highlighted = isThisSongPlaying,
-        onClick = clickAction
+    val cardWidth = maxWidth.coerceAtMost(LargeCardWidth)
+    Column(
+        Modifier.width(cardWidth)
+            .cardBubbleSurface(isMine, shape, isThisSongPlaying, clickAction)
     ) {
-        Box(
-            Modifier.size(CardCoverSize).clip(RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Cover(card.cover, CardCoverSize, shape = RoundedCornerShape(9.dp))
+        Box(contentAlignment = Alignment.Center) {
+            Cover(card.cover, cardWidth, shape = RectangleShape, requestSize = LargeCardWidth)
             if (isSong) {
                 Box(
-                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (isThisSongPlaying) 0.48f else 0.32f)),
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(Color.Black.copy(alpha = if (isThisSongPlaying) 0.48f else 0.32f)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isThisSongPlaying) {
                         PlayingEqualizerBars(color = Color.White)
                     } else {
-                        Box(
-                            Modifier.size(24.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.88f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                MelodiaIcons.Play,
-                                S.playlist.playDesc,
-                                tint = Color(0xFF141416),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        Icon(
+                            MelodiaIcons.Play,
+                            S.playlist.playDesc,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
             }
         }
 
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
             Text(
                 text = card.title.ifBlank { card.kind.label },
                 color = if (isThisSongPlaying) DesktopColors.AccentText else DesktopColors.TextPrimary,
@@ -977,24 +989,23 @@ private fun ShareCardBubble(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (card.subtitle.isNotBlank()) {
+            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = card.subtitle,
-                    color = DesktopColors.TextGray,
+                    text = if (isThisSongPlaying) S.desktop.chatPlayThisSongBadge else card.kind.label,
+                    color = if (isThisSongPlaying) DesktopColors.AccentText else DesktopColors.TextTertiary,
                     fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 1.dp)
+                    maxLines = 1
                 )
+                if (card.subtitle.isNotBlank()) {
+                    Text(
+                        text = " · ${card.subtitle}",
+                        color = DesktopColors.TextGray,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Text(
-                text = if (isThisSongPlaying) S.desktop.chatPlayThisSongBadge else card.kind.label,
-                color = if (isThisSongPlaying) DesktopColors.AccentText else DesktopColors.TextTertiary,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
-            )
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.lin0721.linmusic.feature.message.domain
 
+import com.lin0721.linmusic.core.deeplink.NeteaseLink
+import com.lin0721.linmusic.core.deeplink.SongLinkTarget
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.listentogether.domain.ListenTogetherInvite
 import com.lin0721.linmusic.core.share.ShareCardMessageCodec
@@ -11,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 // 消息接口里大量字段是"字符串形式的 JSON"，这里统一二次解析；任何一步失败都降级，不向上抛异常
 
@@ -184,13 +187,39 @@ private fun parsePrivateCard(obj: JsonObject): PrivateCard? {
     val title = general.string("title").orEmpty()
     val cover = general.nonBlankString("cover")
     if (title.isBlank() && cover == null) return null
+    val target = parseGeneralTarget(general)
     return PrivateCard(
-        kind = PrivateCardKind.General,
+        kind = target?.first ?: PrivateCardKind.General,
         title = title,
-        subtitle = "",
+        subtitle = if (target != null) general.string("subTitle").orEmpty() else "",
         cover = cover,
-        resourceId = 0L
+        resourceId = target?.second ?: 0L
     )
+}
+
+// 艺人号/官方号的 type=23 卡片 resId 恒为 -1，资源只在 webUrl 或 nativeUrl 的 url1 里
+private fun parseGeneralTarget(general: JsonObject): Pair<PrivateCardKind, Long>? {
+    val candidates = sequenceOf(
+        general.nonBlankString("webUrl"),
+        general.nonBlankString("nativeUrl")?.let(::orpheusOpenUrl1)
+    )
+    for (url in candidates) {
+        val target = when (val link = NeteaseLink.target(url)) {
+            is SongLinkTarget.Song -> PrivateCardKind.Song to link.id
+            is SongLinkTarget.Playlist ->
+                (if (link.isAlbum) PrivateCardKind.Album else PrivateCardKind.Playlist) to link.id
+            is SongLinkTarget.Artist -> PrivateCardKind.Artist to link.id
+            else -> null
+        }
+        if (target != null && target.second > 0L) return target
+    }
+    return null
+}
+
+// orpheus://open?url1=<编码后的 orpheus 链接>&url2=<编码后的网页链接>
+private fun orpheusOpenUrl1(nativeUrl: String): String? {
+    val query = nativeUrl.substringAfter('?', "").takeIf { it.isNotEmpty() } ?: return null
+    return "https://melodia.local/?$query".toHttpUrlOrNull()?.queryParameter("url1")?.takeIf { it.isNotBlank() }
 }
 
 private fun summarizePrivateBody(body: PrivateBody?): String? {

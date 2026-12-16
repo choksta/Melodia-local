@@ -9,6 +9,8 @@ import java.io.File
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
+import javax.imageio.stream.MemoryCacheImageInputStream
+import javax.imageio.stream.MemoryCacheImageOutputStream
 
 // 与移动端裁剪参数一致：1:1、JPEG 质量 90、长边不超过 1024
 object CoverImage {
@@ -25,12 +27,32 @@ object CoverImage {
         encodeJpeg(squareFit(source, MAX_EDGE))
     }
 
-    // 内嵌封面转缩略图
+    // 内嵌封面转缩略图：按目标尺寸隔点解码并走内存流，避免大图全量解码与临时文件
     fun thumbnailJpeg(bytes: ByteArray, maxEdge: Int): Result<ByteArray> = runCatching {
         val d = AppI18n.current.desktop
         require(bytes.isNotEmpty() && maxEdge > 0) { d.imageProcessFailed }
-        val source = ImageIO.read(bytes.inputStream()) ?: throw IllegalArgumentException(d.imageProcessFailed)
+        val source = decodeSubsampled(bytes, maxEdge) ?: throw IllegalArgumentException(d.imageProcessFailed)
         encodeJpeg(squareFit(source, maxEdge))
+    }
+
+    private fun decodeSubsampled(bytes: ByteArray, maxEdge: Int): BufferedImage? {
+        MemoryCacheImageInputStream(bytes.inputStream()).use { stream ->
+            val readers = ImageIO.getImageReaders(stream)
+            if (!readers.hasNext()) return null
+            val reader = readers.next()
+            try {
+                reader.input = stream
+                val shortEdge = minOf(reader.getWidth(0), reader.getHeight(0))
+                val sample = maxOf(1, shortEdge / (maxEdge * 2))
+                val param = reader.defaultReadParam
+                if (sample > 1) {
+                    param.setSourceSubsampling(sample, sample, 0, 0)
+                }
+                return reader.read(0, param)
+            } finally {
+                reader.dispose()
+            }
+        }
     }
 
     private fun squareFit(source: BufferedImage, maxEdge: Int): BufferedImage {
@@ -60,7 +82,7 @@ object CoverImage {
         }
         val bytes = ByteArrayOutputStream()
         try {
-            ImageIO.createImageOutputStream(bytes).use { stream ->
+            MemoryCacheImageOutputStream(bytes).use { stream ->
                 writer.output = stream
                 writer.write(null, IIOImage(image, null, null), params)
             }

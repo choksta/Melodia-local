@@ -282,14 +282,25 @@ class MpvEngine private constructor(
             OBSERVE_PAUSED_FOR_CACHE -> onPausedForCacheChanged(
                 format == MpvConst.FORMAT_FLAG && value != null && value.getInt(0) != 0
             )
+            OBSERVE_AUDIO_BITRATE -> publishBitrate()
             OBSERVE_AUDIO_CODEC,
             OBSERVE_AUDIO_PARAMS,
             OBSERVE_AUDIO_OUT_PARAMS,
-            OBSERVE_AUDIO_BITRATE,
             OBSERVE_TRACK_LIST -> publishAudioInfo(refreshDevices = false)
             OBSERVE_CURRENT_AO,
             OBSERVE_AUDIO_DEVICE -> publishAudioInfo(refreshDevices = true)
         }
+    }
+
+    // VBR 码率几乎持续变化，只替换码率字段，免得每次重读属性并重新解析 track-list 等 JSON
+    private fun publishBitrate() {
+        val last = lastAudioInfo
+        val stream = last?.stream ?: return publishAudioInfo(refreshDevices = false)
+        val bitrate = parseAudioBitrate(getProperty("audio-bitrate")) ?: return
+        if (bitrate == stream.bitrateBps) return
+        val info = last.copy(stream = stream.copy(bitrateBps = bitrate))
+        lastAudioInfo = info
+        listener.onAudioInfoChanged(info)
     }
 
     private fun publishAudioInfo(refreshDevices: Boolean) {

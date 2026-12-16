@@ -1,6 +1,8 @@
 package com.lin0721.linmusic.desktop.platform.windows.audio
 
 import com.lin0721.linmusic.core.i18n.AppI18n
+import com.lin0721.linmusic.desktop.platform.LoopbackBlock
+import com.lin0721.linmusic.desktop.platform.LoopbackCaptureService
 import com.lin0721.linmusic.feature.recognition.domain.RecognitionException
 import com.lin0721.linmusic.feature.recognition.domain.RecognitionFailure
 import com.lin0721.linmusic.feature.recognition.engine.AudioCapture
@@ -32,4 +34,13 @@ class WasapiLoopbackCapture : AudioCapture {
             throw RecognitionException(RecognitionFailure.RECORDER_UNAVAILABLE, e.message.orEmpty(), e)
         }
     }
+}
+
+class WindowsLoopbackCaptureService : LoopbackCaptureService {
+    override val isSupported: Boolean get() = WasapiLoopbackCapture.isSupported
+
+    override fun createRecognitionCapture(): AudioCapture = WasapiLoopbackCapture()
+
+    override fun playbackBlocks(): Flow<LoopbackBlock> =
+        loopbackBlocks { ole32 -> openPlaybackLoopback(ole32, ProcessHandle.current().pid()) }
 }

@@ -36,8 +36,10 @@ fun WindowScope.WindowDragArea(modifier: Modifier = Modifier, content: @Composab
                 val start = awtWindow.location
                 val travel = PointerTravel.start(effects) ?: return@awaitEachGesture
                 awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
-                // 系统循环以接管时的光标为锚点，先补上阈值内的位移，窗口才不会落后于光标
-                travel.delta()?.let { awtWindow.setLocation(start.x + it.x.roundToInt(), start.y + it.y.roundToInt()) }
+                // X11 下预先 setLocation 会与窗口管理器的移动协议冲突，仅在非 Linux 上补齐阈值位移
+                if (!isLinuxOs()) {
+                    travel.delta()?.let { awtWindow.setLocation(start.x + it.x.roundToInt(), start.y + it.y.roundToInt()) }
+                }
                 if (effects.beginSystemMove(awtWindow)) return@awaitEachGesture
                 drag(down.id) { change ->
                     change.consume()
@@ -50,3 +52,5 @@ fun WindowScope.WindowDragArea(modifier: Modifier = Modifier, content: @Composab
         content()
     }
 }
+
+private fun isLinuxOs(): Boolean = System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)

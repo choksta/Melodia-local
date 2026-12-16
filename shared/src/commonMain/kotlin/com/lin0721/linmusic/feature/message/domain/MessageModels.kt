@@ -89,6 +89,7 @@ enum class PrivateCardKind {
     Playlist,
     Album,
     Mv,
+    Artist,
     General;
 
     val label: String

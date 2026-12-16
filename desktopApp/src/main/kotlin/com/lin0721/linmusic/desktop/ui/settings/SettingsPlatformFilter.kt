@@ -7,6 +7,7 @@ internal object SettingsPlatformFilter {
 
     private val onlineOnlyKeys = setOf(
         "kugouPlatformEnabled", "kugouClientMode",
+        "autoPlayNext",
         "quality", "playbackQuality", "songMaxQuality",
         "downloadDir", "recognizeDownloads", "downloadLyrics", "downloadFallbackHighestQuality",
         "playlistPrivate",

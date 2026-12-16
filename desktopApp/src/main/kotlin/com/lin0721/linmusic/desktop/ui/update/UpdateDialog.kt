@@ -65,14 +65,34 @@ internal fun UpdateDialog(
     }
 }
 
-internal fun openInBrowser(url: String): Boolean = try {
-    if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-        Desktop.getDesktop().browse(URI(url))
-        true
-    } else {
+internal fun openInBrowser(url: String): Boolean {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return false
+    return try {
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            Desktop.getDesktop().browse(uri)
+            true
+        } else {
+            fallbackXdgOpen(url)
+        }
+    } catch (e: Exception) {
+        if (fallbackXdgOpen(url)) return true
+        AppLogger.w(TAG, "打开链接失败：$url", e)
         false
     }
-} catch (e: Exception) {
-    AppLogger.w(TAG, "打开链接失败：$url", e)
-    false
+}
+
+private fun fallbackXdgOpen(url: String): Boolean {
+    if (!System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)) return false
+    return try {
+        ProcessBuilder("xdg-open", url)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        true
+    } catch (e: Exception) {
+        AppLogger.w(TAG, "xdg-open 打开链接失败：$url", e)
+        false
+    }
 }

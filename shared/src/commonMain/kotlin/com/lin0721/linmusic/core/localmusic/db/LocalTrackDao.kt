@@ -8,8 +8,8 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-// SQLite 单条语句绑定参数上限 999，批量删除按此分片
-private const val DELETE_CHUNK_SIZE = 500
+// SQLite 单条语句绑定参数上限 999，批量查询与删除按此分片
+private const val CHUNK_SIZE = 500
 
 @Dao
 interface LocalTrackDao {
@@ -22,6 +22,13 @@ interface LocalTrackDao {
 
     @Query("SELECT * FROM local_track WHERE location = :location")
     suspend fun getByLocation(location: String): LocalTrackEntity?
+
+    @Query("SELECT * FROM local_track WHERE location IN (:locations)")
+    suspend fun getByLocationsChunk(locations: List<String>): List<LocalTrackEntity>
+
+    @Transaction
+    suspend fun getByLocations(locations: Collection<String>): List<LocalTrackEntity> =
+        locations.chunked(CHUNK_SIZE).flatMap { getByLocationsChunk(it) }
 
     @Query("SELECT location FROM local_track")
     suspend fun getAllLocations(): List<String>
@@ -50,7 +57,7 @@ interface LocalTrackDao {
 
     @Transaction
     suspend fun deleteByLocations(locations: Collection<String>) {
-        locations.chunked(DELETE_CHUNK_SIZE).forEach { deleteByLocationsChunk(it) }
+        locations.chunked(CHUNK_SIZE).forEach { deleteByLocationsChunk(it) }
     }
 
     @Transaction

@@ -17,6 +17,8 @@ class PlaybackQueue {
     // 备份时队列可能本就为空，因此用独立标志区分"没有快照"与"快照为空队列"
     private var hasSnapshot: Boolean = false
     private var snapshotItems: List<QueueItem> = emptyList()
+    private var snapshotPlayItems: List<QueueItem> = emptyList()
+    private var snapshotPlayMode: PlayMode = PlayMode.LIST_LOOP
     private var snapshotIndex: Int = -1
     private var snapshotContext: String? = null
     private var snapshotSource: PlaySource? = null
@@ -62,6 +64,12 @@ class PlaybackQueue {
     }
 
     fun setPlayContext(context: String?) {
+        _playContext.value = context
+    }
+
+    // 用户另起队列时设置上下文，换成普通队列后旧备份作废
+    fun startContext(context: String?) {
+        if (context !in SPECIAL_CONTEXTS) discardSnapshot()
         _playContext.value = context
     }
 
@@ -307,59 +315,66 @@ class PlaybackQueue {
         _items.value = emptyList()
         _playContext.value = null
         _playSource.value = null
-        hasSnapshot = false
-        snapshotItems = emptyList()
-        snapshotIndex = -1
-        snapshotContext = null
-        snapshotSource = null
+        discardSnapshot()
     }
 
     // 备份当前队列与播放上下文，供退出漫游/心动模式时还原
     fun takeSnapshot() {
         hasSnapshot = true
         snapshotItems = originalItems
+        snapshotPlayItems = playItems
+        snapshotPlayMode = _playMode.value
         snapshotIndex = _currentIndex.value
         snapshotContext = _playContext.value
         snapshotSource = _playSource.value
     }
 
-    // 还原备份的队列，并把当前正在播放的曲目定位到新队列中
-    fun restoreSnapshot() {
+    // 还原备份的队列；keepCurrent 时把备份里没有的当前曲目插到进入前那首之后
+    fun restoreSnapshot(keepCurrent: Boolean = false) {
         if (!hasSnapshot) return
         if (snapshotItems.isNotEmpty()) {
-            originalItems = snapshotItems
-            val currentTrackItem = playItems.getOrNull(_currentIndex.value)
-            val newIndex = if (currentTrackItem != null) {
-                val idx = snapshotItems.indexOfFirst { it.songId == currentTrackItem.songId }
-                if (idx != -1) idx else snapshotIndex.coerceIn(0, snapshotItems.size - 1)
-            } else {
-                snapshotIndex.coerceIn(0, snapshotItems.size - 1)
-            }
+            val current = currentItem()
+            val anchor = snapshotPlayItems.getOrNull(snapshotIndex)
+            val inBackup = current != null && snapshotItems.any { it.songId == current.songId }
+            val inserted = current?.takeIf { keepCurrent && !inBackup }
+            val targetId = if (inBackup || inserted != null) current?.songId else anchor?.songId
 
-            if (_playMode.value == PlayMode.SHUFFLE) {
-                playItems = shufflePreservingCurrent(snapshotItems, newIndex)
-                _currentIndex.value = 0
-            } else {
-                playItems = snapshotItems
-                _currentIndex.value = newIndex
+            originalItems = snapshotItems.insertedAfter(anchor, inserted)
+            val targetIndex = originalItems.indexOfFirst { it.songId == targetId }.coerceAtLeast(0)
+            playItems = when {
+                _playMode.value != PlayMode.SHUFFLE -> originalItems
+                snapshotPlayMode == PlayMode.SHUFFLE -> snapshotPlayItems.insertedAfter(anchor, inserted)
+                else -> shufflePreservingCurrent(originalItems, targetIndex)
             }
-
+            _currentIndex.value = playItems.indexOfFirst { it.songId == targetId }.coerceAtLeast(0)
             _items.value = playItems
         }
         // 备份时队列为空则无队列可还原，保留当前正在播放的队列，只退出特殊上下文
         _playContext.value = snapshotContext
         _playSource.value = snapshotSource
+        discardSnapshot()
+    }
+
+    private fun discardSnapshot() {
         hasSnapshot = false
         snapshotItems = emptyList()
+        snapshotPlayItems = emptyList()
+        snapshotPlayMode = PlayMode.LIST_LOOP
         snapshotIndex = -1
         snapshotContext = null
         snapshotSource = null
     }
 
+    private fun List<QueueItem>.insertedAfter(anchor: QueueItem?, item: QueueItem?): List<QueueItem> {
+        if (item == null) return this
+        val position = indexOfFirst { it.songId == anchor?.songId } + 1
+        return take(position) + item + drop(position)
+    }
+
     // 退出漫游/心动模式：有快照则还原原队列；快照丢失（如应用重启后持久化的上下文仍是特殊模式）则只清除上下文，保证一定能退出
-    fun exitSpecialContext() {
+    fun exitSpecialContext(keepCurrent: Boolean = false) {
         if (hasSnapshot) {
-            restoreSnapshot()
+            restoreSnapshot(keepCurrent)
         } else {
             _playContext.value = null
         }
@@ -377,5 +392,13 @@ class PlaybackQueue {
         }
         mutable.add(0, current)
         return mutable
+    }
+
+    private companion object {
+        val SPECIAL_CONTEXTS = setOf(
+            SimilarRoamingController.CONTEXT_ROAMING,
+            PlaybackController.CONTEXT_PERSONAL_FM,
+            PlaybackController.CONTEXT_INTELLIGENCE
+        )
     }
 }
