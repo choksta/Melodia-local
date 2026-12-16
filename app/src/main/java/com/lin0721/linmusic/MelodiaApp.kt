@@ -1741,6 +1741,11 @@ fun MelodiaApp() {
         val updateChecker: UpdateChecker = koinInject()
         val availableUpdate by updateChecker.availableUpdate.collectAsStateWithLifecycle()
         val isUpdateDialogVisible by updateChecker.isDialogVisible.collectAsStateWithLifecycle()
+        // 更新检查的瞬时提示（正在检查 / 已是最新 / 检查失败）
+        // 此前 Android 端从未收集 messages，手动检查更新时只有副标题一闪而过，看起来"点了没反应"
+        LaunchedEffect(updateChecker) {
+            updateChecker.messages.collect { ToastManager.showToast(it) }
+        }
         val shownUpdate = availableUpdate
         if (isUpdateDialogVisible && shownUpdate != null) {
             UpdateDialog(

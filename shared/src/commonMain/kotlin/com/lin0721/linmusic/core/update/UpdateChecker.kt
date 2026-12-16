@@ -63,26 +63,31 @@ class UpdateChecker(
             }
             if (!manual && !settingsPreferences.autoCheckUpdateEnabled.first()) return@launch
 
-            // 本地 fork 强制放开预发布：自己打的包按需以 prerelease 发布时也能查到
-            val allowPrerelease = alwaysAllowPrerelease || settingsPreferences.allowPrereleaseChannel.first()
-            updateRepository.fetchLatestUpdate(versionCode, allowPrerelease)
-                .onSuccess { info ->
-                    if (info == null) {
-                        _availableUpdate.value = null
-                        _isBannerVisible.value = false
-                        if (manual) _messages.tryEmit(com.lin0721.linmusic.core.i18n.AppI18n.current.coreUi.updateAlreadyLatestToast)
-                        return@onSuccess
+            _isChecking.value = true
+            try {
+                // 本地 fork 强制放开预发布：自己打的包按需以 prerelease 发布时也能查到
+                val allowPrerelease = alwaysAllowPrerelease || settingsPreferences.allowPrereleaseChannel.first()
+                updateRepository.fetchLatestUpdate(versionCode, allowPrerelease)
+                    .onSuccess { info ->
+                        if (info == null) {
+                            _availableUpdate.value = null
+                            _isBannerVisible.value = false
+                            if (manual) _messages.tryEmit(com.lin0721.linmusic.core.i18n.AppI18n.current.coreUi.updateAlreadyLatestToast)
+                            return@onSuccess
+                        }
+                        val ignoredTag = settingsPreferences.ignoredUpdateTag.first()
+                        if (!manual && info.versionName == ignoredTag) return@onSuccess
+                        _availableUpdate.value = info
+                        _isBannerVisible.value = true
+                        if (manual || showDialogOnAutoFound) _isDialogVisible.value = true
                     }
-                    val ignoredTag = settingsPreferences.ignoredUpdateTag.first()
-                    if (!manual && info.versionName == ignoredTag) return@onSuccess
-                    _availableUpdate.value = info
-                    _isBannerVisible.value = true
-                    if (manual || showDialogOnAutoFound) _isDialogVisible.value = true
-                }
-                .onFailure { e ->
-                    AppLogger.e(TAG, "检查更新失败", e)
-                    if (manual) _messages.tryEmit(com.lin0721.linmusic.core.i18n.AppI18n.current.coreUi.updateCheckFailedToast)
-                }
+                    .onFailure { e ->
+                        AppLogger.e(TAG, "检查更新失败", e)
+                        if (manual) _messages.tryEmit(com.lin0721.linmusic.core.i18n.AppI18n.current.coreUi.updateCheckFailedToast)
+                    }
+            } finally {
+                _isChecking.value = false
+            }
         }
     }
 
