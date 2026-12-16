@@ -167,6 +167,9 @@ class MelodiaApplication : Application() {
 
         // 启动后自动检查更新：延后几秒让首帧先出来，不跟冷启动抢线程与网络
         CoroutineScope(Dispatchers.IO).launch {
+            // 更新提示的全局呈现（正在检查 / 已是最新 / 检查失败）
+            // 与上游一致放在这里：进程存活期间持续接收，不依赖界面是否已组合
+            launch { updateChecker.messages.collect(ToastManager::showToast) }
             delay(AUTO_CHECK_DELAY_MS)
             runCatching { updateChecker.checkForUpdate(manual = false) }
                 .onFailure { AppLogger.e("MelodiaApplication", "自动检查更新失败", it) }
