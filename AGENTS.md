@@ -29,7 +29,8 @@ python .github/scripts/publish_local.py v2.1.NN               # 构建+门禁+�
 
 - `github.com:443` 经常不通，`api.github.com` 通。拉上游若失败：
   `git remote set-url upstream https://gh-proxy.org/https://github.com/ShuiGongYU/Melodia.git`
-- 下载 GitHub 资源走 API 端点 + `Accept: application/octet-stream`，不要依赖 `browser_download_url`。
+- 手动下载 GitHub Release 资源（curl 等）走 API 端点 + `Accept: application/octet-stream`，
+  不要依赖 `browser_download_url`（应用内更新已改为跳转 Release 页，不走下载）。
 - MIUI 拦截 `adb install`，需 root：`push /data/local/tmp` → `chmod 644` → `su -c 'pm install -r -d'`，
   且要 `MSYS_NO_PATHCONV=1`。
 
