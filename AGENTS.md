@@ -46,5 +46,5 @@ Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（自研 PCM 均衡�
 
 ## 上游
 
-`ed0fda27` → `abaf080c`（v2.5.5）已同步。上游 2026-12 改名 `rinchao0721` → `ShuiGongYU`，
+`ed0fda27` → `6482c67d`（v2.6.0-beta.2）已同步。上游 2026-12 改名 `rinchao0721` → `ShuiGongYU`，
 许可证由 MIT 改为 **GPL v3**（本仓库同步采用）。
