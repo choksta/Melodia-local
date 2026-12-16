@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""本地构建并发布 Release，绕开 CI 的 8 分钟等待。
+"""本地构建并发布 Release，不走 CI。
 
 用法:
-    python .github/scripts/publish_local.py v2.1.0-beta.1-local38
-    python .github/scripts/publish_local.py v2.1.0-beta.1-local38 --dry-run
-    python .github/scripts/publish_local.py v2.1.0-beta.1-local38 --skip-build
+    python .github/scripts/publish_local.py v2.1.70
+    python .github/scripts/publish_local.py v2.1.70 --dry-run
+    python .github/scripts/publish_local.py v2.1.70 --skip-build
 
 做的事（顺序很重要：构建和签名校验都通过才推 tag，失败时远端不会留下坏版本）：
     1. 检查工作区干净 —— 有未提交改动时构建出来的东西和 push 上去的代码不一致
     2. 本地打 tag
-    3. assembleRelease，versionCode = 20512 + N
+    3. assembleRelease，versionCode = (MAJOR*10000 + MINOR*100 + PATCH)*100 + 99
     4. apksigner 校验证书指纹（复刻 CI 里那道硬门禁）
     5. push tag
     6. 创建 Release（已存在则更新正文）+ 上传 APK
 
-为什么能绕开 CI：本机 ~/.android/debug.keystore 就是发布签名，
+旧的 -localN tag 仍兼容（versionCode = 20512 + N），但新版本一律用纯版本号。
+为什么能不走 CI：本机 ~/.android/debug.keystore 就是发布签名，
 本地打出来的包与 GitHub 上的历史版本同签名，可以直接覆盖安装。
 """
 import argparse
@@ -140,7 +141,7 @@ def release_body(tag: str, version_code: int) -> str:
 
 def main():
     parser = argparse.ArgumentParser(description="本地构建并发布 Release")
-    parser.add_argument("tag", help="形如 v2.1.0-beta.1-local38")
+    parser.add_argument("tag", help="形如 v2.1.70（旧的 -localN 形式仍兼容）")
     parser.add_argument("--dry-run", action="store_true", help="只检查并构建，不推 tag 不上传")
     parser.add_argument("--skip-build", action="store_true", help="复用已有产物，跳过构建")
     parser.add_argument("--prerelease", action="store_true", help="发成预发布（默认正式）")

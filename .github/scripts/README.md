@@ -24,30 +24,26 @@ MSYS_NO_PATHCONV=1 adb shell "su -c 'chmod 644 /data/local/tmp/x.apk && pm insta
 debug 包没有 R8 混淆和资源压缩，体积比 release 大，但**交互行为、布局、动画与 release 一致**，
 调 UI 完全够用。只有涉及混淆/裁剪的问题（比如反射、序列化）才必须用 release 包验证。
 
-## 定稿阶段：推 tag
+## 定稿阶段：一条命令发版
 
 ```bash
-git tag v2.1.0-beta.1-localNN
-git push mine-ssh v2.1.0-beta.1-localNN
+python .github/scripts/publish_local.py v2.1.NN
 ```
 
-然后用轮询等结果，不要 sleep 固定时长硬等：
-
-```bash
-python3 .github/scripts/wait_release.py v2.1.0-beta.1-localNN
-```
-
-每 20 秒查一次，构建一结束就打印结论、Release 链接和 APK 大小。
+脚本依次执行：工作区干净检查 → `assembleRelease` → apksigner 指纹门禁 → 推 tag →
+建/更新 Release → 上传 APK。产物已构建好时加 `--skip-build` 复用，12~20 秒完成；
+全量约 4~5 分钟。
 
 ## 发版前的三条硬要求
 
 1. **签名必须是 `~/.android/debug.keystore`**（指纹 `0D:32:1B:9D:…:00:7C`）。
    换任何别的 keystore 都会让已安装用户无法覆盖升级，必须先卸载。
-   workflow 里「校验签名指纹与预期一致」是硬门禁，配错直接失败。
-2. **versionCode = 20512 + N**，`-localN` 必须参与计算，否则同一个 beta.1
-   反复发时 code 不变，App 的更新检查永远判不出新版本。
-3. **Release 正文必须有 `<!-- versionCode=N -->` 标记**（workflow 自动加），
-   客户端解析 tag 时会跳过含 `-local` 的，只认这个标记。
+   本地脚本与 CI 各有一道指纹门禁，不一致直接失败。
+2. **tag 用纯版本号 `v2.1.NN`**，versionCode = `(MAJOR*10000 + MINOR*100 + PATCH)*100 + 99`
+   （v2.1.70 → 2017099）。MINOR 与 PATCH 必须小于 100。
+3. **Release 正文必须有 `<!-- versionCode=N -->` 标记**。客户端按它判定版本，
+   缺了整条 release 会被丢弃。`publish_local.py` 会自动写入，手写日志时别删。
 
-更新日志：想写用户视角的详细说明，就放一份 `.github/release-notes/<tag>.md`，
-存在则优先用它；否则用 `gen_release_notes.py` 从 commit 自动生成。
+更新日志：放一份 `.github/release-notes/<tag>.md`（用户视角、功能分块），存在则优先使用；
+否则用 `gen_release_notes.py` 从 commit 自动生成——功能型版本必须手写，否则「新增一整个音效系统」
+会被压成一行标题。
