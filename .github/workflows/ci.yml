@@ -1,10 +1,8 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  # 2026-12-16 停用自动触发（用户明确不需要 CI；以本地构建 + 装机验证为准）。
+  # 需要云端跑测试或编译检查时在 Actions 页手动触发。
   workflow_dispatch:
 
 # 同一 PR 新推送取消旧任务；合入 main 后按顺序完整保留每次验证

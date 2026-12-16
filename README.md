@@ -250,7 +250,7 @@ Repository 边界统一产出 Kotlin `Result<T>`，异常类型抽象为领域�
 
 - **代码裁剪与混淆**：`release` 构建已开启 R8 压缩与混淆保护。项目对 Retrofit 接口与 `@Serializable` 数据传输类配置了显式 Keep 规则，确保混淆后的运行安全。
 - **签名机制**：签名材料从版本控制外部注入（读取 `local.properties` 或 CI 环境变量）。若未配置正式签名，将自动回退为 Debug 签名，确保本地可编译出可运行的 APK。完整签名配置请参阅 [RELEASE_SIGNING.md](RELEASE_SIGNING.md)。
-- **发布流程**：日常发版走本地脚本 `python .github/scripts/publish_local.py <tag>`（工作区检查 → 构建 → 签名指纹门禁 → 建 Release → 上传 APK），不走 CI 等待。仓库仍保留上游的 `ci.yml` 与 `release.yml`：推送版本 Tag 时 `release.yml` 会自动再跑一遍，用 Actions Secrets 里的 keystore 重新构建并更新同一个 Release，与本地产物重复。**是否停用这两条流水线待定**，见 `AGENTS.md` 的「已知冗余」。
+- **发布流程**：日常发版走本地脚本 `python .github/scripts/publish_local.py <tag>`（工作区检查 → 构建 → 签名指纹门禁 → 建 Release → 上传 APK）。两条上游流水线（`ci.yml` / `release.yml`）已于 2026-12-16 停用自动触发，只在 Actions 页手动触发（`workflow_dispatch`）；要恢复自动触发把 `on: push` 段加回即可。
 
 ---
 

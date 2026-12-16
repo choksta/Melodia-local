@@ -39,11 +39,15 @@ python .github/scripts/publish_local.py v2.1.NN               # 构建+门禁+�
 Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（自研 PCM 均衡器注入 AudioProcessor）；Koin；Retrofit。
 `app/` Android UI，`shared/` 跨平台核心，`desktopApp/` 桌面端（不维护），`plugin-api/` 与 `site/` 为插件与官网。
 
-## 已知冗余（待决）
+## CI 状态：2026-12-16 已停用自动触发
 
-`.github/workflows/release.yml` 与 `ci.yml` 是上游流水线。推 tag 时 `release.yml` 仍会跑一遍、
-用 Actions Secrets 的 keystore 重新构建并更新同一个 Release，与本地脚本重复。
-用户已明确「不需要 CI」，但未授权停用，**动之前先问**。
+`.github/workflows/release.yml` 与 `ci.yml` 是上游流水线，已于 2026-12-16 按用户授权改为
+**只保留 `workflow_dispatch`**（Actions 页手动触发）：
+
+- `release.yml` 原先推 tag 时自动跑，用 Actions Secrets 的 keystore 重新构建并覆盖同一个 Release，
+  与本地脚本重复 → 已停
+- `ci.yml` 原先 push/PR 时自动跑测试与编译检查 → 已停（以本地构建 + 装机验证为准）
+- 要恢复自动触发：把对应 `push:` / `pull_request:` 段加回 `on:`（写法见 git 历史）
 
 ## 上游
 
