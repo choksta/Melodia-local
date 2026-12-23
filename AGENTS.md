@@ -52,6 +52,9 @@ Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（五段参量均衡
   `am start -W` 连跑 4 次取中位。adb 用 `-s fe082c2f`（另一台 `192.168.2.131:5555` PKJ110 别碰）
 - UI 自动化不稳：操作期间设备多次被切到 `me.hyliu.fluent_reader_lite`（疑似用户在用手机）；
   关键结论用 datastore 数值 / logcat / 进程指标佐证，别只靠截图
+- 已知遗留：`baselineprofile/.../BaselineProfileGenerator.kt` 的 `packageName` 写死 `com.lin0721.linmusic`
+  （本仓库包名是 `com.choksta.melodia`），生成器跑不通；现役 profile 是 `app/src/main/baseline-prof.txt`
+  与 `startup-prof.txt`（打进 APK 的 `assets/dexopt/baseline.prof`）
 
 ## CI 状态：2026-12-16 已停用自动触发
 
@@ -65,5 +68,10 @@ Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（五段参量均衡
 
 ## 上游
 
-`ed0fda27` → `3804db0d`（`main`，v2.7.0-beta.2 之后）已同步。上游 2026-12 改名 `rinchao0721` → `ShuiGongYU`，
+`ed0fda27` → `3804db0d`（`main`，v2.7.0-beta.2 之后）已同步（2026-12-23 16:00）。上游 2026-12 改名 `rinchao0721` → `ShuiGongYU`，
 许可证由 MIT 改为 **GPL v3**（本仓库同步采用）。
+
+- 截至 2026-12-23 17:40 上游 `main` 已到 `2429ec1a`（`3804db0d` 之后多了 `efc9c6b2 feat(aiguide) 自定义接口 API Key 选填 #416`
+  与 `2429ec1a 更新 README 支持账号说明`，**未同步**）
+- 已给上游开 issue [#417](https://github.com/ShuiGongYU/Melodia/issues/417)：首页雷达扫光常驻掉 CPU（2026-12-23 17:40，等回复）。
+  若认可，PR 要从 upstream `main` 拉干净分支只带 `HomeForYouSection.kt` 的 `RadarCardVisual` 改动，**不能**从 `local/main-new` 提

@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/images/cover.png" alt="Melodia" />
 
-参考 Spotify UI 构建的现代化第三方音乐客户端，支持网易云音乐与酷狗音乐账号。
+参考 Spotify UI 构建的现代化第三方音乐客户端，支持网易云音乐、酷狗音乐与 QQ 音乐账号。
 
 [![GitHub Release](https://img.shields.io/github/v/release/choksta/Melodia-local?style=flat-square&color=blue)](https://github.com/choksta/Melodia-local/releases)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-green?style=flat-square)](https://github.com/choksta/Melodia-local/releases)
@@ -26,7 +26,7 @@
 
 ## 与上游的差异
 
-本仓库当前同步至上游 `main` `3804db0d`（v2.7.0-beta.2 之后 38 个提交），并在此基础上保留了下列改动。上游的功能、架构、使用说明与构建文档均原样沿用，此处不再重复。
+本仓库当前同步至上游 `main` `3804db0d`（v2.7.0-beta.2 之后 38 个提交，2026-12-23 同步），并在此基础上保留了下列改动。上游的功能、架构、使用说明与构建文档均原样沿用，此处不再重复。
 
 ### 发布与更新
 
@@ -46,6 +46,7 @@
 | **切歌交叉淡化** | 相邻曲目重叠过渡，时长可调；与硬件音频解码互斥，避免两台播放器争用同一卸载通道 |
 | **上一首行为分离** | 状态栏、播控中心、耳机线控、桌面小组件、DLNA 与远程控制器点「上一首」直接切歌；播放页内的按钮保留「先回本曲开头」（可在设置关闭）。原因：外部控制器看不到「回到开头」这个中间态，只会表现为「按了没反应」 |
 | **拔出耳机暂停** | 有线耳机拔出、蓝牙断开或耳机收回充电盒时暂停播放。同时监听系统广播与输出设备变化（部分机型不发送广播），仅在已无可用收听设备时触发，切换不同耳机不会误中断；可在设置中关闭 |
+| **均衡器统一** | 只保留上游的五段参量均衡器（设置 → 播放 → 均衡器：频点/增益/Q 可调、按输出设备独立配置、预设管理）；本地旧「音效调节」（自研 PCM 均衡器与播放页「更多」里的调节弹层）已移除，升级后首次启动会把旧五段曲线（毫贝）迁移成自定义预设「原音效调节」并自动启用 |
 
 ### 界面与交互
 
@@ -62,9 +63,9 @@
 
 | 项目 | 情况 |
 |---|---|
-| 安装包体积 | 移除冗余资源后由 20.95 MB 降至 18.52 MB；后续同步上游 USB 独占输出（新增 libusb 原生层）后为 19.93 MB |
+| 安装包体积 | 移除冗余资源后由 20.95 MB 降至 18.52 MB；上游 v2.5.0 用纯 Kotlin 重写 X25519 并移除 BouncyCastle 后降到 8.93 MB；当前 2.1.76 为 9.79 MB（后续同步 MV 背景、均衡器等组件所致） |
 | 手动切歌出声延迟 | 由 1.0~1.3 秒降至 0.19 秒 |
-| 冷启动 | 移除起播路径上的同步磁盘读取，避免阻塞出声 |
+| 冷启动 | 移除起播路径上的同步磁盘读取，避免阻塞出声；2026-12-23 实测基线：冷启动约 132 ms、首页空闲 0 帧/3s 且 CPU ≈0.2%（常驻雷达扫光动画改一次性扫光），详见 [AGENTS.md](AGENTS.md)「性能基线」 |
 
 ## 截图预览
 
@@ -132,11 +133,11 @@
 
 ## 项目架构
 
-项目以三个主模块为核心：网易云与酷狗接口、加密、数据仓储与大部分 ViewModel 只在 `shared` 中维护一份，Android 与桌面端各自负责界面和平台能力；另有插件接口与基线配置文件两个辅助模块：
+项目以三个主模块为核心：网易云、酷狗与 QQ 音乐接口、加密、数据仓储与大部分 ViewModel 只在 `shared` 中维护一份，Android 与桌面端各自负责界面和平台能力；另有插件接口与基线配置文件两个辅助模块：
 
 | 模块 | 类型 | 职责 |
 |---|---|---|
-| `shared` | Kotlin Multiplatform（Android + 桌面 JVM） | 数据模型、网络与原生加密（网易云、酷狗）、多平台账号与统一数据模型、各业务域 `data` / `domain`、跨平台 ViewModel 与展示逻辑、播放器抽象 `PlaybackController` 及心动模式 / 漫游 / 私人FM 等特殊播放控制 |
+| `shared` | Kotlin Multiplatform（Android + 桌面 JVM） | 数据模型、网络与原生加密（网易云、酷狗、QQ 音乐）、多平台账号与统一数据模型、各业务域 `data` / `domain`、跨平台 ViewModel 与展示逻辑、播放器抽象 `PlaybackController` 及心动模式 / 漫游 / 私人FM 等特殊播放控制 |
 | `app` | Android 应用 | Jetpack Compose 界面、Media3 播放、下载、本地音乐、识曲、悬浮与系统歌词、预见式返回等 Android 专属能力 |
 | `desktopApp` | Compose Desktop 应用（Windows） | 桌面窗口与界面、libmpv 播放、托盘、系统媒体控制（SMTC）与全局快捷键、桌面歌词、插件运行时；系统能力经平台接口接入 |
 | `plugin-api` / `plugin-sample` | Kotlin JVM 库 / 示例插件 | 插件对外接口与数据模型，以及一个可直接参考的示例插件 |
@@ -149,7 +150,7 @@ shared/src/
 ├── commonMain/kotlin/com/lin0721/linmusic/
 │   ├── core/                    # 共享基础能力
 │   │   ├── api · auth · network · model · preferences · format   # 接口、鉴权、加密网络、模型、偏好与格式化
-│   │   ├── kugou/ · platform/   # 酷狗协议与接口、多平台账号与统一数据仓储
+│   │   ├── kugou/ · qq/ · platform/   # 酷狗/QQ 音乐协议与接口、多平台账号与统一数据仓储
 │   │   ├── player/              # PlaybackController 抽象、播放队列，心动模式 / 漫游 / 私人FM 控制器
 │   │   ├── source/ · offline/ · cache/   # 音源路由与外部音源、离线可播判断、元数据缓存与离线回退
 │   │   ├── plugin/              # 插件扩展点注册与宿主接口
