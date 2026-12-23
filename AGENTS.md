@@ -39,6 +39,20 @@ python .github/scripts/publish_local.py v2.1.NN               # 构建+门禁+�
 Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（五段参量均衡器在 TrackGain 输出层）；Koin；Retrofit。
 `app/` Android UI，`shared/` 跨平台核心，`desktopApp/` 桌面端（不维护），`plugin-api/` 与 `site/` 为插件与官网。
 
+## 性能基线（2026-12-23，2.1.76 / fe082c2f）
+
+- 冷启动 `am start -W`：128~137 ms（系统 Displayed 109~131 ms）。**别往主线程加 `runBlocking` 读/写 DataStore**
+  （2.1.75 旧音效迁移 runBlocking 在 onCreate 里，2.1.76 挪 `appScope`(IO) 后中位 135→132ms）
+- 首页空闲：**0 帧/3s、CPU ≈0.2%**。优化前「为你推荐 / 私人雷达」的 `infiniteRepeatable` 扫光
+  让首页空闲也满刷新率重绘（RenderThread 30%、整进程 ~55% 单核，5s 白烧 2.8s CPU）。
+  **别在常驻页面加无限动画**；`isOnScreen` 门控对首屏可见卡片无效。装饰动画用「首次可见跑一次就停」
+- 滑动帧：p50 5ms / p90 5ms / p99 9ms，janky 0.5%（`dumpsys gfxinfo` + `input swipe`）
+- 内存 PSS：冷启后首页空闲 ~157 MB（播放页等状态下测到过 200 MB），未见泄漏、无无界缓存
+- 测量方法：`/proc/<pid>/stat` 的 $14+$15 差值算 CPU；`dumpsys gfxinfo <pkg>` 两次读数算帧差；
+  `am start -W` 连跑 4 次取中位。adb 用 `-s fe082c2f`（另一台 `192.168.2.131:5555` PKJ110 别碰）
+- UI 自动化不稳：操作期间设备多次被切到 `me.hyliu.fluent_reader_lite`（疑似用户在用手机）；
+  关键结论用 datastore 数值 / logcat / 进程指标佐证，别只靠截图
+
 ## CI 状态：2026-12-16 已停用自动触发
 
 `.github/workflows/release.yml` 与 `ci.yml` 是上游流水线，已于 2026-12-16 按用户授权改为
