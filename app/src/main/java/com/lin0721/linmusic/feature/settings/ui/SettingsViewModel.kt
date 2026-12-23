@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lin0721.linmusic.BuildConfig
-import com.lin0721.linmusic.core.player.AudioEffectSettings
 import com.lin0721.linmusic.core.player.CrossfadePolicy
 import com.lin0721.linmusic.core.player.domain.LyricFilterConfig
 import com.lin0721.linmusic.core.player.domain.LyricFilterRules
@@ -182,14 +181,6 @@ class SettingsViewModel(
     val pauseOnHeadsetDisconnect = settingsPreferences.pauseOnHeadsetDisconnect.asState(true)
 
     val crossfadeDurationMs = settingsPreferences.crossfadeDurationMs.asState(CrossfadePolicy.DEFAULT_DURATION_MS)
-
-    val audioEffectEnabled = settingsPreferences.audioEffectEnabled.asState(false)
-
-    val audioEffectPreset = settingsPreferences.audioEffectPreset.asState(AudioEffectSettings.DEFAULT_PRESET)
-
-    val audioEffectBands = settingsPreferences.audioEffectBands.asState(AudioEffectSettings.DEFAULT_BANDS)
-
-    val bassBoostStrength = settingsPreferences.bassBoostStrength.asState(0)
 
     val smartCrossfadeEnabled = settingsPreferences.smartCrossfadeEnabled.asState(false)
 
@@ -550,26 +541,6 @@ class SettingsViewModel(
     fun updatePauseOnHeadsetDisconnect(enabled: Boolean) = launchSave { settingsPreferences.savePauseOnHeadsetDisconnect(enabled) }
 
     fun updateCrossfadeDurationMs(durationMs: Int) = launchSave { settingsPreferences.saveCrossfadeDurationMs(durationMs) }
-
-    fun updateAudioEffectEnabled(enabled: Boolean) = launchSave { settingsPreferences.saveAudioEffectEnabled(enabled) }
-
-    // 选预设时把曲线一起落盘，回到「自定义」时滑杆才是刚刚听到的那条曲线
-    fun updateAudioEffectPreset(preset: Int) = launchSave {
-        settingsPreferences.saveAudioEffectPreset(preset, AudioEffectSettings.levelsForPreset(preset))
-    }
-
-    // 拖动任一频段即视为自定义：预设切到 CUSTOM，同时写入新曲线
-    fun updateAudioEffectBand(index: Int, level: Int) = launchSave {
-        val bands = audioEffectBands.value.toMutableList()
-        if (index in bands.indices) {
-            bands[index] = level
-            settingsPreferences.saveAudioEffectPreset(AudioEffectSettings.PRESET_CUSTOM, bands)
-        }
-    }
-
-    fun updateBassBoostStrength(strength: Int) = launchSave {
-        settingsPreferences.saveBassBoostStrength(strength)
-    }
 
     fun updateSmartCrossfadeEnabled(enabled: Boolean) = launchSave { settingsPreferences.saveSmartCrossfadeEnabled(enabled) }
 
