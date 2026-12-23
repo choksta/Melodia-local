@@ -29,12 +29,14 @@ internal class TrackGainAudioOutputProvider(
         val channels = Integer.bitCount(config.channelMask)
         if (channels <= 0 || config.sampleRate <= 0) return output
         state.dsp.configure(config.sampleRate, channels)
+        state.equalizerDsp.configure(config.sampleRate, channels)
         return TrackGainAudioOutput(
             delegate = output,
             dsp = state.dsp,
             isFloat = config.encoding == C.ENCODING_PCM_FLOAT,
             channels = channels,
-            bytesPerFrame = Util.getPcmFrameSize(config.encoding, channels)
+            bytesPerFrame = Util.getPcmFrameSize(config.encoding, channels),
+            equalizerDsp = state.equalizerDsp
         )
     }
 
@@ -54,7 +56,8 @@ internal class TrackGainAudioOutput(
     private val dsp: TrackGainDsp,
     private val isFloat: Boolean,
     private val channels: Int,
-    private val bytesPerFrame: Int
+    private val bytesPerFrame: Int,
+    private val equalizerDsp: EqualizerDsp
 ) : AudioOutput {
 
     private var scratch = FloatArray(0)
@@ -70,7 +73,7 @@ internal class TrackGainAudioOutput(
         if (!retry) {
             clearPending()
             val frames = buffer.remaining() / bytesPerFrame
-            if (frames <= 0 || dsp.isPassThrough()) {
+            if (frames <= 0 || (dsp.isPassThrough() && equalizerDsp.isPassThrough())) {
                 return delegate.write(buffer, encodedAccessUnitCount, presentationTimeUs)
             }
             prepareOwn(buffer, frames)
@@ -96,7 +99,12 @@ internal class TrackGainAudioOutput(
         if (own.capacity() < bytes) own = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val source = buffer.duplicate().order(buffer.order())
         PcmGainCodec.toFloat(source, frames, channels, isFloat, scratch)
-        dsp.process(scratch, frames, scratch)
+        if (!equalizerDsp.isPassThrough()) {
+            equalizerDsp.process(scratch, frames, scratch)
+        }
+        if (!dsp.isPassThrough()) {
+            dsp.process(scratch, frames, scratch)
+        }
         own.clear()
         PcmGainCodec.fromFloat(scratch, frames, channels, isFloat, own)
         own.flip()
@@ -110,6 +118,7 @@ internal class TrackGainAudioOutput(
     override fun flush() {
         clearPending()
         dsp.flush()
+        equalizerDsp.flush()
         delegate.flush()
     }
 

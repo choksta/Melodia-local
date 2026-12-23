@@ -124,7 +124,8 @@ import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.track.LocalCurrentAccountPlatform
 import com.lin0721.linmusic.desktop.ui.track.DangerColor
 import com.lin0721.linmusic.core.source.MusicPlatform
-import com.lin0721.linmusic.feature.library.ui.KUGOU_RECENT_PLAYLIST_ID
+import com.lin0721.linmusic.core.platform.PlatformSpecialIds
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.feature.library.ui.LibraryFilter
 import com.lin0721.linmusic.feature.library.ui.LibraryItem
 import com.lin0721.linmusic.feature.library.ui.LibraryItemType
@@ -718,7 +719,7 @@ internal fun rememberLibraryItemHandlers(
 
     editingItem?.let { item ->
         val entityId = item.entityId.ifBlank { item.id }
-        if (entityId != KUGOU_RECENT_PLAYLIST_ID && (entityId.toLongOrNull() != null || entityId.contains(':'))) {
+        if (PlatformSpecialIds.recentPlaylistPlatformOf(entityId) == null && (entityId.toLongOrNull() != null || entityId.contains(':'))) {
             EditPlaylistDialog(
                 initialName = item.title,
                 initialDescription = "",
@@ -738,7 +739,7 @@ internal fun rememberLibraryItemHandlers(
 
     deletingItem?.let { item ->
         val entityId = item.entityId.ifBlank { item.id }
-        if (entityId != KUGOU_RECENT_PLAYLIST_ID) {
+        if (PlatformSpecialIds.recentPlaylistPlatformOf(entityId) == null) {
             DesktopDialog(
                 title = S.library.deletePlaylistTitle,
                 onDismiss = { deletingItem = null },
@@ -906,8 +907,10 @@ private fun LibraryItemMenu(
     onDismiss: () -> Unit
 ) {
     val navigator = LocalDesktopNavigator.current
-    val isKugouRecent = item.entityId == KUGOU_RECENT_PLAYLIST_ID || item.id == KUGOU_RECENT_PLAYLIST_ID
+    val isSpecialRecent = PlatformSpecialIds.recentPlaylistPlatformOf(item.entityId) != null ||
+        PlatformSpecialIds.recentPlaylistPlatformOf(item.id) != null
     val isNetease = item.platform == MusicPlatform.NETEASE
+    val isQq = item.platform == MusicPlatform.QQ
     DesktopMenu(expanded = expanded, onDismiss = onDismiss, offset = offset) {
         MenuItem(S.playlist.playDesc, icon = MelodiaIcons.Play, onClick = {
             onDismiss()
@@ -917,13 +920,13 @@ private fun LibraryItemMenu(
             onDismiss()
             viewModel.addLibraryItemToPlayNext(item)
         })
-        if (item.type != LibraryItemType.ARTIST && isNetease && !isKugouRecent) {
+        if (item.type != LibraryItemType.ARTIST && (isNetease || isQq) && !isSpecialRecent) {
             DownloadQualitySubMenu(
                 onDismissParent = onDismiss,
                 onSelectQuality = { level -> viewModel.downloadLibraryItem(item, level) }
             )
         }
-        if (item.isOwnedByMe && !item.isLikedSongs && !isKugouRecent && item.type == LibraryItemType.PLAYLIST) {
+        if (item.isOwnedByMe && !item.isLikedSongs && !isSpecialRecent && item.type == LibraryItemType.PLAYLIST) {
             MenuItem(S.playlist.editPlaylistInfoTitle, icon = MelodiaIcons.Edit, onClick = {
                 onDismiss()
                 onEdit()
@@ -952,7 +955,7 @@ private fun LibraryItemMenu(
                 }
             )
         }
-        if (!item.isLikedSongs && !isKugouRecent && (isNetease || item.type != LibraryItemType.ALBUM)) {
+        if (!item.isLikedSongs && !isSpecialRecent && (isNetease || isQq || item.type != LibraryItemType.ALBUM)) {
             MenuDivider()
             val isOwned = item.isOwnedByMe && item.type == LibraryItemType.PLAYLIST
             MenuItem(
@@ -1050,7 +1053,8 @@ private fun LibraryRow(item: LibraryItem, onClick: () -> Unit) {
             48.dp,
             modifier = Modifier.libraryCoverElement(item.id),
             shape = coverShape(item),
-            overlayLikedHeart = item.overlayLikedHeart
+            overlayLikedHeart = item.overlayLikedHeart,
+            overlayRankIcon = item.overlayRankIcon
         )
         Column(Modifier.padding(start = 12.dp)) {
             Text(
@@ -1069,10 +1073,10 @@ private fun LibraryRow(item: LibraryItem, onClick: () -> Unit) {
 @Composable
 private fun LibraryCompactRow(item: LibraryItem, onClick: () -> Unit) {
     val isPureLocal = LocalPureLocalMode.current
-    val showKugouBadge = !isPureLocal && !item.isLocal && !item.isCloud &&
-        item.platform == MusicPlatform.KUGOU &&
+    val showPlatformBadge = !isPureLocal && !item.isLocal && !item.isCloud &&
+        item.platform.usesPlatformRepository &&
         item.platform != LocalCurrentAccountPlatform.current &&
-        LocalDesktopNavigator.current.isKugouEnabled
+        item.platform in LocalDesktopNavigator.current.enabledPlatforms
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(36.dp).clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick).padding(horizontal = 8.dp),
@@ -1096,9 +1100,9 @@ private fun LibraryCompactRow(item: LibraryItem, onClick: () -> Unit) {
             Spacer(Modifier.width(LocalBadgeSpacing))
             LocalPlaylistBadge()
         } else {
-            if (showKugouBadge) {
+            if (showPlatformBadge) {
                 Spacer(Modifier.width(LocalBadgeSpacing))
-                KugouItemBadge()
+                PlatformItemBadge(item.platform)
             }
             Text(" · ${typeLabel(item.type)}", color = DesktopColors.TextGray, fontSize = 13.sp, maxLines = 1, softWrap = false)
         }
@@ -1131,7 +1135,8 @@ private fun LibraryCoverTile(item: LibraryItem, onClick: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().aspectRatio(1f).libraryCoverElement(item.id),
                 shape = shape,
                 requestSize = GridCoverRequestSize,
-                overlayLikedHeart = item.overlayLikedHeart
+                overlayLikedHeart = item.overlayLikedHeart,
+                overlayRankIcon = item.overlayRankIcon
             )
         }
     }
@@ -1146,7 +1151,8 @@ private fun LibraryCard(item: LibraryItem, onClick: () -> Unit) {
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).libraryCoverElement(item.id),
             shape = coverShape(item),
             requestSize = GridCoverRequestSize,
-            overlayLikedHeart = item.overlayLikedHeart
+            overlayLikedHeart = item.overlayLikedHeart,
+            overlayRankIcon = item.overlayRankIcon
         )
         Text(
             item.title,
@@ -1189,10 +1195,10 @@ internal fun LibraryItemTooltipCard(item: LibraryItem) {
 @Composable
 internal fun LibrarySubtitle(item: LibraryItem, lineHeight: TextUnit = TextUnit.Unspecified) {
     val isPureLocal = LocalPureLocalMode.current
-    val showKugouBadge = !isPureLocal && !item.isLocal && !item.isCloud &&
-        item.platform == MusicPlatform.KUGOU &&
+    val showPlatformBadge = !isPureLocal && !item.isLocal && !item.isCloud &&
+        item.platform.usesPlatformRepository &&
         item.platform != LocalCurrentAccountPlatform.current &&
-        LocalDesktopNavigator.current.isKugouEnabled
+        item.platform in LocalDesktopNavigator.current.enabledPlatforms
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (item.isPinned) {
             Icon(MelodiaIcons.PushPin, S.library.pinnedDesc, tint = DesktopColors.Accent, modifier = Modifier.size(13.dp))
@@ -1202,8 +1208,8 @@ internal fun LibrarySubtitle(item: LibraryItem, lineHeight: TextUnit = TextUnit.
             if (item.isLocal) {
                 LocalPlaylistBadge()
                 Spacer(Modifier.width(LocalBadgeSpacing))
-            } else if (showKugouBadge) {
-                KugouItemBadge()
+            } else if (showPlatformBadge) {
+                PlatformItemBadge(item.platform)
                 Spacer(Modifier.width(LocalBadgeSpacing))
             }
         }

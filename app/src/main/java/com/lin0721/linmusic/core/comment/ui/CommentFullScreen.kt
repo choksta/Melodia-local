@@ -192,7 +192,7 @@ fun CommentFullScreen(
                                     comment = comment,
                                     isLikeClickable = commentsState.canLike,
                                     allowReply = !commentsState.readOnly && commentsState.canReply,
-                                    supportsFloor = !commentsState.readOnly && commentsState.supportsFloor,
+                                    supportsFloor = commentsState.supportsFloor,
                                     onLikeClick = { onLikeComment(comment) },
                                     onUserClick = onUserClick,
                                     onReplyClick = {
@@ -206,7 +206,7 @@ fun CommentFullScreen(
                                         }
                                     },
                                     onExpandFloorClick = { onExpandFloor(comment) },
-                                    onDeleteClick = if (commentsState.canDelete && currentUserId != null && currentUserId > 0L && comment.user.userId == currentUserId) {
+                                    onDeleteClick = if (commentsState.canDeleteComment(comment, currentUserId)) {
                                         { onDeleteClick(comment) }
                                     } else null
                                 )

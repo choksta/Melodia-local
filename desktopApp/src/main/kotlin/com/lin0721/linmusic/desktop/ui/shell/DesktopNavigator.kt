@@ -5,6 +5,7 @@ import androidx.compose.runtime.compositionLocalOf
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.player.QueueSourceDestination
 import com.lin0721.linmusic.core.deeplink.SongLinkTarget
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.share.ShareCardKind
 import com.lin0721.linmusic.core.share.ShareCollectionKind
 import com.lin0721.linmusic.core.source.MusicPlatform
@@ -19,6 +20,11 @@ class DesktopNavigator(
     val isLoggedIn: Boolean,
     val isKugouLoggedIn: Boolean = false,
     val isKugouEnabled: Boolean = false,
+    val enabledPlatforms: Set<MusicPlatform> = if (isKugouEnabled) setOf(MusicPlatform.NETEASE, MusicPlatform.KUGOU) else setOf(MusicPlatform.NETEASE),
+    val loggedInPlatforms: Set<MusicPlatform> = buildSet {
+        if (isLoggedIn) add(MusicPlatform.NETEASE)
+        if (isKugouLoggedIn) add(MusicPlatform.KUGOU)
+    },
     val browsePlatform: MusicPlatform = MusicPlatform.NETEASE,
     val openArtist: (id: Long, name: String) -> Unit,
     val openArtistEntity: (entityId: String, name: String) -> Unit = { _, _ -> },
@@ -33,6 +39,9 @@ class DesktopNavigator(
     val openPodcastCategory: (id: Long, name: String) -> Unit,
     val openLogin: () -> Unit,
     val openKugouLogin: () -> Unit = {},
+    val openPlatformLogin: (MusicPlatform) -> Unit = { platform ->
+        if (platform == MusicPlatform.NETEASE) openLogin() else openKugouLogin()
+    },
     // 下载音质跟随播放音质设置
     val downloadLevel: String,
     // 新建歌单对话框里隐私开关的初始值
@@ -58,10 +67,14 @@ class DesktopNavigator(
     val openLocalPlaylist: (id: Long, name: String) -> Unit = { _, _ -> },
     val openHome: () -> Unit = {},
     val openDailyRecommend: () -> Unit = {},
-    val openCoverPreview: (url: String?, title: String, sourceBounds: CoverPreviewBounds?) -> Unit = { _, _, _ -> }
+    val openCoverPreview: (url: String?, title: String, sourceBounds: CoverPreviewBounds?) -> Unit = { _, _, _ -> },
+    val openSettings: (category: String?) -> Unit = {}
 ) {
     val isListenTogetherOpen: Boolean get() = checkListenTogetherOpen()
-    val hasCloudAccount: Boolean get() = isLoggedIn || (isKugouEnabled && isKugouLoggedIn)
+    fun isPlatformReady(platform: MusicPlatform): Boolean =
+        platform in enabledPlatforms && platform in loggedInPlatforms
+    val hasCloudAccount: Boolean
+        get() = isLoggedIn || (enabledPlatforms intersect loggedInPlatforms).any { it.usesPlatformRepository }
 }
 
 val LocalDesktopNavigator = compositionLocalOf<DesktopNavigator> {

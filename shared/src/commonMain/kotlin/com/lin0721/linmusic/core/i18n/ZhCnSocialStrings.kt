@@ -36,6 +36,7 @@ private val ZhCnProfileStrings: ProfileStrings = object : ProfileStrings {
     override val errorFetchFollowers = "获取粉丝列表失败"
     override val errorFetchProfile = "获取用户信息失败"
     override val kugouNoAccountTitle = "未登录酷狗账号"
+    override val qqNoAccountTitle = "未登录 QQ 音乐账号"
     override val toastFollowSuccess = "关注成功"
     override val toastUnfollowSuccess = "已取消关注"
     override val toastFollowFailed = "关注失败"
@@ -58,8 +59,8 @@ private val ZhCnProfileStrings: ProfileStrings = object : ProfileStrings {
 private val ZhCnListenDataStrings: ListenDataStrings = object : ListenDataStrings {
     override val title = "听歌数据"
     override val tabToday = "今日"
-    override val tabWeek = "本周"
-    override val tabMonth = "本月"
+    override val tabWeek = "周"
+    override val tabMonth = "月"
     override val tabYear = "年度"
     override val todayEmptyTitle = "今天还没有收听记录"
     override val todayEmptySubtitle = "听几首歌之后再回来看看"
@@ -68,8 +69,6 @@ private val ZhCnListenDataStrings: ListenDataStrings = object : ListenDataString
     override val collapseAction = "收起"
     override val yearEmptyTitle = "还没有历年收听记录"
     override val unitMinutes = "分钟"
-    override val listenDaysLabel = "听歌天数"
-    override val unitDays = "天"
     override val totalListeningLabel = "累计收听"
     override val unitHours = "小时"
     override val dailyDurationTitle = "每日时长"
@@ -85,6 +84,14 @@ private val ZhCnListenDataStrings: ListenDataStrings = object : ListenDataString
     override val friendsListeningTitle = "好友在听"
     override val yearlyStatsTitle = "历年收听"
     override val loadFailed = "加载失败，请稍后重试"
+    override val periodLastWeek = "上周"
+    override val periodLastMonth = "上月"
+    override val periodEmptyTitle = "这段时间没有收听记录"
+    override val periodEmptySubtitle = "听几首歌之后再回来看看"
+    override val prevPeriodDesc = "上一期"
+    override val nextPeriodDesc = "下一期"
+    override val dailyAverageLabel = "日均"
+    override val vsPreviousPeriodLabel = "比上一期"
 
     override val periodEarlyMorning = "凌晨"
     override val periodMorning = "早上"
@@ -99,12 +106,9 @@ private val ZhCnListenDataStrings: ListenDataStrings = object : ListenDataString
     override fun totalSongCount(count: Int) = "共 $count 首"
     override fun playCountText(count: Int) = "${count}次"
     override fun expandAllSongs(count: Int) = "展开全部 $count 首"
-    override fun periodListeningTitle(periodLabel: String) = "${periodLabel}收听"
-    override fun heardSongsSuffix(count: Int) = " · 听过 $count 首"
     override fun periodHighlightsTitle(periodLabel: String) = "${periodLabel}亮点"
     override fun dailyDetailTrailing(fullLabel: String, minutes: Int) = "$fullLabel · $minutes 分钟"
     override fun shortMinutes(minutes: Int) = "${minutes}分"
-    override fun periodShareTrailing(label: String, percent: Int) = "${label}占 $percent%"
     override fun podcastEpisodesCount(count: Int) = "$count 期节目"
     override fun friendSongPlayCount(songName: String, count: Int) = "$songName · 听了 $count 次"
     override fun yearStatSummary(playCount: Int, hoursText: String) = "$playCount 首 · $hoursText 小时"
@@ -121,6 +125,26 @@ private val ZhCnListenDataStrings: ListenDataStrings = object : ListenDataString
 
     override fun beyondPercentText(percent: String) = "超过了 $percent% 的用户"
     override fun monthDayDate(month: Int, day: Int) = "${month}月${day}日"
+    override fun periodDateRange(startMonth: Int, startDay: Int, endMonth: Int, endDay: Int) =
+        "$startMonth/$startDay – $endMonth/$endDay"
+    override fun periodDateRangeCrossYear(
+        startYear: Int,
+        startMonth: Int,
+        startDay: Int,
+        endYear: Int,
+        endMonth: Int,
+        endDay: Int
+    ) = "$startYear/$startMonth/$startDay – $endYear/$endMonth/$endDay"
+    override fun yearHeroTitle(year: Int) = "${year}年"
+    override fun vsPreviousYear(year: Int) = "比 ${year} 年"
+    override fun peakMoment(day: String, dayPart: String) = "${day}${dayPart}"
+    override fun heroPeakSentence(moment: String) = "你在 $moment 听得最多"
+    override fun heroAchievementSentence(title: String) = "你是「$title」"
+    override fun dailyStatement(listenDays: Int, peakDay: String, peakMinutes: Int) =
+        "听了 $listenDays 天，${peakDay}的 $peakMinutes 分钟最多"
+    override fun dayPartStatement(dayPart: String, percent: Int) = "${dayPart}占了你 $percent% 的收听时间"
+    override fun todayLatestSong(songName: String) = "最近一首是 $songName"
+    override fun yearBestStatement(year: Int, hoursText: String) = "$year 年是你听得最多的一年，共 $hoursText 小时"
 }
 
 private val ZhCnMessageStrings: MessageStrings = object : MessageStrings {

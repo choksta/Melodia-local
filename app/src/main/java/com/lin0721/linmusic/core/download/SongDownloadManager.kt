@@ -302,7 +302,8 @@ class SongDownloadManager(
         trackId = track.trackId,
         isPodcast = track.isPodcast,
         radioId = track.radioId,
-        kugouMeta = track.kugouMeta
+        kugouMeta = track.kugouMeta,
+        cloudFileId = track.cloudFileId
     )
 
     private fun buildRequest(
@@ -316,7 +317,8 @@ class SongDownloadManager(
                 track.songId, track.songName, track.artistName, level,
                 track.albumName, track.coverUrl, track.albumYear, batchTag, batchLabel, track.durationMs,
                 trackId = track.trackId, kugouMeta = track.kugouMeta,
-                isPodcast = track.isPodcast, radioId = track.radioId
+                isPodcast = track.isPodcast, radioId = track.radioId,
+                cloudFileId = track.cloudFileId
             )
         )
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

@@ -1,6 +1,6 @@
 package com.lin0721.linmusic.core.download.recognition
 
-private val LOSSLESS_EXTENSIONS = setOf("flac", "wav", "ape", "aiff", "aif", "wv")
+private val LOSSLESS_EXTENSIONS = setOf("flac", "wav", "ape", "aiff", "aif", "wv", "dsf", "dff")
 private val CONTAINER_AUDIO_EXTENSIONS = setOf("m4a", "mp4", "m4b", "m4r", "3gp")
 private val CONTAINER_CODEC_NAMES = setOf("mp4", "m4a", "x-m4a", "m4b", "m4r", "3gp", "3gpp", "octet-stream")
 private val DOLBY_CODECS = setOf("eac3", "eac3-joc", "ac3", "ac4", "truehd", "true-hd")
@@ -31,7 +31,7 @@ fun mapLosslessCodecToExtension(rawCodec: String?): String? {
     return when {
         codec == "flac" || codec == "x-flac" -> "flac"
         codec == "alac" || codec == "apple lossless" || codec == "tak" || codec == "tta" || codec == "mlp" -> "flac"
-        codec.startsWith("dsd") -> "flac"
+        codec.startsWith("dsd") || codec == "x-dsd" || codec == "dsf" || codec == "x-dsf" || codec == "dff" || codec == "x-dff" -> "flac"
         codec == "wav" || codec == "x-wav" || codec == "vnd.wave" || codec == "raw" -> "wav"
         codec == "pcm" || codec.startsWith("pcm_") || codec.startsWith("pcm-") -> "wav"
         codec == "ape" || codec == "monkeys_audio" || codec == "x-ape" -> "ape"

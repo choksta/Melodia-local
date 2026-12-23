@@ -1,14 +1,17 @@
 package com.lin0721.linmusic.core.comment.presentation
 
+import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.comment.ui.CommentsState
 import com.lin0721.linmusic.core.model.BeRepliedComment
 import com.lin0721.linmusic.core.model.CommentItem
 import com.lin0721.linmusic.core.model.CommentUser
 import com.lin0721.linmusic.core.preferences.FullPlayerCard
 import com.lin0721.linmusic.core.preferences.FullPlayerCardSetting
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.player.presentation.visibleInfoCards
 import com.lin0721.linmusic.feature.player.ui.PlayerSongDetailState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CommentFormatTest {
@@ -17,6 +20,25 @@ class CommentFormatTest {
 
     private fun success(hot: List<CommentItem>, normal: List<CommentItem>, total: Int = 10) =
         CommentsState.Success(hotComments = hot, comments = normal, total = total)
+
+    @Test
+    fun `评论账号按评论所在平台取`() {
+        val accounts = mapOf<MusicPlatform, StoredAccount?>(
+            MusicPlatform.KUGOU to StoredAccount(uid = 2L, platform = MusicPlatform.KUGOU),
+            MusicPlatform.QQ to StoredAccount(uid = 0L, platform = MusicPlatform.QQ, platformUid = "wx-id")
+        )
+        assertEquals(1L, commentViewerId(MusicPlatform.NETEASE, 1L, accounts))
+        assertEquals(2L, commentViewerId(MusicPlatform.KUGOU, 1L, accounts))
+        // 数字 id 为 0 仍视为已登录
+        assertEquals(0L, commentViewerId(MusicPlatform.QQ, null, accounts))
+    }
+
+    @Test
+    fun `平台未登录时不回落到网易云账号`() {
+        assertNull(commentViewerId(MusicPlatform.QQ, 1L, emptyMap()))
+        assertNull(commentViewerId(MusicPlatform.KUGOU, 1L, emptyMap()))
+        assertNull(commentViewerId(MusicPlatform.NETEASE, null, emptyMap()))
+    }
 
     @Test
     fun `点赞数按量级缩写`() {

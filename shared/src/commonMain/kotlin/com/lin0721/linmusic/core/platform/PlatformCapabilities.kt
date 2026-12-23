@@ -25,7 +25,9 @@ data class PlatformCapabilities(
     val supportsPlaylistSort: Boolean = false,
     val supportsLikeSync: Boolean = false,
     val supportsDownload: Boolean = false,
-    val supportsLyrics: Boolean = false
+    val supportsLyrics: Boolean = false,
+    val supportsFollowNewWorks: Boolean = false,
+    val supportsAlbumSubscribe: Boolean = false
 ) {
     companion object {
         private val NETEASE = PlatformCapabilities(
@@ -48,7 +50,8 @@ data class PlatformCapabilities(
             supportsPlaylistSort = true,
             supportsLikeSync = true,
             supportsDownload = true,
-            supportsLyrics = true
+            supportsLyrics = true,
+            supportsAlbumSubscribe = true
         )
 
         private val KUGOU = PlatformCapabilities(
@@ -71,15 +74,32 @@ data class PlatformCapabilities(
             supportsPlaylistSort = true,
             supportsLikeSync = true,
             supportsDownload = true,
-            supportsLyrics = true
+            supportsLyrics = true,
+            supportsFollowNewWorks = true
         )
 
         private val QQ = PlatformCapabilities(
             platform = MusicPlatform.QQ,
             supportsSearch = true,
             supportsPlayback = true,
+            supportsLogin = true,
+            supportsQrLogin = true,
+            supportsPhoneLogin = true,
+            supportsPersonalFm = true,
+            supportsDailyRecommend = true,
+            supportsCloudDisk = false,
+            supportsCommentRead = true,
+            supportsCommentSend = true,
+            supportsCommentDelete = true,
+            supportsPrivateMessage = false,
+            supportsPodcast = false,
+            supportsListenTogether = false,
+            supportsPlaylistCreateEdit = true,
+            supportsPlaylistSort = true,
+            supportsLikeSync = true,
+            supportsDownload = true,
             supportsLyrics = true,
-            supportsCommentRead = true
+            supportsAlbumSubscribe = true
         )
 
         private val KUWO = PlatformCapabilities(
@@ -118,3 +138,6 @@ data class PlatformCapabilities(
         }
     }
 }
+
+fun supportsAlbumSubscribe(platform: MusicPlatform): Boolean =
+    PlatformCapabilities.of(platform).supportsAlbumSubscribe

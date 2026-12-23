@@ -115,7 +115,8 @@ fun LibraryRail(
                                             RailCoverSize,
                                             modifier = Modifier.libraryCoverElement(item.id),
                                             shape = shape,
-                                            overlayLikedHeart = item.overlayLikedHeart
+                                            overlayLikedHeart = item.overlayLikedHeart,
+                                            overlayRankIcon = item.overlayRankIcon
                                         )
                                     }
                                 }

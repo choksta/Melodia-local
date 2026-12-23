@@ -1,7 +1,11 @@
 package com.lin0721.linmusic.desktop.player.mpv
 
 import com.lin0721.linmusic.core.player.R128Meter
+import com.lin0721.linmusic.core.player.equalizer.EqualizerPreamp
+import com.lin0721.linmusic.core.player.equalizer.EqualizerPresets
+import com.lin0721.linmusic.core.player.equalizer.EqualizerProfile
 import com.lin0721.linmusic.desktop.player.WavLoudness
+import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -154,7 +158,28 @@ class MpvGainFilterTest {
         assertEquals(12.0, deltaDb, 1.5)
     }
 
-    private suspend fun runPcmRender(input: File, output: File, gainDb: Double?) {
+    @Test
+    fun realMpvAppliesEqualizerFilterChain() = runBlocking {
+        requireLibMpv()
+        val input = writeSineWav("eq_in.wav", seconds = 2, amplitude = 16_000.0)
+        val output = File(dir, "eq_out.wav")
+        // 覆盖低架、峰值、高架、前级、曲目增益与限幅器，防止精简版 libmpv 漏编滤镜
+        val eqProfile = EqualizerProfile(
+            presetId = EqualizerPresets.CUSTOM_ID,
+            gains = listOf(6f, 0f, 6f, 0f, -6f)
+        )
+        runPcmRender(input, output, gainDb = -2.0, eqProfile = eqProfile, eqEnabled = true)
+        val (_, peak) = measureWavPeakAndLufs(output)
+        assertTrue("开启 EQ 后输出应有有效峰值，实际 $peak", peak > 0.01)
+    }
+
+    private suspend fun runPcmRender(
+        input: File,
+        output: File,
+        gainDb: Double?,
+        eqProfile: EqualizerProfile? = null,
+        eqEnabled: Boolean = false
+    ) {
         val ended = CompletableDeferred<Boolean>()
         val engine = MpvEngine(
             object : MpvEngine.Listener {
@@ -172,6 +197,7 @@ class MpvGainFilterTest {
             )
         )
         try {
+            engine.setEqualizer(eqEnabled, eqProfile)
             engine.setTrackGainFilter(gainDb)
             engine.load(input.absolutePath, 0L)
             assertEquals(false, withTimeoutOrNull(10_000) { ended.await() })
@@ -188,5 +214,132 @@ class MpvGainFilterTest {
             }
         }
         return list.toShortArray()
+    }
+
+    @Test
+    fun `无增益且 EQ 关闭或全平直时返回空串以移除滤镜`() {
+        assertEquals("", MpvGainFilter.buildAfSpec(gainDb = null, eqProfile = null, eqEnabled = false))
+        assertEquals(
+            "",
+            MpvGainFilter.buildAfSpec(
+                gainDb = null,
+                eqProfile = EqualizerProfile(EqualizerPresets.POP_ID, listOf(2f, 2f, 2f, 2f, 2f)),
+                eqEnabled = false
+            )
+        )
+        assertEquals(
+            "",
+            MpvGainFilter.buildAfSpec(
+                gainDb = null,
+                eqProfile = EqualizerProfile(EqualizerPresets.FLAT_ID, listOf(0f, 0f, 0f, 0f, 0f)),
+                eqEnabled = true
+            )
+        )
+    }
+
+    @Test
+    fun `仅曲目增益或 EQ 关闭时保持原有增益链`() {
+        val expected = "@mlgain:lavfi=[volume=-6.000dB,alimiter=limit=0.891:attack=5:release=100:level=disabled]"
+        assertEquals(expected, MpvGainFilter.buildAfSpec(-6.0))
+        assertEquals(
+            expected,
+            MpvGainFilter.buildAfSpec(
+                gainDb = -6.0,
+                eqProfile = EqualizerProfile(EqualizerPresets.ROCK_ID, listOf(4f, 2f, -1f, 2f, 4f)),
+                eqEnabled = false
+            )
+        )
+        assertEquals(
+            expected,
+            MpvGainFilter.buildAfSpec(
+                gainDb = -6.0,
+                eqProfile = EqualizerProfile(EqualizerPresets.FLAT_ID, listOf(0f, 0f, 0f, 0f, 0f)),
+                eqEnabled = true
+            )
+        )
+    }
+
+    @Test
+    fun `仅 EQ 时包含前级、非零频段与限幅器且省略零增益段`() {
+        val gains = listOf(6f, 0f, -3f, 0f, 4f)
+        val preampDb = EqualizerPreamp.preampDb(gains).toDouble()
+        val expectedPreamp = String.format(Locale.ROOT, "volume=%.3fdB", preampDb)
+
+        val spec = MpvGainFilter.buildAfSpec(
+            gainDb = null,
+            eqProfile = EqualizerProfile(EqualizerPresets.CUSTOM_ID, gains),
+            eqEnabled = true
+        )
+
+        assertEquals(
+            "@mlgain:lavfi=[$expectedPreamp,lowshelf=f=60:t=q:w=0.707:g=6.000,equalizer=f=910:t=q:w=0.9:g=-3.000,highshelf=f=14000:t=q:w=0.707:g=4.000,alimiter=limit=0.891:attack=5:release=100:level=disabled]",
+            spec
+        )
+        assertFalse(spec.contains("f=230"))
+        assertFalse(spec.contains("f=4000"))
+    }
+
+    @Test
+    fun `EQ 与曲目增益同时存在时按前级、EQ、曲目增益、限幅器顺序拼接`() {
+        val gains = listOf(3f, 1.5f, 0f, -2f, 1f)
+        val preampDb = EqualizerPreamp.preampDb(gains).toDouble()
+        val expectedPreamp = String.format(Locale.ROOT, "volume=%.3fdB", preampDb)
+
+        val spec = MpvGainFilter.buildAfSpec(
+            gainDb = -2.5,
+            eqProfile = EqualizerProfile(EqualizerPresets.CUSTOM_ID, gains),
+            eqEnabled = true
+        )
+
+        assertEquals(
+            "@mlgain:lavfi=[$expectedPreamp,lowshelf=f=60:t=q:w=0.707:g=3.000,equalizer=f=230:t=q:w=0.9:g=1.500,equalizer=f=4000:t=q:w=0.9:g=-2.000,highshelf=f=14000:t=q:w=0.707:g=1.000,volume=-2.500dB,alimiter=limit=0.891:attack=5:release=100:level=disabled]",
+            spec
+        )
+    }
+
+    @Test
+    fun `自定义频率与 Q 正确输出到 lavfi 并参与前级计算`() {
+        val gains = listOf(5f, 0f, 3f, 0f, -4f)
+        val frequencies = listOf(85, 300, 1200, 4500, 12500)
+        val qs = listOf(0.5f, 1.0f, 2.5f, 1.2f, 1.8f)
+        val preampDb = EqualizerPreamp.preampDb(gains, frequencies, qs).toDouble()
+        val expectedPreamp = String.format(Locale.ROOT, "volume=%.3fdB", preampDb)
+
+        val spec = MpvGainFilter.buildAfSpec(
+            gainDb = null,
+            eqProfile = EqualizerProfile(
+                presetId = EqualizerPresets.CUSTOM_ID,
+                gains = gains,
+                frequencies = frequencies,
+                qs = qs
+            ),
+            eqEnabled = true
+        )
+
+        assertEquals(
+            "@mlgain:lavfi=[$expectedPreamp,lowshelf=f=85:t=q:w=0.5:g=5.000,equalizer=f=1200:t=q:w=2.5:g=3.000,highshelf=f=12500:t=q:w=1.8:g=-4.000,alimiter=limit=0.891:attack=5:release=100:level=disabled]",
+            spec
+        )
+    }
+
+    @Test
+    fun `NaN、无穷大、越界与缺省长度参数均安全钳制`() {
+        val spec = MpvGainFilter.buildAfSpec(
+            gainDb = Double.NaN,
+            eqProfile = EqualizerProfile(
+                EqualizerPresets.CUSTOM_ID,
+                gains = listOf(Float.NaN, 25f, -30f, Float.POSITIVE_INFINITY),
+                frequencies = listOf(5, 50000),
+                qs = listOf(Float.NaN, 0.1f, 9f)
+            ),
+            eqEnabled = true
+        )
+
+        assertTrue(spec.startsWith("@mlgain:lavfi=["))
+        assertTrue(spec.contains("equalizer=f=17276:t=q:w=0.3:g=12.000"))
+        assertTrue(spec.contains("equalizer=f=18140:t=q:w=5:g=-12.000"))
+        assertTrue(spec.contains("volume=0.000dB,alimiter=limit=0.891:attack=5:release=100:level=disabled]"))
+        assertFalse(spec.contains("NaN"))
+        assertFalse(spec.contains("Infinity"))
     }
 }

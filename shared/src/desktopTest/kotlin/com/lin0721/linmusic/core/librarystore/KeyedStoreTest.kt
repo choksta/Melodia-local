@@ -6,19 +6,22 @@ import com.lin0721.linmusic.core.cache.FakeOnlineState
 import com.lin0721.linmusic.core.cache.MetadataCache
 import com.lin0721.linmusic.core.cache.testMetadataCache
 import com.lin0721.linmusic.core.network.AppError
-import com.lin0721.linmusic.core.preferences.PreferencesStores
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -372,19 +375,90 @@ class KeyedStoreTest {
         collector.cancel()
     }
 
+    // Unconfined 收集者在新数据发布的瞬间内联执行，稳定命中刷新收尾阶段
+    @Test
+    fun `新数据发布瞬间强制刷新会重新请求`() = runBlocking {
+        val fetchCount = AtomicInteger(0)
+        val gate = CompletableDeferred<Unit>()
+        val store = createStore(cache = null) { key ->
+            val n = fetchCount.incrementAndGet()
+            if (n == 1) gate.await()
+            Result.success(listOf("$key-v$n"))
+        }
+
+        val flow = store.observe("k")
+        val refreshed = async(Dispatchers.Unconfined) {
+            flow.first { it.data != null }
+            store.refresh("k", force = true)
+        }
+        gate.complete(Unit)
+
+        assertEquals(listOf("k-v2"), withTimeout(3_000L) { refreshed.await() }.getOrThrow())
+        assertEquals(listOf("k-v2"), flow.value.data)
+        assertEquals(2, fetchCount.get())
+    }
+
+    @Test
+    fun `新数据发布瞬间标脏会立即触发刷新`() = runBlocking {
+        val fetchCount = AtomicInteger(0)
+        val gate = CompletableDeferred<Unit>()
+        val store = createStore(cache = null) { key ->
+            val n = fetchCount.incrementAndGet()
+            if (n == 1) gate.await()
+            Result.success(listOf("$key-v$n"))
+        }
+
+        val flow = store.observe("k")
+        val collector = launch(Dispatchers.Unconfined) {
+            flow.collect { if (it.data == listOf("k-v1") && !it.isRefreshing) store.markDirty("k") }
+        }
+        gate.complete(Unit)
+
+        waitUntil { flow.value.data?.takeIf { it == listOf("k-v2") } }
+        collector.cancel()
+    }
+
+    @Test
+    fun `清空内存后旧请求收尾不影响新请求的合并`() = runBlocking {
+        val fetchCount = AtomicInteger(0)
+        val oldGate = CompletableDeferred<Unit>()
+        val newGate = CompletableDeferred<Unit>()
+        val store = createStore(cache = null) { key ->
+            val n = fetchCount.incrementAndGet()
+            if (n == 1) withContext(NonCancellable) { oldGate.await() } else newGate.await()
+            Result.success(listOf("$key-v$n"))
+        }
+
+        val oldRefresh = storeScope.launch { store.refresh("k") }
+        waitUntil { if (fetchCount.get() == 1) true else null }
+        store.clearMemory()
+        val newRefresh = storeScope.async { store.refresh("k") }
+        waitUntil { if (fetchCount.get() == 2) true else null }
+
+        oldGate.complete(Unit)
+        oldRefresh.join()
+        val joined = async(start = CoroutineStart.UNDISPATCHED) { store.refresh("k", force = true) }
+        newGate.complete(Unit)
+
+        assertEquals(listOf("k-v2"), newRefresh.await().getOrThrow())
+        assertEquals(listOf("k-v2"), joined.await().getOrThrow())
+        assertEquals(2, fetchCount.get())
+    }
+
     @Test
     fun `账号或主平台切换清空内存层并取消进行中的刷新`() = runBlocking {
-        val prefs = UserPreferences(PreferencesStores.get(File(dir, "user.preferences_pb")))
+        val prefs = UserPreferences(InMemoryPreferencesStore())
         prefs.upsertPlatformAccount(
             StoredAccount(uid = 100L, nickname = "A", platform = MusicPlatform.NETEASE),
             activate = true
         )
-        val coordinator = LibraryStoreCoordinator(prefs, storeScope)
-        delay(100)
+        val coordinator = testLibraryStoreCoordinator(prefs, storeScope)
         val gate = CompletableDeferred<Unit>()
+        val slowStarted = CompletableDeferred<Unit>()
         var cancelled = false
         val store = createStore(coordinator = coordinator) { key ->
             if (key == "slow") {
+                slowStarted.complete(Unit)
                 try {
                     gate.await()
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -398,7 +472,8 @@ class KeyedStoreTest {
         val fastFlow = store.observe("fast")
         waitUntil { fastFlow.value.data }
         val slowFlow = store.observe("slow")
-        waitUntil { if (slowFlow.value.isRefreshing) true else null }
+        // isRefreshing 先于请求执行发布，须等请求真正开始
+        withTimeout(3_000L) { slowStarted.await() }
 
         // 切换到另一个账号触发清空
         prefs.upsertPlatformAccount(

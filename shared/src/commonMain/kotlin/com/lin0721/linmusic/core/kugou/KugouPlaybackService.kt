@@ -46,6 +46,9 @@ class KugouPlaybackService(
 
     companion object {
         private const val AUTH_VERIFY_COOLDOWN_MS = 5 * 60_000L
+        private const val LEGACY_URL_CLIENT_VER = 11430
+        private const val SONG_TICKET_CLIENT_VER = 11561
+        private const val SONG_TICKET_MODULE_ID = 51
         private val PRIVILEGE_QUALITIES = listOf(
             "128", "320", "flac", "high", "viper_atmos", "viper_tape", "viper_clear", "super", "multitrack"
         )
@@ -181,8 +184,8 @@ class KugouPlaybackService(
             put(
                 "resource",
                 buildJsonObject {
-                    // 传 0 会被服务端判为反序列化失败（20010），无值时省略，同参考实现 undefined 不序列化
-                    albumAudioId?.takeIf { it > 0L }?.let { put("album_audio_id", it) }
+                    // 服务端按字符串反序列化，传数字会 20010；无值时省略，同参考实现 undefined 不序列化
+                    albumAudioId?.takeIf { it > 0L }?.let { put("album_audio_id", it.toString()) }
                     put("collect_list_id", "3")
                     put("collect_time", clientTimeMs)
                     put("hash", cleanHash)
@@ -258,15 +261,34 @@ class KugouPlaybackService(
     }
 
     // 对照 module/song_url.js：备选回退链路（/v5/url，clientver=11430，encryptKey）；参考实现传的 notSign 不被 request.js 识别，实际仍签名
+    // 取到单曲票据时改走 module/song_url_auth.js，免费听曲目非会员只有带票据才有明文直链
     suspend fun getSongUrlLegacy(
         hash: String,
         albumId: String? = null,
+        albumAudioId: Long? = null,
         quality: UnifiedAudioQuality = UnifiedAudioQuality.EXHIGH
     ): Result<KugouSongUrlResult> = runCatchingCancellable {
         config.ensureModeSynced()
         val cleanHash = hash.trim().lowercase()
         require(cleanHash.isNotEmpty()) { "缺少歌曲 hash" }
 
+        val ticket = fetchSongTicket(cleanHash, albumAudioId)
+        val result = requestSongUrlLegacy(cleanHash, albumId, albumAudioId, quality, ticket)
+        // 票据只放行免费音质，非会员请求高音质时服务端返回无链接，降到 128 重试
+        if (ticket != null && result.url.isBlank() && quality.kugouCode != UnifiedAudioQuality.STANDARD.kugouCode) {
+            requestSongUrlLegacy(cleanHash, albumId, albumAudioId, UnifiedAudioQuality.STANDARD, ticket)
+        } else {
+            result
+        }
+    }
+
+    private suspend fun requestSongUrlLegacy(
+        cleanHash: String,
+        albumId: String?,
+        albumAudioId: Long?,
+        quality: UnifiedAudioQuality,
+        ticket: KugouSongTicket?
+    ): KugouSongUrlResult {
         val device = deviceStore.getOrCreateDeviceIdentity()
         val isLite = config.mode.isLite
         val pageId = if (isLite) 967177915 else 151369488
@@ -276,41 +298,91 @@ class KugouPlaybackService(
         } else {
             "463467626,350369493,788954147"
         }
+        val clientVer = if (ticket != null) SONG_TICKET_CLIENT_VER else LEGACY_URL_CLIENT_VER
+        val baseParams = mapOf(
+            "album_id" to (albumId?.trim()?.toLongOrNull() ?: 0L),
+            "area_code" to 1,
+            "hash" to cleanHash,
+            "ssa_flag" to "is_fromtrack",
+            "version" to LEGACY_URL_CLIENT_VER,
+            "page_id" to pageId,
+            "quality" to quality.kugouCode,
+            "behavior" to "play",
+            "pid" to pid,
+            "cmd" to 26,
+            "pidversion" to 3001,
+            "ppage_id" to ppageId,
+            "cdnBackup" to 1,
+            "module" to "",
+            "clientver" to clientVer
+        )
+        val params = if (ticket != null) {
+            baseParams + mapOf(
+                "album_audio_id" to (albumAudioId?.takeIf { it > 0L } ?: 0L),
+                "auth" to ticket.auth,
+                "open_time" to ticket.openTime,
+                "module_id" to SONG_TICKET_MODULE_ID,
+                "need_m" to 0,
+                "need_ogg" to 0,
+                "ptype" to 0,
+                "mtype" to 0
+            )
+        } else {
+            baseParams + mapOf(
+                "album_audio_id" to 0L,
+                "IsFreePart" to 0
+            )
+        }
 
         val response = gatewayClient.executeRequest(
             KugouRequestOptions(
                 method = "GET",
                 url = "/v5/url",
-                params = mapOf(
-                    "album_id" to (albumId?.trim()?.toLongOrNull() ?: 0L),
-                    "area_code" to 1,
-                    "hash" to cleanHash,
-                    "ssa_flag" to "is_fromtrack",
-                    "version" to 11430,
-                    "page_id" to pageId,
-                    "quality" to quality.kugouCode,
-                    "album_audio_id" to 0L,
-                    "behavior" to "play",
-                    "pid" to pid,
-                    "cmd" to 26,
-                    "pidversion" to 3001,
-                    "IsFreePart" to 0,
-                    "ppage_id" to ppageId,
-                    "cdnBackup" to 1,
-                    "module" to "",
-                    "clientver" to 11430
-                ),
+                params = params,
                 headers = mapOf("x-router" to "trackercdn.kugou.com"),
                 encryptType = KugouEncryptType.ANDROID,
                 encryptKey = true,
-                overrideClientVer = 11430,
+                overrideClientVer = clientVer,
                 cookieOverrides = mapOf("dfid" to device.effectiveDfid)
             )
         )
         ensureBizSuccess(response, "酷狗备选直链获取失败")
         val body = response.bodyJson ?: throw AppError.NetworkError
-        parseSongUrlLegacyResponse(body, cleanHash, quality)
+        return parseSongUrlLegacyResponse(body, cleanHash, quality)
     }
+
+    // 对照 module/song_auth.js：用账号 auth 换单曲 auth 与 open_time，失败时退回无票据请求
+    private suspend fun fetchSongTicket(cleanHash: String, albumAudioId: Long?): KugouSongTicket? {
+        val userAuth = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
+            ?.credentials?.get("auth")
+            .orEmpty()
+        if (userAuth.isBlank()) return null
+        return runCatchingCancellable {
+            val response = gatewayClient.executeRequest(
+                KugouRequestOptions(
+                    method = "GET",
+                    url = "/v1/authorization",
+                    params = mapOf(
+                        "authorization" to userAuth,
+                        "module_id" to SONG_TICKET_MODULE_ID,
+                        "album_audio_id" to (albumAudioId?.takeIf { it > 0L } ?: 0L),
+                        "clientver" to SONG_TICKET_CLIENT_VER,
+                        "hash" to cleanHash
+                    ),
+                    headers = mapOf("x-router" to "trackercdngz.kugou.com"),
+                    encryptType = KugouEncryptType.ANDROID
+                )
+            )
+            ensureBizSuccess(response, "获取酷狗单曲播放票据失败")
+            val data = response.bodyJson?.get("data")?.jsonObjectOrNull()
+            val auth = data?.string("auth").orEmpty()
+            val openTime = data?.string("open_time").orEmpty()
+            if (auth.isBlank() || openTime.isBlank()) null else KugouSongTicket(auth, openTime)
+        }.onFailure { AppLogger.w(TAG, "获取酷狗单曲播放票据失败 hash=$cleanHash", it) }
+            .getOrNull()
+    }
+
+    private data class KugouSongTicket(val auth: String, val openTime: String)
 
     // 对照 module/audio.js：批量获取音频元数据（时长、码率、封面、album_audio_id 等）
     suspend fun getAudioMetadata(hashes: List<String>): Result<List<KugouAudioMetadataDto>> = runCatchingCancellable {

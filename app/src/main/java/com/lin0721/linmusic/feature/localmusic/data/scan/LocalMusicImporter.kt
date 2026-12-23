@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 private const val TAG = "LocalMusicImporter"
 
 private val AUDIO_EXTENSIONS = setOf(
-    "mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "ape", "wma", "aiff"
+    "mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "ape", "wma", "aiff", "dsf", "dff"
 )
 
 data class ImportResult(

@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import com.lin0721.linmusic.core.decrypt.EncryptedAudioDecryptor
+import com.lin0721.linmusic.core.decrypt.UnavailableAudioDecryptor
 import com.lin0721.linmusic.core.download.data.DownloadUrlResolver
 import com.lin0721.linmusic.core.download.recognition.DownloadRecognizer
 import com.lin0721.linmusic.core.player.PlatformPlaybackRouter
@@ -22,7 +24,8 @@ class DownloadWorkerFactory(
     private val queueGate: DownloadQueueGate,
     private val downloadRecognizer: DownloadRecognizer,
     private val urlResolver: DownloadUrlResolver,
-    private val platformPlaybackRouter: PlatformPlaybackRouter? = null
+    private val platformPlaybackRouter: PlatformPlaybackRouter? = null,
+    private val encryptedAudioDecryptor: EncryptedAudioDecryptor = UnavailableAudioDecryptor
 ) : WorkerFactory() {
 
     override fun createWorker(
@@ -42,7 +45,8 @@ class DownloadWorkerFactory(
             queueGate,
             downloadRecognizer,
             urlResolver,
-            platformPlaybackRouter
+            platformPlaybackRouter,
+            encryptedAudioDecryptor
         )
         else -> null
     }

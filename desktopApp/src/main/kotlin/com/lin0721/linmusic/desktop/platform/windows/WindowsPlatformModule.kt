@@ -2,11 +2,13 @@ package com.lin0721.linmusic.desktop.platform.windows
 
 import com.lin0721.linmusic.desktop.platform.AutoStartService
 import com.lin0721.linmusic.desktop.platform.BrowserLocator
+import com.lin0721.linmusic.desktop.platform.DisplayScaleService
 import com.lin0721.linmusic.desktop.platform.GlobalHotkeyService
 import com.lin0721.linmusic.desktop.platform.LoopbackCaptureService
 import com.lin0721.linmusic.desktop.platform.MediaSessionService
 import com.lin0721.linmusic.desktop.platform.TaskbarThumbnailService
 import com.lin0721.linmusic.desktop.platform.WindowEffects
+import com.lin0721.linmusic.desktop.platform.fallback.NoopDisplayScaleService
 import com.lin0721.linmusic.desktop.platform.windows.audio.WindowsLoopbackCaptureService
 import com.lin0721.linmusic.desktop.platform.windows.smtc.SmtcSession
 import com.lin0721.linmusic.desktop.platform.windows.taskbar.WindowsTaskbarThumbnail
@@ -22,6 +24,7 @@ val windowsPlatformModule = module {
     single<TaskbarThumbnailService> { WindowsTaskbarThumbnail(get()) }
     single<BrowserLocator> { BrowserLocator(::findEdge) }
     single<LoopbackCaptureService> { WindowsLoopbackCaptureService() }
+    single<DisplayScaleService> { NoopDisplayScaleService() }
 }
 
 // 系统自带的 Edge，按机器级、用户级安装位置依次查找

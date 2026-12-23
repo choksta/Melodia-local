@@ -10,7 +10,11 @@ plugins {
 kotlin {
     android {
         namespace = "com.lin0721.linmusic.shared"
-        compileSdk = 36
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 26
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)

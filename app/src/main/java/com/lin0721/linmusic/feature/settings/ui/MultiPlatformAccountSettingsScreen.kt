@@ -30,7 +30,9 @@ import com.lin0721.linmusic.core.ui.components.WebViewLoginScreen
 import com.lin0721.linmusic.core.ui.components.displayName
 import com.lin0721.linmusic.core.ui.components.rememberAccountSwitchController
 import com.lin0721.linmusic.core.kugou.KugouClientMode
-import com.lin0721.linmusic.core.ui.components.KugouLoginBottomSheet
+import com.lin0721.linmusic.core.platform.PlatformMessages
+import com.lin0721.linmusic.core.platform.hasPublicFallback
+import com.lin0721.linmusic.core.ui.components.PlatformLoginBottomSheet
 import com.lin0721.linmusic.core.ui.components.MelodiaButton
 import com.lin0721.linmusic.core.ui.components.MelodiaDragHandle
 import com.lin0721.linmusic.core.ui.components.MelodiaOutlinedButton
@@ -52,15 +54,25 @@ fun MultiPlatformAccountSettingsView(viewModel: SettingsViewModel) {
     val activeNetease by viewModel.activeNeteaseAccount.collectAsStateWithLifecycle()
     val kugouPlatformEnabled by viewModel.kugouPlatformEnabled.collectAsStateWithLifecycle()
     val kugouClientMode by viewModel.kugouClientMode.collectAsStateWithLifecycle()
+    val qqPlatformEnabled by viewModel.qqPlatformEnabled.collectAsStateWithLifecycle()
+    val enabledPlatforms = remember(kugouPlatformEnabled, qqPlatformEnabled) {
+        buildSet {
+            add(MusicPlatform.NETEASE)
+            if (kugouPlatformEnabled) add(MusicPlatform.KUGOU)
+            if (qqPlatformEnabled) add(MusicPlatform.QQ)
+        }
+    }
     val switchController = rememberAccountSwitchController()
 
     var showAddAccountPicker by remember { mutableStateOf(false) }
     var showNeteaseLoginSheet by remember { mutableStateOf(false) }
     var showNeteaseWebLogin by remember { mutableStateOf(false) }
-    var showKugouLoginSheet by remember { mutableStateOf(false) }
+    var loginSheetPlatform by remember { mutableStateOf<MusicPlatform?>(null) }
     var showModeSheet by remember { mutableStateOf(false) }
     val hasNeteaseAccount = allAccounts.any { it.platform == MusicPlatform.NETEASE }
-    val hasKugouAccount = allAccounts.any { it.platform == MusicPlatform.KUGOU }
+    val visibleAccounts = remember(allAccounts, enabledPlatforms) {
+        allAccounts.filter { !it.platform.hasPublicFallback || it.platform in enabledPlatforms }
+    }
 
     val localMode by viewModel.isLocalMode.collectAsStateWithLifecycle()
     val accountAbout = S.settingsDetail.accountAbout
@@ -71,7 +83,7 @@ fun MultiPlatformAccountSettingsView(viewModel: SettingsViewModel) {
         item {
             SettingsGroupCard(sectionTitles[0]) {
                 UnifiedAccountList(
-                    accounts = allAccounts,
+                    accounts = visibleAccounts,
                     currentAccountId = currentAccountId,
                     showGuestEntry = activeNetease == null,
                     onSelectAccount = switchController::requestAccount,
@@ -104,6 +116,13 @@ fun MultiPlatformAccountSettingsView(viewModel: SettingsViewModel) {
                     },
                     onClick = { showModeSheet = true }
                 )
+                HorizontalDivider(color = MelodiaColors.Divider)
+                SettingsSwitchRow(
+                    title = accountAbout.enableQqPlatformTitle,
+                    subtitle = accountAbout.enableQqPlatformSubtitle,
+                    checked = qqPlatformEnabled,
+                    onCheckedChange = viewModel::updateQqPlatformEnabled
+                )
             }
         }
     }
@@ -112,11 +131,15 @@ fun MultiPlatformAccountSettingsView(viewModel: SettingsViewModel) {
 
     if (showAddAccountPicker) {
         AddAccountPlatformSheet(
-            showKugou = kugouPlatformEnabled,
+            enabledPlatforms = enabledPlatforms,
             onDismiss = { showAddAccountPicker = false },
             onPick = { platform ->
                 showAddAccountPicker = false
-                if (platform == MusicPlatform.KUGOU) showKugouLoginSheet = true else showNeteaseLoginSheet = true
+                if (platform == MusicPlatform.NETEASE) {
+                    showNeteaseLoginSheet = true
+                } else {
+                    loginSheetPlatform = platform
+                }
             }
         )
     }
@@ -152,14 +175,20 @@ fun MultiPlatformAccountSettingsView(viewModel: SettingsViewModel) {
         }
     }
 
-    if (showKugouLoginSheet) {
-        KugouLoginBottomSheet(
-            onDismiss = { showKugouLoginSheet = false },
+    loginSheetPlatform?.let { platform ->
+        PlatformLoginBottomSheet(
+            platform = platform,
+            onDismiss = { loginSheetPlatform = null },
             onLoginSuccess = { account ->
-                showKugouLoginSheet = false
-                ToastManager.showToast(common.kugouLoggedInToast(account.nickname.ifBlank { account.effectivePlatformUid }))
+                loginSheetPlatform = null
+                ToastManager.showToast(
+                    PlatformMessages.platformLoggedInToast(
+                        platform = platform,
+                        name = account.nickname.ifBlank { account.effectivePlatformUid }
+                    )
+                )
             },
-            addAccount = hasKugouAccount
+            addAccount = allAccounts.any { it.platform == platform }
         )
     }
 

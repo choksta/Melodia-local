@@ -1,11 +1,15 @@
 package com.lin0721.linmusic.feature.player.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import com.lin0721.linmusic.core.aiguide.AiGuideTrack
+import org.koin.androidx.compose.koinViewModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -115,6 +119,10 @@ fun FullScreenLyricsView(
     onTrashFm: () -> Unit = {},
     coverage: LyricsOverlayCoverage? = null,
     isFullyEntered: () -> Boolean = { true },
+    aiGuideTrack: AiGuideTrack? = null,
+    initialShowAiGuide: Boolean = false,
+    aiGuideViewModel: AiGuideViewModel = koinViewModel(),
+    onOpenAiGuideSettings: () -> Unit = {},
     // 插件布局：替换整页内容，歌词列表与页面操作经 slots 交给布局
     pluginContent: (@Composable (LyricsPageSlots) -> Unit)? = null
 ) {
@@ -148,6 +156,7 @@ fun FullScreenLyricsView(
     val hasRoma = remember(lyrics) { hasSecondaryText(lyrics, "roma") }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
+    var showAiGuide by remember(initialShowAiGuide) { mutableStateOf(initialShowAiGuide) }
 
     val scheduleAutoHide: () -> Unit = {
         autoHideJob?.cancel()
@@ -426,11 +435,35 @@ fun FullScreenLyricsView(
                         onMoreClick = onMoreClick,
                         onDragDelta = { delta -> dragState.onHeaderDrag(delta) },
                         onDragStart = { dragState.onHeaderDragStart() },
-                        onDragRelease = { velocity -> dragState.handleDragRelease(velocity = velocity) }
+                        onDragRelease = { velocity -> dragState.handleDragRelease(velocity = velocity) },
+                        showAiGuide = showAiGuide,
+                        onToggleAiGuide = {
+                            showAiGuide = !showAiGuide
+                            revealControls()
+                        }
                     )
                 }
 
-                lyricsList(Modifier.fillMaxWidth().weight(1f))
+                val aiGuideEnterSpec = uiTween<Float>(200)
+                val aiGuideExitSpec = uiTween<Float>(160)
+                AnimatedContent(
+                    targetState = showAiGuide,
+                    transitionSpec = { fadeIn(aiGuideEnterSpec) togetherWith fadeOut(aiGuideExitSpec) },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    label = "lyrics_ai_guide_switch"
+                ) { showingGuide ->
+                    if (showingGuide) {
+                        AiGuideContent(
+                            track = aiGuideTrack,
+                            highlightColor = highlightColor,
+                            onOpenSettings = onOpenAiGuideSettings,
+                            viewModel = aiGuideViewModel,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        lyricsList(Modifier.fillMaxSize())
+                    }
+                }
 
                 AnimatedVisibility(
                     visible = areControlsVisible,

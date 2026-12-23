@@ -49,7 +49,8 @@ val downloadModule = module {
             queueGate = get(),
             downloadRecognizer = get(),
             urlResolver = get(),
-            platformPlaybackRouter = getOrNull()
+            platformPlaybackRouter = getOrNull(),
+            encryptedAudioDecryptor = get()
         )
     }
 

@@ -98,4 +98,29 @@ class UserPlaylistRepositoryTest {
         assertEquals(1001L, fakeApi.lastUserPlaylistRequest?.uid)
         assertEquals(50, fakeApi.lastUserPlaylistRequest?.limit)
     }
+
+    @Test
+    fun `getUserPlaylists 超过1000条时分页取全`() = runTest {
+        val total = 1205
+        val requests = mutableListOf<UserPlaylistRequest>()
+        val api = object : UserPlaylistApi {
+            override suspend fun getUserPlaylists(body: UserPlaylistRequest): UserPlaylistResponse {
+                requests += body
+                val end = minOf(body.offset + body.limit, total)
+                val items = (body.offset until end).map { UserPlaylist(id = it.toLong() + 1, name = "歌单$it") }
+                return UserPlaylistResponse(code = 200, playlist = items, more = end < total)
+            }
+
+            override suspend fun updatePlaylistOrder(body: PlaylistOrderUpdateRequest) = PlaylistOrderUpdateResponse(code = 200)
+            override suspend fun topPlaylist(body: PlaylistTopRequest) = PlaylistTopResponse(code = 200)
+            override suspend fun cancelTopPlaylist(body: PlaylistTopRequest) = PlaylistTopResponse(code = 200)
+        }
+
+        val result = UserPlaylistRepositoryImpl(api, testOfflineFallback()).getUserPlaylists(1001L).first()
+
+        assertTrue(result.isSuccess)
+        assertEquals(total, result.getOrNull()?.size)
+        assertEquals(listOf(0, 500, 1000), requests.map { it.offset })
+        assertTrue(requests.all { it.limit == USER_PLAYLIST_PAGE_SIZE })
+    }
 }

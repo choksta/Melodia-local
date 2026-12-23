@@ -201,6 +201,10 @@ class KugouPlaybackServiceTest {
         val newBody = json.parseToJsonElement(reqNew.body.readUtf8()).jsonObject
         val trackerParam = newBody["tracker_param"]!!.jsonObject
         assertEquals(expectedTrackerKey, trackerParam["key"]!!.jsonPrimitive.content)
+        // 服务端按字符串反序列化，数字会 20010
+        val aaidElement = newBody["resource"]!!.jsonObject["album_audio_id"]!!.jsonPrimitive
+        assertTrue(aaidElement.isString)
+        assertEquals("988834222", aaidElement.content)
 
         assertTrue(newRes.isFreeTrial)
         assertEquals("https://cdn.kugou.com/preview_trial.mp3", newRes.url)
@@ -209,7 +213,12 @@ class KugouPlaybackServiceTest {
         assertEquals(229_000L, newRes.durationMs)
         assertEquals(-11.5, newRes.volume ?: 0.0, 0.001)
 
-        // 测试备选 /v5/url
+        // 测试备选 /v5/url：先换单曲票据再带票据取直链
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"status":1,"error_code":0,"data":{"auth":"song_auth_xyz","open_time":1787673734}}"""
+            )
+        )
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 """
@@ -227,13 +236,27 @@ class KugouPlaybackServiceTest {
         val legacyRes = playbackService.getSongUrlLegacy(
             hash = hash,
             albumId = "215644565",
+            albumAudioId = 988834222L,
             quality = UnifiedAudioQuality.STANDARD
         ).getOrThrow()
+
+        val reqTicket = server.takeRequest()
+        assertEquals("/v1/authorization", reqTicket.requestUrl?.encodedPath)
+        assertEquals("trackercdngz.kugou.com", reqTicket.getHeader("x-router"))
+        assertEquals("kg_auth", reqTicket.requestUrl?.queryParameter("authorization"))
+        assertEquals("51", reqTicket.requestUrl?.queryParameter("module_id"))
+        assertEquals("988834222", reqTicket.requestUrl?.queryParameter("album_audio_id"))
+        assertEquals(hash.lowercase(), reqTicket.requestUrl?.queryParameter("hash"))
 
         val reqLegacy = server.takeRequest()
         assertEquals("/v5/url", reqLegacy.requestUrl?.encodedPath)
         assertEquals("trackercdn.kugou.com", reqLegacy.getHeader("x-router"))
-        assertEquals("11430", reqLegacy.requestUrl?.queryParameter("clientver"))
+        assertEquals("11561", reqLegacy.requestUrl?.queryParameter("clientver"))
+        assertEquals("song_auth_xyz", reqLegacy.requestUrl?.queryParameter("auth"))
+        assertEquals("1787673734", reqLegacy.requestUrl?.queryParameter("open_time"))
+        assertEquals("51", reqLegacy.requestUrl?.queryParameter("module_id"))
+        assertEquals("0", reqLegacy.requestUrl?.queryParameter("need_ogg"))
+        assertEquals("988834222", reqLegacy.requestUrl?.queryParameter("album_audio_id"))
         // notSignature = true
         // song_url.js 传的 notSign 不被 request.js 识别，参考实现实际会签名
         assertNotNull(reqLegacy.requestUrl?.queryParameter("signature"))
@@ -242,6 +265,50 @@ class KugouPlaybackServiceTest {
         assertFalse(legacyRes.isFreeTrial)
         assertEquals("https://trackercdn.kugou.com/full_song.mp3", legacyRes.url)
         assertEquals(UnifiedAudioQuality.STANDARD, legacyRes.unifiedQuality)
+    }
+
+    @Test
+    fun `getSongUrlLegacy 带票据请求高音质无链接时降到 128 重试，取票失败时退回无票据请求`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"status":1,"error_code":0,"data":{"auth":"song_auth_xyz","open_time":1787673734}}"""
+            )
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":2,"error_code":0}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"status":1,"quality":"128","extName":"mp3","url":["https://trackercdn.kugou.com/full_128.mp3"]}"""
+            )
+        )
+        val downgraded = playbackService.getSongUrlLegacy(
+            hash = "AA11",
+            quality = UnifiedAudioQuality.LOSSLESS
+        ).getOrThrow()
+        assertEquals("/v1/authorization", server.takeRequest().requestUrl?.encodedPath)
+        assertEquals("flac", server.takeRequest().requestUrl?.queryParameter("quality"))
+        val retry = server.takeRequest().requestUrl
+        assertEquals("128", retry?.queryParameter("quality"))
+        assertEquals("song_auth_xyz", retry?.queryParameter("auth"))
+        assertEquals("https://trackercdn.kugou.com/full_128.mp3", downgraded.url)
+        assertEquals(UnifiedAudioQuality.STANDARD, downgraded.unifiedQuality)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":0,"error_code":20028}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"status":1,"quality":"320","url":["https://trackercdn.kugou.com/full_320.mp3"]}"""
+            )
+        )
+        val noTicket = playbackService.getSongUrlLegacy(
+            hash = "AA11",
+            quality = UnifiedAudioQuality.EXHIGH
+        ).getOrThrow()
+        assertEquals("/v1/authorization", server.takeRequest().requestUrl?.encodedPath)
+        val plain = server.takeRequest().requestUrl
+        assertEquals("/v5/url", plain?.encodedPath)
+        assertEquals("11430", plain?.queryParameter("clientver"))
+        assertNull(plain?.queryParameter("auth"))
+        assertEquals("https://trackercdn.kugou.com/full_320.mp3", noTicket.url)
+        assertEquals(3 + 2, server.requestCount)
     }
 
     @Test

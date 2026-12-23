@@ -24,6 +24,7 @@ import com.lin0721.linmusic.core.network.OnlineStateProvider
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.KugouTrackMeta
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedAlbum
@@ -169,15 +170,17 @@ class PlatformDiscoverAndCloudRouterTest {
         val settings = SettingsPreferences(InMemoryPreferencesStore())
         val neteaseDiscover = FakeDiscoverRepo(MusicPlatform.NETEASE)
         val kugouDiscover = FakeDiscoverRepo(MusicPlatform.KUGOU)
-        val discoverRouter = PlatformDiscoverRouter(neteaseDiscover, kugouDiscover) {
-            settings.kugouPlatformEnabled.first()
-        }
+        val discoverRouter = PlatformDiscoverRouter(
+            repositories = mapOf(MusicPlatform.NETEASE to neteaseDiscover, MusicPlatform.KUGOU to kugouDiscover),
+            enablement = PlatformEnablement(settings)
+        )
 
         val neteaseCloud = FakeCloudRepo(MusicPlatform.NETEASE)
         val kugouCloud = FakeCloudRepo(MusicPlatform.KUGOU)
-        val cloudRouter = PlatformCloudRouter(neteaseCloud, kugouCloud) {
-            settings.kugouPlatformEnabled.first()
-        }
+        val cloudRouter = PlatformCloudRouter(
+            repositories = mapOf(MusicPlatform.NETEASE to neteaseCloud, MusicPlatform.KUGOU to kugouCloud),
+            enablement = PlatformEnablement(settings)
+        )
 
         val feedKg = discoverRouter.getDiscoverFeed(MusicPlatform.KUGOU).first().getOrThrow()
         assertEquals(MusicPlatform.KUGOU, feedKg.platform)
@@ -202,6 +205,29 @@ class PlatformDiscoverAndCloudRouterTest {
 
         val delRes = cloudRouter.deleteCloudTracks(MusicPlatform.KUGOU, cloudKg.tracks).first()
         assertTrue(delRes.isFailure)
+    }
+
+    @Test
+    fun `PlatformDiscoverRouter 与 PlatformCloudRouter 请求未注册平台时回退网易`() = runTest(scheduler) {
+        val neteaseDiscover = FakeDiscoverRepo(MusicPlatform.NETEASE)
+        val discoverRouter = PlatformDiscoverRouter(
+            repositories = mapOf(MusicPlatform.NETEASE to neteaseDiscover),
+            enablement = PlatformEnablement.AlwaysEnabled
+        )
+        val neteaseCloud = FakeCloudRepo(MusicPlatform.NETEASE)
+        val cloudRouter = PlatformCloudRouter(
+            repositories = mapOf(MusicPlatform.NETEASE to neteaseCloud),
+            enablement = PlatformEnablement.AlwaysEnabled
+        )
+
+        assertEquals(MusicPlatform.NETEASE, discoverRouter.resolveBrowsePlatform(MusicPlatform.QQ))
+        val feed = discoverRouter.getDiscoverFeed(MusicPlatform.QQ).first().getOrThrow()
+        assertEquals(MusicPlatform.NETEASE, feed.platform)
+        assertEquals(1, neteaseDiscover.feedCalls)
+
+        val cloud = cloudRouter.getCloudTracks(MusicPlatform.QQ).first().getOrThrow()
+        assertEquals(MusicPlatform.NETEASE, cloud.platform)
+        assertEquals(1, neteaseCloud.listCalls)
     }
 
     @Test
@@ -291,9 +317,10 @@ class PlatformDiscoverAndCloudRouterTest {
                 kugouTrack("FM_B", "酷狗FM2")
             )
         }
-        val discoverRouter = PlatformDiscoverRouter(FakeDiscoverRepo(MusicPlatform.NETEASE), kugouDiscover) {
-            settings.kugouPlatformEnabled.first()
-        }
+        val discoverRouter = PlatformDiscoverRouter(
+            repositories = mapOf(MusicPlatform.NETEASE to FakeDiscoverRepo(MusicPlatform.NETEASE), MusicPlatform.KUGOU to kugouDiscover),
+            enablement = PlatformEnablement(settings)
+        )
 
         val controller = PersonalFmController(
             scope = scope,
@@ -343,9 +370,10 @@ class PlatformDiscoverAndCloudRouterTest {
             rankTracks = listOf(kugouTrack("RANK_1", "热榜第一"))
             fmTracks = listOf(kugouTrack("KG_FM_1", "酷狗私人电台"))
         }
-        val discoverRouter = PlatformDiscoverRouter(FakeDiscoverRepo(MusicPlatform.NETEASE), kugouDiscover) {
-            settings.kugouPlatformEnabled.first()
-        }
+        val discoverRouter = PlatformDiscoverRouter(
+            repositories = mapOf(MusicPlatform.NETEASE to FakeDiscoverRepo(MusicPlatform.NETEASE), MusicPlatform.KUGOU to kugouDiscover),
+            enablement = PlatformEnablement(settings)
+        )
 
         val vm = trackVm { buildHomeViewModel(prefs, settings, playbackPrefs, player, discoverRouter) }
         advanceUntilIdle()
@@ -353,7 +381,7 @@ class PlatformDiscoverAndCloudRouterTest {
         val initialSuccess = vm.uiState.value as HomeUiState.Success
         assertEquals(MusicPlatform.NETEASE, initialSuccess.data.browsePlatform)
         assertEquals(MusicPlatform.NETEASE, vm.browsePlatform.value)
-        assertTrue(vm.isKugouEnabled.value)
+        assertTrue(MusicPlatform.KUGOU in vm.enabledPlatforms.value)
 
         // 切换到酷狗平台 -> 自动重新加载酷狗发现流
         prefs.setCurrentPlatform(MusicPlatform.KUGOU)
@@ -361,19 +389,19 @@ class PlatformDiscoverAndCloudRouterTest {
         val kgSuccess = vm.uiState.value as HomeUiState.Success
         assertEquals(MusicPlatform.KUGOU, vm.browsePlatform.value)
         assertEquals(MusicPlatform.KUGOU, kgSuccess.data.browsePlatform)
-        assertEquals(listOf("发现新歌"), kgSuccess.data.kugouDiscoverTracks.map { it.name })
-        assertEquals(listOf("酷狗日推"), kgSuccess.data.kugouDailySongs.map { it.track.name })
-        assertEquals(listOf("酷狗TOP500"), kgSuccess.data.kugouToplists.map { it.name })
+        assertEquals(listOf("发现新歌"), kgSuccess.data.platformState(MusicPlatform.KUGOU)!!.discoverTracks.map { it.name })
+        assertEquals(listOf("酷狗日推"), kgSuccess.data.platformState(MusicPlatform.KUGOU)!!.dailySongs.map { it.track.name })
+        assertEquals(listOf("酷狗TOP500"), kgSuccess.data.platformState(MusicPlatform.KUGOU)!!.toplists.map { it.name })
 
         vm.playDailySong(0)
         assertEquals(TrackId.kugou("DAILY_1"), player.queueCalls.last().items.single().trackId)
 
-        vm.playKugouDiscoverTrack(0)
+        vm.playPlatformDiscoverTrack(MusicPlatform.KUGOU, 0)
         assertEquals(TrackId.kugou("DISC_1"), player.queueCalls.last().items.single().trackId)
 
         vm.addUnifiedTrackToPlayNext(kugouTrack("DISC_NEXT", "下一首酷狗"))
 
-        vm.playKugouRank(kgSuccess.data.kugouToplists.single(), 0)
+        vm.playPlatformRank(kgSuccess.data.platformState(MusicPlatform.KUGOU)!!.toplists.single(), 0)
         advanceUntilIdle()
         assertEquals(TrackId.kugou("RANK_1"), player.queueCalls.last().items.single().trackId)
 
@@ -435,9 +463,10 @@ class PlatformDiscoverAndCloudRouterTest {
             quota = UnifiedCloudQuota(usedBytes = 3000L, maxBytes = 10000L, totalCount = 2)
         }
         val neteaseCloud = FakeCloudRepo(MusicPlatform.NETEASE)
-        val cloudRouter = PlatformCloudRouter(neteaseCloud, kugouCloud) {
-            settings.kugouPlatformEnabled.first()
-        }
+        val cloudRouter = PlatformCloudRouter(
+            repositories = mapOf(MusicPlatform.NETEASE to neteaseCloud, MusicPlatform.KUGOU to kugouCloud),
+            enablement = PlatformEnablement(settings)
+        )
 
         val holder = PlatformCloudStateHolder(
             cloudRouter = cloudRouter,

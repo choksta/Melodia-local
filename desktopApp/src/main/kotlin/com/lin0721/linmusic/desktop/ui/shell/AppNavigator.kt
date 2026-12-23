@@ -20,7 +20,13 @@ internal fun desktopNavigator(
     defaultPlaylistPrivate: Boolean,
     isKugouLoggedIn: Boolean = false,
     isKugouEnabled: Boolean = false,
-    browsePlatform: MusicPlatform = MusicPlatform.NETEASE
+    enabledPlatforms: Set<MusicPlatform> = if (isKugouEnabled) setOf(MusicPlatform.NETEASE, MusicPlatform.KUGOU) else setOf(MusicPlatform.NETEASE),
+    loggedInPlatforms: Set<MusicPlatform> = buildSet {
+        if (isLoggedIn) add(MusicPlatform.NETEASE)
+        if (isKugouLoggedIn) add(MusicPlatform.KUGOU)
+    },
+    browsePlatform: MusicPlatform = MusicPlatform.NETEASE,
+    onOpenSettings: (category: String?) -> Unit = {}
 ): DesktopNavigator = remember(
     state,
     deps,
@@ -29,7 +35,10 @@ internal fun desktopNavigator(
     defaultPlaylistPrivate,
     isKugouLoggedIn,
     isKugouEnabled,
-    browsePlatform
+    enabledPlatforms,
+    loggedInPlatforms,
+    browsePlatform,
+    onOpenSettings
 ) {
     val downloadAt: (Track, String) -> Unit = { track, level ->
         deps.downloader.enqueueSingle(
@@ -42,6 +51,8 @@ internal fun desktopNavigator(
         isLoggedIn = isLoggedIn,
         isKugouLoggedIn = isKugouLoggedIn,
         isKugouEnabled = isKugouEnabled,
+        enabledPlatforms = enabledPlatforms,
+        loggedInPlatforms = loggedInPlatforms,
         browsePlatform = browsePlatform,
         openArtist = { id, name -> state.navigate(DesktopRoute.Artist(id, name)) },
         openArtistEntity = state::openArtistEntity,
@@ -59,8 +70,17 @@ internal fun desktopNavigator(
         openPodcastCategory = { id, name -> state.navigate(DesktopRoute.PodcastCategory(id, name)) },
         openLogin = { state.showLogin = true },
         openKugouLogin = {
-            state.kugouLoginAddAccount = false
-            state.showKugouLogin = true
+            state.platformLoginAddAccount = false
+            state.platformLoginDialog = MusicPlatform.KUGOU
+        },
+        openPlatformLogin = { platform ->
+            if (platform == MusicPlatform.NETEASE) {
+                state.loginAddAccount = false
+                state.showLogin = true
+            } else {
+                state.platformLoginAddAccount = false
+                state.platformLoginDialog = platform
+            }
         },
         downloadLevel = downloadLevel,
         defaultPlaylistPrivate = defaultPlaylistPrivate,
@@ -85,6 +105,7 @@ internal fun desktopNavigator(
         openCloud = state::openCloud,
         openCoverPreview = { url, title, bounds ->
             if (!url.isNullOrBlank()) state.coverPreview = CoverPreviewRequest(url, title, bounds)
-        }
+        },
+        openSettings = onOpenSettings
     )
 }

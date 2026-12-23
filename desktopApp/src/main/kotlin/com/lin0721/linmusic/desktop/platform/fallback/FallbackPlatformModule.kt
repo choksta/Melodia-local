@@ -4,6 +4,7 @@ import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.desktop.platform.AutoStartService
 import com.lin0721.linmusic.desktop.platform.BorderlessFullscreenRestore
 import com.lin0721.linmusic.desktop.platform.BrowserLocator
+import com.lin0721.linmusic.desktop.platform.DisplayScaleService
 import com.lin0721.linmusic.desktop.platform.GlobalHotkeyService
 import com.lin0721.linmusic.desktop.platform.HotkeyAction
 import com.lin0721.linmusic.desktop.platform.HotkeyCombo
@@ -36,7 +37,10 @@ val fallbackPlatformModule = module {
     single<TaskbarThumbnailService> { NoopTaskbarThumbnail() }
     single<BrowserLocator> { BrowserLocator { null } }
     single<LoopbackCaptureService> { UnsupportedLoopbackCapture() }
+    single<DisplayScaleService> { NoopDisplayScaleService() }
 }
+
+internal class NoopDisplayScaleService : DisplayScaleService
 
 internal class UnsupportedLoopbackCapture : LoopbackCaptureService {
     override val isSupported: Boolean = false

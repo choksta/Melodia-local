@@ -23,6 +23,8 @@ interface SongLikeRepository {
 
     fun syncKugouLikedTracks(): Flow<Result<Set<TrackId>>> = flowOf(Result.success(emptySet()))
 
+    fun syncQqLikedTracks(): Flow<Result<Set<TrackId>>> = flowOf(Result.success(emptySet()))
+
     fun likeTrack(
         trackId: TrackId,
         like: Boolean,

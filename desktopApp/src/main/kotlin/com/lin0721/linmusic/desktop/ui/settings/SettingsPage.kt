@@ -45,6 +45,8 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.aiguide.AiGuideClient
+import com.lin0721.linmusic.core.aiguide.AiGuideConfigStore
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.auth.AccountSwitcher
 import com.lin0721.linmusic.core.auth.UserPreferences
@@ -58,6 +60,7 @@ import com.lin0721.linmusic.desktop.ui.library.LibrarySearchInput
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.feature.settings.ui.CommonSettingsViewModel
+import com.lin0721.linmusic.feature.settings.ui.EqualizerViewModel
 import com.lin0721.linmusic.feature.settings.ui.LxPluginSettingsViewModel
 import com.lin0721.linmusic.core.plugin.PluginRepository
 import com.lin0721.linmusic.core.source.MusicPlatform
@@ -83,10 +86,13 @@ fun SettingsPage(
     downloadScanner: DesktopDownloadFolderScanner,
     lanLink: LanLinkDesktopHost,
     modifier: Modifier = Modifier,
+    equalizer: EqualizerViewModel? = null,
     userPreferences: UserPreferences? = null,
     accountSwitcher: AccountSwitcher? = null,
+    aiGuideConfigStore: AiGuideConfigStore? = null,
+    aiGuideClient: AiGuideClient? = null,
     onOpenNeteaseLogin: (addAccount: Boolean) -> Unit = {},
-    onOpenKugouLogin: (addAccount: Boolean) -> Unit = {},
+    onOpenPlatformLogin: (platform: MusicPlatform, addAccount: Boolean) -> Unit = { _, _ -> },
     // SettingsCategory.name，从外部入口打开时定位到该分区
     focusCategory: String? = null,
     onFocusConsumed: () -> Unit = {}
@@ -111,10 +117,13 @@ fun SettingsPage(
         localLibrary = localLibrary,
         downloadScanner = downloadScanner,
         lanLink = lanLink,
+        equalizer = equalizer,
         userPreferences = userPreferences,
         accountSwitcher = accountSwitcher,
+        aiGuideConfigStore = aiGuideConfigStore,
+        aiGuideClient = aiGuideClient,
         onOpenNeteaseLogin = onOpenNeteaseLogin,
-        onOpenKugouLogin = onOpenKugouLogin
+        onOpenPlatformLogin = onOpenPlatformLogin
     )
     val entries = SettingsPlatformFilter.apply(allEntries, localMode = currentPlatform == MusicPlatform.LOCAL)
     var query by remember { mutableStateOf("") }

@@ -73,14 +73,105 @@ class QqLyricsClientTest {
         }
     }
 
+    @Test fun liveWordTimingWhenRequested() {
+        org.junit.Assume.assumeTrue(System.getenv("MELODIA_LIVE_QQ_TEST") == "1")
+        runTest {
+            val song = Track(id = 1, name = "又三郎", ar = listOf(Artist(name = "ヨルシカ")), dt = 227000)
+            val lines = QqLyricsClient().fetch(song)
+            assertTrue(lines.any { it.words.isNotEmpty() })
+        }
+    }
+
+    private fun MockWebServer.allSources() = QqLyricsClient(
+        OkHttpClient(), url("/musicu").toString(), url("/public").toString(), url("/suggest").toString()
+    )
+
+    private fun MockWebServer.liteUnavailable() {
+        enqueue(MockResponse().setBody("""{"search":{"code":2001}}"""))
+    }
+
+    private fun MockWebServer.suggest(items: String) {
+        enqueue(MockResponse().setBody("""{"code":0,"data":{"song":{"itemlist":[$items]}}}"""))
+    }
+
+    @Test fun ranksBeforeLimitingAndSkipsMalformedEntries() = runTest {
+        MockWebServer().use { server ->
+            server.liteUnavailable()
+            server.suggest("""
+                null, [], {"id":1,"name":"测试","singer":"翻唱"},
+                {"id":2,"name":"测试 (Live)","singer":"歌手"},
+                {"id":42,"name":"测试","singer":"歌手"}
+            """)
+            server.enqueue(MockResponse().setBody("""{"detail":{"code":0,"data":{"track_info":{"id":42,"title":"测试","interval":100,"album":null,"singer":[null,{"name":"歌手"}]}}}}"""))
+            server.enqueue(MockResponse().setBody("""{"detail":{"code":0,"data":{"track_info":null}}}"""))
+            server.enqueue(MockResponse().setBody("""{"lyric":{"code":0,"data":{"lyric":"${encrypt("[1000,1000]你好(1000,1000)")}"}}}"""))
+            assertEquals("你好", server.allSources().fetch(target).single().text)
+            repeat(2) { server.takeRequest() }
+            for (id in listOf(42, 2)) {
+                val detail = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["detail"]!!
+                assertEquals(id, detail.jsonObject["param"]!!.jsonObject["song_id"]!!.jsonPrimitive.int)
+            }
+        }
+    }
+
+    @Test fun mismatchedDetailFallsBackWithoutRepeatingIdAcrossKeywords() = runTest {
+        MockWebServer().use { server ->
+            repeat(2) { index ->
+                server.liteUnavailable()
+                server.suggest("""{"id":42},{"id":42}""")
+                if (index == 0) {
+                    server.enqueue(MockResponse().setBody("""{"detail":{"code":0,"data":{"track_info":{"id":43,"title":"测试","interval":100,"singer":[{"name":"歌手"}]}}}}"""))
+                }
+                server.enqueue(MockResponse().setBody("""{"code":0,"data":null}"""))
+            }
+            assertTrue(server.allSources().fetch(target).isEmpty())
+            assertEquals(7, server.requestCount)
+            val paths = List(7) { server.takeRequest().requestUrl!!.encodedPath }
+            assertEquals(listOf("/musicu", "/suggest", "/musicu", "/public", "/musicu", "/suggest", "/public"), paths)
+        }
+    }
+
+    @Test fun suggestionAndPublicErrorsAreNotCached() = runTest {
+        MockWebServer().use { server ->
+            val client = server.allSources()
+            repeat(2) {
+                server.liteUnavailable()
+                server.enqueue(MockResponse().setResponseCode(503))
+                server.enqueue(MockResponse().setResponseCode(500))
+                assertTrue(client.fetch(target).isEmpty())
+                assertEquals(3 * (it + 1), server.requestCount)
+            }
+        }
+    }
+
+    @Test fun suggestionUsesVerifiedTrackDetails() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"code":0,"search":{"code":2001}}"""))
+            server.enqueue(MockResponse().setBody("""{"code":0,"data":{"song":{"itemlist":[{"id":"42"}]}}}"""))
+            server.enqueue(MockResponse().setBody("""{"detail":{"code":0,"data":{"track_info":{"id":42,"title":"测试","interval":100,"singer":[{"name":"歌手"}]}}}}"""))
+            server.enqueue(MockResponse().setBody("""{"lyric":{"code":0,"data":{"lyric":"${encrypt("[1000,1000]你好(1000,1000)")}"}}}"""))
+            val client = QqLyricsClient(OkHttpClient(), server.url("/musicu").toString(), null, server.url("/suggest").toString())
+            assertEquals("你好", client.fetch(target).single().text)
+            server.takeRequest()
+            val fallback = server.takeRequest()
+            assertEquals("GET", fallback.method)
+            assertEquals("测试 歌手", fallback.requestUrl!!.queryParameter("key"))
+            server.takeRequest() // detail
+            val params = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["lyric"]!!.jsonObject["param"]!!.jsonObject
+            assertEquals(42, params["songID"]!!.jsonPrimitive.int)
+        }
+    }
+
     @Test fun litePermissionErrorFallsBackToPublicSearchWithNumericSongId() = runTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"code":0,"search":{"code":2001}}"""))
+            server.suggest("")
             server.enqueue(MockResponse().setBody("""{"code":0,"data":{"song":{"list":[{"songid":42,"songmid":"abc","songname":"测试","interval":100,"singer":[{"name":"歌手"}]}]}}}"""))
             server.enqueue(MockResponse().setBody("""{"lyric":{"code":0,"data":{"lyric":"${encrypt("[1000,1000]你好(1000,1000)")}"}}}"""))
-            val client = QqLyricsClient(OkHttpClient(), server.url("/musicu").toString(), server.url("/public").toString())
+            val client = server.allSources()
             assertEquals("你好", client.fetch(target).single().text)
             server.takeRequest()
+            assertEquals("/suggest", server.takeRequest().requestUrl!!.encodedPath)
             val fallback = server.takeRequest()
             assertEquals("GET", fallback.method)
             assertEquals("测试 歌手", fallback.requestUrl!!.queryParameter("w"))

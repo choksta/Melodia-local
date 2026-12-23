@@ -309,8 +309,22 @@ class LibraryViewModelStoreTest {
         }
 
         val vm1 = h.createVm()
-        val firstSuccess = waitUntil { vm1.uiState.value as? LibraryUiState.Success }
+        // 四路快照任一先到都会发 Success，需等歌单到齐且全部刷新结束，再建第二个 VM
+        val firstSuccess = waitUntil {
+            (vm1.uiState.value as? LibraryUiState.Success)?.takeIf { s -> s.allItems.any { it.id == "1" } }
+        }
         assertEquals(1, firstSuccess.allItems.count { it.id == "1" })
+        val accountId = com.lin0721.linmusic.core.platform.AccountId.netease(100L)
+        waitUntil {
+            with(h.libraryListStore) {
+                listOf(
+                    observeUserPlaylists(accountId).value.isRefreshing,
+                    observeFavoriteArtists(accountId).value.isRefreshing,
+                    observeCollectedAlbums(accountId).value.isRefreshing,
+                    observeUserSubcount(accountId).value.isRefreshing
+                ).none { it }.takeIf { it }
+            }
+        }
 
         val gate = CompletableDeferred<Result<List<UserPlaylist>>>()
         h.userPlaylistRepo.handler = { gate.await() }

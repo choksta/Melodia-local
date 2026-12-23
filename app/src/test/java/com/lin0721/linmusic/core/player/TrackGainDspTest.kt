@@ -206,7 +206,7 @@ class TrackGainDspTest {
         val dsp = newDsp()
         dsp.setGainImmediate(0.5f)
         val delegate = HalfWriteOutput()
-        val output = TrackGainAudioOutput(delegate, dsp, true, channels, channels * 4)
+        val output = TrackGainAudioOutput(delegate, dsp, true, channels, channels * 4, EqualizerDsp())
         val frames = 100
         val input = floatBuffer(frames, 0.8f).asReadOnlyBuffer().order(ByteOrder.nativeOrder())
         writeUntilDone(output, input)
@@ -221,7 +221,7 @@ class TrackGainDspTest {
         val dsp = newDsp()
         dsp.setGainImmediate(0.5f)
         val delegate = HalfWriteOutput()
-        val output = TrackGainAudioOutput(delegate, dsp, false, channels, channels * 2)
+        val output = TrackGainAudioOutput(delegate, dsp, false, channels, channels * 2, EqualizerDsp())
         val frames = 100
         val input = shortBuffer(frames, 16_000)
         writeUntilDone(output, input)
@@ -235,7 +235,7 @@ class TrackGainDspTest {
     fun `增益 1 时直接把原缓冲交给委托且字节不变`() {
         val dsp = newDsp()
         val delegate = HalfWriteOutput()
-        val output = TrackGainAudioOutput(delegate, dsp, false, channels, channels * 2)
+        val output = TrackGainAudioOutput(delegate, dsp, false, channels, channels * 2, EqualizerDsp())
         val input = shortBuffer(100, 12_345)
         val expected = ByteArray(input.remaining()).also { input.duplicate().get(it) }
         writeUntilDone(output, input)
@@ -248,7 +248,7 @@ class TrackGainDspTest {
         val dsp = newDsp()
         dsp.setGainImmediate(0.5f)
         val delegate = HalfWriteOutput()
-        val output = TrackGainAudioOutput(delegate, dsp, true, channels, channels * 4)
+        val output = TrackGainAudioOutput(delegate, dsp, true, channels, channels * 4, EqualizerDsp())
         val first = floatBuffer(50, 0.8f)
         writeUntilDone(output, first)
         val second = floatBuffer(50, 0.6f)
@@ -263,7 +263,7 @@ class TrackGainDspTest {
         val dsp = newDsp()
         dsp.setGainImmediate(LoudnessPolicy.amplitude(6.0).toFloat())
         val delegate = HalfWriteOutput()
-        val output = TrackGainAudioOutput(delegate, dsp, false, channels, channels * 2)
+        val output = TrackGainAudioOutput(delegate, dsp, false, channels, channels * 2, EqualizerDsp())
         writeUntilDone(output, shortBuffer(4_800, 32_767))
         val result = ByteBuffer.wrap(delegate.received.toByteArray()).order(ByteOrder.nativeOrder())
         var max = 0

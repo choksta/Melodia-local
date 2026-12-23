@@ -25,6 +25,10 @@ import java.util.Locale
 private const val TAG = "LocalAudioQuality"
 private const val CD_SAMPLE_RATE_MAX = 48_000
 
+private val DSD_MIME_TYPES = setOf(
+    "audio/dsf", "audio/x-dsf", "audio/dff", "audio/x-dff", "audio/dsd", "audio/x-dsd"
+)
+
 private val MIME_EXTENSION_MAP = mapOf(
     "audio/flac" to "flac",
     "audio/x-flac" to "flac",
@@ -51,7 +55,13 @@ private val MIME_EXTENSION_MAP = mapOf(
     "audio/ape" to "ape",
     "audio/x-ape" to "ape",
     "audio/x-wavpack" to "wv",
-    "audio/x-ms-wma" to "wma"
+    "audio/x-ms-wma" to "wma",
+    "audio/dsf" to "dsf",
+    "audio/x-dsf" to "dsf",
+    "audio/dff" to "dff",
+    "audio/x-dff" to "dff",
+    "audio/dsd" to "dsf",
+    "audio/x-dsd" to "dsf"
 )
 
 internal data class LocalAudioMetrics(
@@ -133,7 +143,7 @@ internal fun resolveLocalQualityLevel(
     val needContainerProbe = isContainerAudioExtension(ext) || isContainerMimeType(mimeType) || ext.isBlank()
     val extractor = if (needContainerProbe) probeExtractor() else ContainerAudioMetrics()
     val normalizedMime = mimeType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
-    val codec = extractor.codec ?: normalizedMime?.takeIf { it == "audio/alac" }
+    val codec = extractor.codec ?: normalizedMime?.takeIf { it == "audio/alac" || it in DSD_MIME_TYPES }
 
     val isLossless = mapLosslessCodecToExtension(codec) != null || (codec == null && isLosslessAudioExtension(ext))
     var bitrateKbps = initialBitrateKbps.takeIf { it > 0 } ?: extractor.bitrateKbps

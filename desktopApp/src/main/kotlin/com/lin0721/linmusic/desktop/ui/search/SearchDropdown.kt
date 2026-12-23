@@ -187,14 +187,16 @@ internal sealed interface DropdownRow {
     data object ClearHistory : DropdownRow
 }
 
-// 空输入列最近搜索；有输入时若有链接直达放首位，依次是“搜索xxx”、歌曲/歌手/专辑命中卡片、联想词
+// 空输入列最近搜索；有输入时若有链接直达放首位，依次是“搜索xxx”、歌曲/歌手/专辑命中卡片、联想词；本地模式不构建在线联想项
 internal fun buildRows(
     query: String,
     history: List<String>,
     hits: List<Track>,
     suggestions: List<SearchSuggestion>,
-    linkHit: SearchLinkHit? = null
+    linkHit: SearchLinkHit? = null,
+    isLocalMode: Boolean = false
 ): List<DropdownRow> {
+    if (isLocalMode) return emptyList()
     val rows = mutableListOf<DropdownRow>()
     var index = 0
     fun item(entry: DropdownEntry) = rows.add(DropdownRow.Item(entry, index++))
@@ -237,14 +239,23 @@ fun SearchDropdown(
     viewModel: SearchViewModel,
     onSearch: (String) -> Unit
 ) {
+    val currentPlatform by viewModel.currentPlatform.collectAsState()
     val input by viewModel.inputState.collectAsState()
     val history by viewModel.history.collectAsState()
     val navigator = LocalDesktopNavigator.current
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
 
-    val rows = remember(input, history) {
-        buildRows(input.query, history, input.currentSongHits, input.currentSuggestions, input.currentLinkHit)
+    val isLocalMode = currentPlatform == MusicPlatform.LOCAL
+    val rows = remember(isLocalMode, input, history) {
+        buildRows(
+            query = input.query,
+            history = history,
+            hits = input.currentSongHits,
+            suggestions = input.currentSuggestions,
+            linkHit = input.currentLinkHit,
+            isLocalMode = isLocalMode
+        )
     }
     val entries = remember(rows) { rows.filterIsInstance<DropdownRow.Item>().map { it.entry } }
     val visible = state.focused && rows.isNotEmpty()

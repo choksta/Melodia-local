@@ -87,8 +87,14 @@ class OnboardingViewModel(
         }
     }
 
-    // 酷狗登录弹层内部已完成写库与平台切换
-    fun onKugouLoggedIn() {
+    val qqPlatformEnabled: StateFlow<Boolean> = settingsPreferences.qqPlatformEnabled.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true
+    )
+
+    // 酷狗/QQ 登录弹层内部已完成写库与平台切换
+    fun onPlatformLoggedIn() {
         viewModelScope.launch { userPreferences.setOnboardingCompleted() }
     }
 }

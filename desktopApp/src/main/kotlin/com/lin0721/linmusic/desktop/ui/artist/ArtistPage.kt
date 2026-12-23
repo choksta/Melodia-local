@@ -76,10 +76,14 @@ import com.lin0721.linmusic.core.format.formatCompactCount
 import com.lin0721.linmusic.core.model.ArtistAlbum
 import com.lin0721.linmusic.core.model.ArtistInfo
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.platform.ExternalBrowsablePlatforms
+import com.lin0721.linmusic.core.platform.PlatformMessages
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.theme.paneBackdrop
 import com.lin0721.linmusic.desktop.ui.components.Cover
+import com.lin0721.linmusic.desktop.ui.components.TabBar
 import com.lin0721.linmusic.desktop.ui.components.DesktopTooltip
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
 import com.lin0721.linmusic.desktop.ui.components.uiSpring
@@ -192,8 +196,8 @@ private fun ArtistContent(
     val navigator = LocalDesktopNavigator.current
     val nowPlaying by controller.nowPlaying.collectAsState()
     val profile by viewModel.userProfile.collectAsState()
-    val kugouAccount by viewModel.kugouAccount.collectAsState()
-    val isKugouEnabled by viewModel.isKugouEnabled.collectAsState()
+    val platformAccounts by viewModel.platformAccounts.collectAsState()
+    val enabledPlatforms by viewModel.enabledPlatforms.collectAsState()
     val blockedIds by viewModel.blockedArtistIds.collectAsState()
     val likedSongIds by viewModel.likedSongIds.collectAsState()
     val collectState by viewModel.collectState.collectAsState()
@@ -201,12 +205,12 @@ private fun ArtistContent(
     val selection by viewModel.selection.collectAsState()
     val importState by viewModel.importState.collectAsState()
 
-    val isKugou = state.platform == MusicPlatform.KUGOU
-    val activeKugou = kugouAccount?.takeIf { isKugouEnabled }
-    val availableCreatePlatforms = remember(profile, activeKugou) {
+    val availableCreatePlatforms = remember(profile, platformAccounts, enabledPlatforms) {
         buildList {
             if (profile != null) add(MusicPlatform.NETEASE)
-            if (activeKugou != null) add(MusicPlatform.KUGOU)
+            ExternalBrowsablePlatforms.forEach { platform ->
+                if (platform in enabledPlatforms && platformAccounts[platform] != null) add(platform)
+            }
         }
     }
     val pageKey = state.artistEntityId.ifBlank { state.artist.id.toString() }
@@ -216,8 +220,9 @@ private fun ArtistContent(
     val songsShown = if (songSearch.active) songSearch.results else state.displaySongs
 
     val onToggleFollow = {
-        if (isKugou) {
-            if (activeKugou != null) viewModel.toggleFollow(state.artist.id) else navigator.showMessage(AppI18n.current.artist.toastLoginKugouFirst)
+        if (state.platform.usesPlatformRepository) {
+            if (state.platform in availableCreatePlatforms) viewModel.toggleFollow(state.artist.id)
+            else navigator.showMessage(PlatformMessages.loginPlatformFirstArtistToast(state.platform))
         } else {
             if (navigator.isLoggedIn) viewModel.toggleFollow(state.artist.id) else navigator.showMessage(AppI18n.current.artist.toastLoginRequired)
         }
@@ -328,7 +333,7 @@ private fun ArtistContent(
                                     onCreateImport = { showBatchCreate = true },
                                     onLike = viewModel::batchLike,
                                     onDownload = { level ->
-                                        if (isKugou) navigator.showMessage(AppI18n.current.desktop.artistKugouDownloadUnsupportedToast)
+                                        if (state.platform == MusicPlatform.KUGOU) navigator.showMessage(AppI18n.current.desktop.artistKugouDownloadUnsupportedToast)
                                         else viewModel.batchDownload(level)
                                     },
                                     onRemove = {},
@@ -584,10 +589,9 @@ private fun ArtistHeader(
                 .onSizeChanged { onBackdropHeightChanged(it.height) }
         ) {
             val backdrop = artist.cover.ifBlank { artist.avatar }
-            val isKugou = state.platform == MusicPlatform.KUGOU
             if (backdrop.isNotBlank()) {
                 AsyncImage(
-                    model = if (!isKugou && backdrop.startsWith("http") && !backdrop.contains("?")) "$backdrop?param=1200y600" else backdrop,
+                    model = if (state.platform == MusicPlatform.NETEASE && backdrop.startsWith("http") && !backdrop.contains("?")) "$backdrop?param=1200y600" else backdrop,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -609,8 +613,8 @@ private fun ArtistHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (isKugou) {
-                        PlatformBadge(MusicPlatform.KUGOU, Modifier.padding(start = 12.dp))
+                    if (state.platform != MusicPlatform.NETEASE) {
+                        PlatformBadge(state.platform, Modifier.padding(start = 12.dp))
                     }
                 }
                 val subtitle = listOfNotNull(
@@ -650,34 +654,6 @@ private fun HeaderButton(text: String, onClick: () -> Unit) {
         colors = ButtonDefaults.outlinedButtonColors(contentColor = DesktopColors.TextPrimary)
     ) {
         Text(text, fontSize = 14.sp)
-    }
-}
-
-@Composable
-internal fun <T> TabBar(
-    tabs: List<T>,
-    selected: T,
-    label: (T) -> String,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    small: Boolean = false
-) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        tabs.forEach { tab ->
-            val active = tab == selected
-            Box(
-                Modifier.clip(RoundedCornerShape(16.dp))
-                    .background(if (active) DesktopColors.TextPrimary else DesktopColors.Surface)
-                    .clickable { onSelect(tab) }
-                    .padding(horizontal = if (small) 12.dp else 16.dp, vertical = if (small) 4.dp else 6.dp)
-            ) {
-                Text(
-                    label(tab),
-                    color = if (active) DesktopColors.Pane else DesktopColors.TextPrimary,
-                    fontSize = if (small) 13.sp else 14.sp
-                )
-            }
-        }
     }
 }
 

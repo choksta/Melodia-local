@@ -402,8 +402,15 @@ class SongCollectDelegateTest {
             resourceProvider = testResourceProvider,
             externalStore = externalStore,
             externalSongLikes = ExternalSongLikes(externalStore, userPreferences) { emptyList() },
-            platformLibraryRouter = PlatformLibraryRouter(stubLib, kugouLib) { runBlocking { settings.kugouPlatformEnabled.first() } },
-            platformPlaylistRouter = PlatformPlaylistRouter(stubPl, kugouPlaylistRepo, externalStore) { runBlocking { settings.kugouPlatformEnabled.first() } },
+            platformLibraryRouter = PlatformLibraryRouter(
+                repositories = mapOf(MusicPlatform.NETEASE to stubLib, MusicPlatform.KUGOU to kugouLib),
+                enablement = com.lin0721.linmusic.core.platform.PlatformEnablement(settings)
+            ),
+            platformPlaylistRouter = PlatformPlaylistRouter(
+                repositories = mapOf(MusicPlatform.NETEASE to stubPl, MusicPlatform.KUGOU to kugouPlaylistRepo),
+                externalStore = externalStore,
+                enablement = com.lin0721.linmusic.core.platform.PlatformEnablement(settings)
+            ),
             settingsPreferences = settings
         )
 
@@ -542,8 +549,13 @@ class SongCollectDelegateTest {
                 resourceProvider = testResourceProvider,
                 externalStore = externalStore,
                 externalSongLikes = externalLikes,
-                platformLibraryRouter = PlatformLibraryRouter(kugouLib, kugouLib) { true },
-                platformPlaylistRouter = PlatformPlaylistRouter(kugouPlaylistRepo, kugouPlaylistRepo, externalStore) { true },
+                platformLibraryRouter = PlatformLibraryRouter(
+                    mapOf(MusicPlatform.NETEASE to kugouLib, MusicPlatform.KUGOU to kugouLib)
+                ),
+                platformPlaylistRouter = PlatformPlaylistRouter(
+                    repositories = mapOf(MusicPlatform.NETEASE to kugouPlaylistRepo, MusicPlatform.KUGOU to kugouPlaylistRepo),
+                    externalStore = externalStore
+                ),
                 settingsPreferences = settings
             )
 
@@ -613,5 +625,216 @@ class SongCollectDelegateTest {
         } finally {
             repoScope.cancel()
         }
+    }
+
+    @Test
+    fun `QQ曲目收藏走原路径且不调用平台歌单仓库`() = runBlocking {
+        SongCollectDelegate.clearCache()
+        val store = InMemoryPreferencesStore()
+        val userPreferences = UserPreferences(store)
+        val settings = SettingsPreferences(store)
+        userPreferences.saveUserProfile(UserProfile(uid = 9L, nickname = "网易用户", avatarUrl = ""))
+        userPreferences.setCurrentPlatform(MusicPlatform.NETEASE)
+
+        val externalStore = PlaylistExternalTrackStore(store)
+        val likeRepo = FakeSongLikeRepository()
+        val playlistRepo = FakePlaylistRepository()
+        var platformRepoCalls = 0
+        val stubPlatformPlaylistRepo = object : PlatformPlaylistRepository {
+            override fun getPlaylistDetail(playlistId: PlaylistId) = flowOf(Result.success(UnifiedPlaylist(id = playlistId, name = "")))
+            override fun loadMoreTracks(trackIds: List<TrackId>) = flowOf(Result.success(emptyList<UnifiedTrack>()))
+            override fun loadAllTracks(detail: UnifiedPlaylist) = flowOf(Result.success(emptyList<UnifiedTrack>()))
+            override fun createPlaylist(platform: MusicPlatform, name: String, isPrivate: Boolean) =
+                flowOf(Result.failure<UnifiedPlaylist>(UnsupportedOperationException()))
+            override fun subscribePlaylist(playlistId: PlaylistId, subscribe: Boolean) = flowOf(Result.success(Unit))
+            override fun addTracksToPlaylist(playlistId: PlaylistId, tracks: List<UnifiedTrack>): Flow<Result<Unit>> {
+                platformRepoCalls++
+                return flowOf(Result.success(Unit))
+            }
+            override fun removeTracksFromPlaylist(playlistId: PlaylistId, tracks: List<UnifiedTrack>): Flow<Result<Unit>> {
+                platformRepoCalls++
+                return flowOf(Result.success(Unit))
+            }
+            override fun renamePlaylist(playlistId: PlaylistId, name: String) = flowOf(Result.success(Unit))
+            override fun updateDescription(playlistId: PlaylistId, description: String) = flowOf(Result.success(Unit))
+            override fun deletePlaylist(playlistId: PlaylistId) = flowOf(Result.success(Unit))
+            override fun updatePlaylistCover(playlistId: PlaylistId, imageBytes: ByteArray) = flowOf(Result.success(""))
+            override fun sortPlaylistTracks(playlistId: PlaylistId, orderedTracks: List<UnifiedTrack>, listVer: Long) = flowOf(Result.success(Unit))
+        }
+        val delegate = SongCollectDelegate(
+            userPlaylistRepository = FakeUserPlaylistRepository(
+                listOf(UserPlaylist(id = 101L, name = "我喜欢的音乐", userId = 9L, specialType = UserPlaylist.SPECIAL_TYPE_LIKED))
+            ),
+            playlistRepository = playlistRepo,
+            songLikeRepository = likeRepo,
+            createPlaylistAndAddSongUseCase = CreatePlaylistAndAddSongUseCase(FakeCreateRepository(), playlistRepo, PlaylistMutationBus()),
+            userPreferences = userPreferences,
+            resourceProvider = testResourceProvider,
+            externalStore = externalStore,
+            externalSongLikes = ExternalSongLikes(externalStore, userPreferences) { emptyList() },
+            platformPlaylistRouter = PlatformPlaylistRouter(
+                repositories = mapOf(MusicPlatform.KUGOU to stubPlatformPlaylistRepo, MusicPlatform.QQ to stubPlatformPlaylistRepo),
+                externalStore = externalStore
+            ),
+            settingsPreferences = settings
+        )
+
+        val qqTrack = UnifiedTrack(id = TrackId.qq("001QQTEST"), name = "QQ测试曲")
+        val targetItem = PlaylistCollectItem(
+            playlistId = 202L,
+            playlistName = "网易歌单",
+            coverUrl = "",
+            isContains = true,
+            isInitiallyContains = false,
+            platform = MusicPlatform.NETEASE,
+            entityId = PlaylistId.netease(202L)
+        )
+        val toasts = mutableListOf<String>()
+        delegate.saveUnified(
+            track = qqTrack,
+            items = listOf(targetItem),
+            likedSongIds = emptySet(),
+            onToast = { toasts += it },
+            onLikedChanged = {},
+            silent = true
+        )
+
+        assertEquals(0, platformRepoCalls)
+        assertTrue(toasts.isEmpty())
+        assertEquals(listOf(qqTrack.id), externalStore.entriesOf(PlaylistId.netease(202L)).first().map { it.track.id })
+    }
+
+    @Test
+    fun `关闭酷狗开关时收藏提示禁用且不调用平台仓库`() = runBlocking {
+        SongCollectDelegate.clearCache()
+        val store = InMemoryPreferencesStore()
+        val userPreferences = UserPreferences(store)
+        val settings = SettingsPreferences(store)
+        settings.saveKugouPlatformEnabled(false)
+        userPreferences.upsertPlatformAccount(
+            StoredAccount(uid = 202L, nickname = "酷狗测试", avatarUrl = "", platform = MusicPlatform.KUGOU, platformUid = "202"),
+            activate = true
+        )
+        userPreferences.setCurrentPlatform(MusicPlatform.KUGOU)
+
+        val externalStore = PlaylistExternalTrackStore(store)
+        val playlistRepo = FakePlaylistRepository()
+        val delegate = SongCollectDelegate(
+            userPlaylistRepository = FakeUserPlaylistRepository(emptyList()),
+            playlistRepository = playlistRepo,
+            songLikeRepository = FakeSongLikeRepository(),
+            createPlaylistAndAddSongUseCase = CreatePlaylistAndAddSongUseCase(FakeCreateRepository(), playlistRepo, PlaylistMutationBus()),
+            userPreferences = userPreferences,
+            resourceProvider = testResourceProvider,
+            externalStore = externalStore,
+            externalSongLikes = ExternalSongLikes(externalStore, userPreferences) { emptyList() },
+            settingsPreferences = settings
+        )
+
+        val toasts = mutableListOf<String>()
+        delegate.prepareUnified(
+            track = UnifiedTrack(id = TrackId.kugou("disabled_kg_1"), name = "酷狗禁用曲"),
+            likedSongIds = emptySet(),
+            onToast = { toasts += it }
+        )
+
+        assertEquals(listOf("酷狗音乐平台已关闭"), toasts)
+        assertTrue(delegate.state.value.collectItems.isEmpty())
+    }
+
+    @Test
+    fun `浏览网易云时保存酷狗歌单项仍更新酷狗已缓存曲目键`() = runBlocking {
+        SongCollectDelegate.clearCache()
+        val store = InMemoryPreferencesStore()
+        val userPreferences = UserPreferences(store)
+        val settings = SettingsPreferences(store)
+        val kgAccount = StoredAccount(
+            uid = 303L,
+            nickname = "酷狗号",
+            avatarUrl = "",
+            platform = MusicPlatform.KUGOU,
+            platformUid = "303",
+            credentials = mapOf("token" to "tok", "userid" to "303")
+        )
+        userPreferences.saveUserProfile(UserProfile(uid = 9L, nickname = "网易号", avatarUrl = ""))
+        userPreferences.upsertPlatformAccount(kgAccount, activate = true)
+
+        val kgPid = PlaylistId.kugou("collection_cache_303")
+        val seedTrack = UnifiedTrack(id = TrackId.kugou("hash_seed_1"), name = "已有曲目")
+        val addedTrack = UnifiedTrack(id = TrackId.kugou("hash_added_2"), name = "新增曲目")
+        val externalStore = PlaylistExternalTrackStore(store)
+        val kgLibRepo = object : PlatformLibraryRepository {
+            override fun getUserPlaylists(accountId: AccountId, limit: Int) = flowOf(
+                Result.success(listOf(UnifiedUserPlaylist(id = kgPid, name = "酷狗歌单", listId = 30001L)))
+            )
+            override fun getFavoriteArtists(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedArtist>()))
+            override fun getCollectedAlbums(platform: MusicPlatform, limit: Int) = flowOf(Result.success(emptyList<UnifiedCollectedAlbum>()))
+            override fun getUserRecord(accountId: AccountId, type: Int) = flowOf(Result.success(emptyList<UnifiedUserRecordTrack>()))
+            override fun getUserSubcount(platform: MusicPlatform) = flowOf(Result.success(UnifiedUserSubcount()))
+            override fun updatePlaylistOrder(platform: MusicPlatform, playlistIds: List<PlaylistId>) = flowOf(Result.success(Unit))
+            override fun setPlaylistTop(playlistId: PlaylistId, top: Boolean) = flowOf(Result.success(Unit))
+        }
+        val kgPlaylistRepo = object : PlatformPlaylistRepository {
+            override fun getPlaylistDetail(playlistId: PlaylistId) = flowOf(
+                Result.success(UnifiedPlaylist(id = playlistId, name = "酷狗歌单", tracks = listOf(seedTrack)))
+            )
+            override fun loadMoreTracks(trackIds: List<TrackId>) = flowOf(Result.success(emptyList<UnifiedTrack>()))
+            override fun loadAllTracks(detail: UnifiedPlaylist) = flowOf(Result.success(detail.tracks))
+            override fun createPlaylist(platform: MusicPlatform, name: String, isPrivate: Boolean) =
+                flowOf(Result.failure<UnifiedPlaylist>(UnsupportedOperationException()))
+            override fun subscribePlaylist(playlistId: PlaylistId, subscribe: Boolean) = flowOf(Result.success(Unit))
+            override fun addTracksToPlaylist(playlistId: PlaylistId, tracks: List<UnifiedTrack>) = flowOf(Result.success(Unit))
+            override fun removeTracksFromPlaylist(playlistId: PlaylistId, tracks: List<UnifiedTrack>) = flowOf(Result.success(Unit))
+            override fun renamePlaylist(playlistId: PlaylistId, name: String) = flowOf(Result.success(Unit))
+            override fun updateDescription(playlistId: PlaylistId, description: String) = flowOf(Result.success(Unit))
+            override fun deletePlaylist(playlistId: PlaylistId) = flowOf(Result.success(Unit))
+            override fun updatePlaylistCover(playlistId: PlaylistId, imageBytes: ByteArray) = flowOf(Result.success(""))
+            override fun sortPlaylistTracks(playlistId: PlaylistId, orderedTracks: List<UnifiedTrack>, listVer: Long) = flowOf(Result.success(Unit))
+        }
+        val playlistRepo = FakePlaylistRepository()
+        val delegate = SongCollectDelegate(
+            userPlaylistRepository = FakeUserPlaylistRepository(emptyList()),
+            playlistRepository = playlistRepo,
+            songLikeRepository = FakeSongLikeRepository(),
+            createPlaylistAndAddSongUseCase = CreatePlaylistAndAddSongUseCase(FakeCreateRepository(), playlistRepo, PlaylistMutationBus()),
+            userPreferences = userPreferences,
+            resourceProvider = testResourceProvider,
+            externalStore = externalStore,
+            externalSongLikes = ExternalSongLikes(externalStore, userPreferences) { emptyList() },
+            platformLibraryRouter = PlatformLibraryRouter(mapOf(MusicPlatform.KUGOU to kgLibRepo)),
+            platformPlaylistRouter = PlatformPlaylistRouter(mapOf(MusicPlatform.KUGOU to kgPlaylistRepo), externalStore = externalStore),
+            settingsPreferences = settings
+        )
+
+        // 先在酷狗平台预热歌单曲目缓存
+        userPreferences.setCurrentPlatform(MusicPlatform.KUGOU)
+        delegate.prepareUnified(seedTrack, emptySet()) {}
+        assertTrue(delegate.state.value.collectItems.first { it.entityId == kgPid }.isContains)
+
+        // 切回网易云浏览平台，但直接保存酷狗歌单项
+        userPreferences.setCurrentPlatform(MusicPlatform.NETEASE)
+        delegate.saveUnified(
+            track = addedTrack,
+            items = listOf(
+                PlaylistCollectItem(
+                    playlistId = -1L,
+                    playlistName = "酷狗歌单",
+                    coverUrl = "",
+                    isContains = true,
+                    isInitiallyContains = false,
+                    platform = MusicPlatform.KUGOU,
+                    entityId = kgPid
+                )
+            ),
+            likedSongIds = emptySet(),
+            onToast = {},
+            onLikedChanged = {},
+            silent = true
+        )
+
+        // 再切回酷狗平台，刚加入的曲目应命中缓存显示为已包含
+        userPreferences.setCurrentPlatform(MusicPlatform.KUGOU)
+        delegate.prepareUnified(addedTrack, emptySet()) {}
+        assertTrue(delegate.state.value.collectItems.first { it.entityId == kgPid }.isContains)
     }
 }

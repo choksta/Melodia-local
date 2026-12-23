@@ -321,6 +321,8 @@ class AccountId(
 
         fun kugou(userId: String): AccountId = AccountId(MusicPlatform.KUGOU, userId)
 
+        fun qq(musicId: String): AccountId = AccountId(MusicPlatform.QQ, musicId)
+
         fun of(platform: MusicPlatform, rawId: String): AccountId = AccountId(platform, rawId)
 
         fun parseOrNull(raw: String): AccountId? =

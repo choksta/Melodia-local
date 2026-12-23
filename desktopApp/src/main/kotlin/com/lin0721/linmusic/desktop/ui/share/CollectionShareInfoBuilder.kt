@@ -5,6 +5,7 @@ import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.share.CollectionShareLink
 import com.lin0721.linmusic.core.share.ShareCollectionKind
 import com.lin0721.linmusic.core.share.ShareTrackEntry
@@ -33,11 +34,11 @@ private fun releaseYear(tracks: List<Track>): Int? {
 internal fun playlistShareInfo(state: PlaylistUiState.Success, isAlbum: Boolean): CollectionShareInfo? {
     if (state.isReadOnlyKugou) return null
     val platform = state.platform
-    val rawId = when (platform) {
-        MusicPlatform.NETEASE -> state.playlist.id.toString()
-        MusicPlatform.KUGOU ->
+    val rawId = when {
+        platform == MusicPlatform.NETEASE -> state.playlist.id.toString()
+        platform.usesPlatformRepository ->
             (if (isAlbum) AlbumId.parseOrNull(state.entityId) else PlaylistId.parseOrNull(state.entityId))
-                ?.takeIf { it.platform == MusicPlatform.KUGOU }?.rawId
+                ?.takeIf { it.platform == platform }?.rawId
         else -> null
     }
     val id = CollectionShareLink.cleanId(platform, rawId) ?: return null
@@ -85,9 +86,9 @@ internal fun playlistShareInfo(state: PlaylistUiState.Success, isAlbum: Boolean)
 
 internal fun artistShareInfo(state: ArtistUiState.Success): CollectionShareInfo? {
     val platform = state.platform
-    val rawId = when (platform) {
-        MusicPlatform.NETEASE -> state.artist.id.toString()
-        MusicPlatform.KUGOU -> ArtistId.parseOrNull(state.artistEntityId)?.takeIf { it.platform == MusicPlatform.KUGOU }?.rawId
+    val rawId = when {
+        platform == MusicPlatform.NETEASE -> state.artist.id.toString()
+        platform.usesPlatformRepository -> ArtistId.parseOrNull(state.artistEntityId)?.takeIf { it.platform == platform }?.rawId
         else -> null
     }
     val id = CollectionShareLink.cleanId(platform, rawId) ?: return null

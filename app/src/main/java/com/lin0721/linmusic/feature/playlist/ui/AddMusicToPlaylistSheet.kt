@@ -138,7 +138,11 @@ fun AddMusicToPlaylistSheet(
                     horizontalArrangement = Arrangement.spacedBy(MelodiaSpacing.sm)
                 ) {
                     availableSources.forEach { source ->
-                        val label = if (source == MusicPlatform.KUGOU) common.platformKugouFull else common.platformNeteaseFull
+                        val label = when (source) {
+                            MusicPlatform.KUGOU -> common.platformKugouFull
+                            MusicPlatform.QQ -> common.platformQqFull
+                            else -> common.platformNeteaseFull
+                        }
                         androidx.compose.material3.FilterChip(
                             selected = selectedSource == source,
                             onClick = { onSourceChange(source) },

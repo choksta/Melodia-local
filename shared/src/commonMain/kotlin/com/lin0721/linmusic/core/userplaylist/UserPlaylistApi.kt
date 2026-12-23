@@ -59,10 +59,13 @@ data class PlaylistOrderUpdateResponse(
     val isSuccess: Boolean get() = code == 200
 }
 
+// 用户歌单每页条数，配合翻页取全避免单次请求截断
+const val USER_PLAYLIST_PAGE_SIZE = 500
+
 @Serializable
 data class UserPlaylistRequest(
     val uid: Long,
-    val limit: Int = 1000,
+    val limit: Int = USER_PLAYLIST_PAGE_SIZE,
     val offset: Int = 0,
     val includeTop: Boolean = true
 )
@@ -70,7 +73,8 @@ data class UserPlaylistRequest(
 @Serializable
 data class UserPlaylistResponse(
     val code: Int = 0,
-    val playlist: List<UserPlaylist> = emptyList()
+    val playlist: List<UserPlaylist> = emptyList(),
+    val more: Boolean? = null
 ) {
     val isSuccess: Boolean get() = code == 200
 }

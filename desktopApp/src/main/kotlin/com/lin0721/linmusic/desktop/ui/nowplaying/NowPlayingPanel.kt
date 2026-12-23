@@ -1,8 +1,14 @@
 package com.lin0721.linmusic.desktop.ui.nowplaying
 
 import kotlinx.coroutines.flow.flowOf
+import com.lin0721.linmusic.core.aiguide.AiGuideConfig
+import com.lin0721.linmusic.core.aiguide.AiGuideConfigStore
+import com.lin0721.linmusic.core.aiguide.toAiGuideTrack
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.desktop.ui.lyricsview.AiGuideSlot
+import com.lin0721.linmusic.desktop.ui.lyricsview.AiGuideViewModel
+import com.lin0721.linmusic.feature.player.presentation.hasDisplayableLyrics
 import com.lin0721.linmusic.core.preferences.PlayerCardEntries
 import com.lin0721.linmusic.core.plugin.PluginCardView
 import com.lin0721.linmusic.core.plugin.LocalPluginCards
@@ -38,12 +44,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
@@ -101,7 +110,11 @@ fun NowPlayingPanel(
     modifier: Modifier = Modifier,
     onOpenComments: () -> Unit = {},
     onOpenLyricsView: () -> Unit = {},
-    onOpenLyricsFullscreen: () -> Unit = {}
+    onOpenLyricsGuide: () -> Unit = {},
+    onOpenLyricsFullscreen: () -> Unit = {},
+    panelVisible: Boolean = true,
+    aiGuideViewModel: AiGuideViewModel? = null,
+    aiGuideConfigStore: AiGuideConfigStore? = null
 ) {
     val nowPlaying by controller.nowPlaying.collectAsState()
     val track = nowPlaying ?: return
@@ -115,8 +128,35 @@ fun NowPlayingPanel(
     val cardLayout by playerViewModel.fullPlayerCardLayout.collectAsState()
     val lyricsCardShowTranslation by playerViewModel.lyricsCardShowTranslation.collectAsState()
     val commentsState by playerViewModel.commentsState.collectAsState()
+    val currentQueueItem by controller.currentQueueItem.collectAsState()
+    val aiGuideConfig by (aiGuideConfigStore?.config ?: remember { flowOf(AiGuideConfig()) }).collectAsState(initial = AiGuideConfig())
+    val guideTrack = remember(currentQueueItem) { currentQueueItem?.toAiGuideTrack() }
+    val latestGuideTrack by rememberUpdatedState(guideTrack)
+    val aiGuideAvailable = aiGuideViewModel != null && aiGuideConfig.isConfigured && guideTrack != null && !podcast.isPodcast
+    val hasLyrics = remember(detailState.lyrics) { hasDisplayableLyrics(detailState.lyrics) }
+    var cardGuideMode by remember { mutableStateOf(false) }
+    val showGuideCard = aiGuideAvailable && (!hasLyrics || cardGuideMode)
     val base = rememberCoverBase(track.artworkUri)
     var showEditCardsDialog by remember { mutableStateOf(false) }
+
+    val cards = remember(detailState, cardLayout, commentsState, aiGuideAvailable) {
+        visibleInfoCards(detailState, cardLayout, SupportedInfoCards, commentsState, aiGuideAvailable = aiGuideAvailable)
+    }
+    val lyricsSettled = detailState.areLyricsSettledFor(currentQueueItem?.songId)
+    val cardSlotVisible = panelVisible && lyricsSettled && showGuideCard && FullPlayerCard.LYRICS in cards
+    LaunchedEffect(aiGuideViewModel, cardSlotVisible, guideTrack, lyricsSettled) {
+        aiGuideViewModel?.setSlotVisible(
+            slot = AiGuideSlot.CARD,
+            visible = cardSlotVisible,
+            track = guideTrack,
+            lyricsSettled = lyricsSettled
+        )
+    }
+    DisposableEffect(aiGuideViewModel) {
+        onDispose {
+            aiGuideViewModel?.setSlotVisible(AiGuideSlot.CARD, visible = false, track = latestGuideTrack)
+        }
+    }
 
     val scrollState = rememberScrollState()
     HoverScrollbarBox(scrollState) {
@@ -154,9 +194,6 @@ fun NowPlayingPanel(
                 NowPlayingArtists(track, playerViewModel, 14.sp)
             }
             if (!podcast.isPodcast) {
-                val cards = remember(detailState, cardLayout, commentsState) {
-                    visibleInfoCards(detailState, cardLayout, SupportedInfoCards, commentsState)
-                }
                 val cardSource = LocalPluginCards.current?.source
                 val cardEntries by (cardSource?.entries ?: remember { flowOf(emptyList()) }).collectAsState(emptyList())
                 val ordered = PlayerCardEntries.ordered(
@@ -169,24 +206,37 @@ fun NowPlayingPanel(
                         InfoCardEnter(Modifier.padding(top = 16.dp)) {
                             when (entry.card) {
                                 null -> PluginCardView(entry.key)
-                                FullPlayerCard.LYRICS -> LyricsCard(
-                                    lines = detailState.lyrics,
-                                    currentIndex = currentLyricIndex,
-                                    base = base,
-                                    isPlaying = isPlaying,
-                                    onSeek = playerViewModel::seekToTime,
-                                    onOpenFullscreen = onOpenLyricsFullscreen,
-                                    onOpenLyricsView = onOpenLyricsView,
-                                    showTranslation = lyricsCardShowTranslation,
-                                    sourceLabel = when (detailState.lyricsSource) {
-                                        com.lin0721.linmusic.core.player.LyricsSource.AMLL -> "TTML"
-                                        com.lin0721.linmusic.core.player.LyricsSource.QQ ->
-                                            "QRC".takeIf { detailState.lyrics.any { it.words.isNotEmpty() } }
-                                        com.lin0721.linmusic.core.player.LyricsSource.KUGOU ->
-                                            "KRC".takeIf { detailState.lyrics.any { it.words.isNotEmpty() } }
-                                        else -> null
-                                    }
-                                )
+                                FullPlayerCard.LYRICS -> if (showGuideCard && aiGuideViewModel != null) {
+                                    AiGuideCard(
+                                        viewModel = aiGuideViewModel,
+                                        base = base,
+                                        isPlaying = isPlaying,
+                                        hasLyrics = hasLyrics,
+                                        onShowLyrics = { cardGuideMode = false },
+                                        onViewFull = onOpenLyricsGuide
+                                    )
+                                } else {
+                                    LyricsCard(
+                                        lines = detailState.lyrics,
+                                        currentIndex = currentLyricIndex,
+                                        base = base,
+                                        isPlaying = isPlaying,
+                                        onSeek = playerViewModel::seekToTime,
+                                        onOpenFullscreen = onOpenLyricsFullscreen,
+                                        onOpenLyricsView = onOpenLyricsView,
+                                        showTranslation = lyricsCardShowTranslation,
+                                        aiGuideAvailable = aiGuideAvailable,
+                                        onShowAiGuide = { cardGuideMode = true },
+                                        sourceLabel = when (detailState.lyricsSource) {
+                                            com.lin0721.linmusic.core.player.LyricsSource.AMLL -> "TTML"
+                                            com.lin0721.linmusic.core.player.LyricsSource.QQ ->
+                                                "QRC".takeIf { detailState.lyrics.any { it.words.isNotEmpty() } }
+                                            com.lin0721.linmusic.core.player.LyricsSource.KUGOU ->
+                                                "KRC".takeIf { detailState.lyrics.any { it.words.isNotEmpty() } }
+                                            else -> null
+                                        }
+                                    )
+                                }
                                 FullPlayerCard.COMMENTS_PREVIEW -> CommentsPreviewCard(
                                     state = commentsState,
                                     onOpen = onOpenComments,
@@ -205,11 +255,16 @@ fun NowPlayingPanel(
                                     selectedIndex = detailState.selectedArtistIndex,
                                     onSelectArtist = playerViewModel::selectArtist,
                                     onToggleFollow = { artistId ->
-                                        val kugouTrack = detailState.kugouLinks != null
-                                        val loggedIn = if (kugouTrack) navigator.isKugouLoggedIn else navigator.isLoggedIn
+                                        // QQ 歌手的登录校验在 ViewModel 内
+                                        val loggedIn = when {
+                                            detailState.artistEntityIds.isNotEmpty() -> true
+                                            detailState.kugouLinks != null -> navigator.isKugouLoggedIn
+                                            else -> navigator.isLoggedIn
+                                        }
                                         if (loggedIn) playerViewModel.toggleArtistFollow(artistId) else navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
                                     },
-                                    kugou = detailState.kugouLinks != null
+                                    kugou = detailState.kugouLinks != null,
+                                    entityIds = detailState.artistEntityIds
                                 )
                                 else -> Unit
                             }

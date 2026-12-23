@@ -178,7 +178,11 @@ internal fun AddSongsDialog(
             ) {
                 availableSources.forEach { source ->
                     val selected = source == activeSource
-                    val label = if (source == MusicPlatform.KUGOU) S.desktop.accountKugouGroup else S.desktop.accountNeteaseGroup
+                    val label = when (source) {
+                        MusicPlatform.KUGOU -> S.desktop.accountKugouGroup
+                        MusicPlatform.QQ -> S.common.platformQqFull
+                        else -> S.desktop.accountNeteaseGroup
+                    }
                     Box(
                         Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
                             .background(if (selected) DesktopColors.SurfaceLight else Color.Transparent)

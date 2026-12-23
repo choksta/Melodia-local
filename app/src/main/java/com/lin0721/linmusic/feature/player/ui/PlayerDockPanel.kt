@@ -46,7 +46,8 @@ fun PlayerDockPanel(
     isPlayerVisible: Boolean = true,
     edgeToEdgeCards: Boolean = false,
     onLyricsFullScreenChange: (Boolean) -> Unit = {},
-    onNavigateToPrivateChat: (Long) -> Unit = {}
+    onNavigateToPrivateChat: (Long) -> Unit = {},
+    onOpenAiGuideSettings: () -> Unit = {}
 ) {
     if (currentTrack == null) return
 
@@ -86,6 +87,7 @@ fun PlayerDockPanel(
                 onRadioClick = onRadioClick,
                 onNavigateToProfile = onNavigateToProfile,
                 onNavigateToPrivateChat = onNavigateToPrivateChat,
+                onOpenAiGuideSettings = onOpenAiGuideSettings,
                 onDragClose = onDragClose,
                 fitCoverAboveNavigationBar = edgeToEdgeCards,
                 fitCoverToViewport = true,

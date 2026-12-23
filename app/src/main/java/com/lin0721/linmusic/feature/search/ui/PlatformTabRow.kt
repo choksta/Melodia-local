@@ -33,7 +33,7 @@ internal fun PlatformTabRow(
     externalResults: Map<MusicPlatform, StateFlow<ExternalSearchUiState>>,
     onSelect: (MusicPlatform) -> Unit,
     modifier: Modifier = Modifier,
-    kugouResults: StateFlow<SearchResultsUiState>? = null
+    platformResults: Map<MusicPlatform, StateFlow<SearchResultsUiState>> = emptyMap()
 ) {
     PrimaryScrollableTabRow(
         selectedTabIndex = platforms.indexOf(selected).coerceAtLeast(0),
@@ -44,10 +44,10 @@ internal fun PlatformTabRow(
         divider = { HorizontalDivider(color = MelodiaColors.Divider) }
     ) {
         platforms.forEach { platform ->
-            val kugouState = if (platform == MusicPlatform.KUGOU) kugouResults?.collectAsStateWithLifecycle()?.value else null
-            val externalState = if (kugouState == null) externalResults[platform]?.collectAsStateWithLifecycle()?.value else null
-            val badge = kugouState?.tabBadge() ?: externalState?.tabBadge()
-            val isError = kugouState is SearchResultsUiState.Error || externalState is ExternalSearchUiState.Error
+            val nativeState = platformResults[platform]?.collectAsStateWithLifecycle()?.value
+            val externalState = if (nativeState == null) externalResults[platform]?.collectAsStateWithLifecycle()?.value else null
+            val badge = nativeState?.tabBadge() ?: externalState?.tabBadge()
+            val isError = nativeState is SearchResultsUiState.Error || externalState is ExternalSearchUiState.Error
             Tab(
                 selected = platform == selected,
                 onClick = { onSelect(platform) },

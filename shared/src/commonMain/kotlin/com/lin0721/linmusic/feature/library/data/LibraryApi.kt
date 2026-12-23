@@ -54,9 +54,12 @@ data class UserRecordItem(
 
 // ======================= 音乐库 (Library) DTOs =======================
 
+// 收藏专辑每页条数，配合翻页取全避免单次请求截断
+const val ALBUM_SUBLIST_PAGE_SIZE = 500
+
 @Serializable
 data class AlbumSublistRequest(
-    val limit: Int = 1000,
+    val limit: Int = ALBUM_SUBLIST_PAGE_SIZE,
     val offset: Int = 0,
     val total: Boolean = true
 )
@@ -64,7 +67,8 @@ data class AlbumSublistRequest(
 @Serializable
 data class AlbumSublistResponse(
     val code: Int = 0,
-    val data: List<AlbumSubItem> = emptyList()
+    val data: List<AlbumSubItem> = emptyList(),
+    val hasMore: Boolean? = null
 ) {
     val isSuccess: Boolean get() = code == 200
 }

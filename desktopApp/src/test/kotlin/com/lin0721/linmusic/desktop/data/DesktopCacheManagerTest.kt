@@ -2,6 +2,7 @@ package com.lin0721.linmusic.desktop.data
 
 import com.lin0721.linmusic.core.player.data.LyricsCache
 import com.lin0721.linmusic.desktop.player.cache.AudioCache
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +20,7 @@ class DesktopCacheManagerTest {
     private lateinit var metadataDir: File
     private var imageBytes = 0L
     private var imageCleared = false
+    private lateinit var aiGuideDir: File
 
     @Before
     fun setUp() {
@@ -26,6 +28,7 @@ class DesktopCacheManagerTest {
         audioDir = File(dir, "audio_cache")
         lyricsDir = File(dir, "lyrics")
         metadataDir = File(dir, "meta_cache")
+        aiGuideDir = File(dir, "ai_guide")
     }
 
     @After
@@ -38,6 +41,8 @@ class DesktopCacheManagerTest {
         lyricsCache = LyricsCache(dir),
         lyricsDir = lyricsDir,
         metadataDir = metadataDir,
+        aiGuideDir = aiGuideDir,
+        clearAiGuide = { aiGuideDir.deleteRecursively() },
         imageCacheSize = { imageBytes },
         clearImageCache = {
             imageCleared = true
@@ -135,16 +140,30 @@ class DesktopCacheManagerTest {
         file(File(lyricsDir, "amll"), "1.ttml", 20, 1_000)
         val metadata = file(File(metadataDir, "7"), "playlist_1.json", 5, 1_000)
         imageBytes = 300
+        file(File(aiGuideDir, "global"), "ne_1_zh.json", 7, 1_000)
 
         val manager = manager()
-        manager.clear()
+        runBlocking { manager.clear() }
 
         assertTrue(imageCleared)
         val usage = manager.usage()
         assertEquals(0L, usage.audio)
         assertEquals(0L, usage.lyrics)
         assertEquals(0L, usage.image)
+        assertEquals(0L, usage.aiGuide)
         assertTrue(metadata.exists())
+    }
+
+    @Test
+    fun enforceCountsAiGuideButNeverDeletesIt() {
+        val guide = file(File(aiGuideDir, "global"), "ne_1_zh.json", 200, 1_000)
+        val audio = file(audioDir, "1_standard.mka", 100, 2_000)
+
+        assertEquals(200L, manager().usage().aiGuide)
+        manager().enforce(250)
+
+        assertTrue(guide.exists())
+        assertFalse(audio.exists())
     }
 
     @Test

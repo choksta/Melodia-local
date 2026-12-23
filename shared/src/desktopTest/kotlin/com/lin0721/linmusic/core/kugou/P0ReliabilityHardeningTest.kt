@@ -9,6 +9,7 @@ import com.lin0721.linmusic.core.auth.PlatformQrPollResult
 import com.lin0721.linmusic.core.auth.PlatformRiskChallenge
 import com.lin0721.linmusic.core.auth.PlatformSessionRegistry
 import com.lin0721.linmusic.core.auth.PlatformUserDetail
+import com.lin0721.linmusic.core.auth.QrLoginMethod
 import com.lin0721.linmusic.core.auth.SessionMonitor
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.UserPreferences
@@ -70,17 +71,17 @@ class P0ReliabilityHardeningTest {
     }
 
     @Test
-    fun kugouRiskException_toUserMessage_returnsUnifiedRiskControlString() {
+    fun kugouRiskException_toUserMessage_returnsVerifyRequiredString() {
         val resourceProvider = object : ResourceProvider() {
             override fun getString(key: AppString): String =
-                if (key == AppString.ErrorRiskControl) "当前操作触发风控，请稍后再试" else key.name
+                if (key == AppString.ErrorKugouVerifyRequired) "账号需要安全验证，请在酷狗官方 App 中完成后重试" else key.name
         }
         val challenge = PlatformRiskChallenge(
             platform = MusicPlatform.KUGOU,
             message = "raw internal risk detail"
         )
         val msg = KugouRiskException(challenge).toUserMessage(resourceProvider)
-        assertEquals("当前操作触发风控，请稍后再试", msg)
+        assertEquals("账号需要安全验证，请在酷狗官方 App 中完成后重试", msg)
     }
 
     @Test
@@ -214,7 +215,7 @@ class P0ReliabilityHardeningTest {
         override val platform: MusicPlatform = MusicPlatform.KUGOU
         var refreshCalls = 0
 
-        override suspend fun createQrLogin(): Result<PlatformQrKey> =
+        override suspend fun createQrLogin(method: QrLoginMethod): Result<PlatformQrKey> =
             Result.failure(UnsupportedOperationException())
 
         override suspend fun pollQrLogin(key: String): Result<PlatformQrPollResult> =
@@ -229,5 +230,7 @@ class P0ReliabilityHardeningTest {
             Result.failure(UnsupportedOperationException())
 
         override suspend fun logout(account: StoredAccount): Result<Unit> = Result.success(Unit)
+
+        override fun isSessionInvalid(error: Throwable): Boolean = isExplicitKugouTokenInvalid(error)
     }
 }

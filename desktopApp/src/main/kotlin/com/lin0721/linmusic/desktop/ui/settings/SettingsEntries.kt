@@ -1,6 +1,8 @@
 package com.lin0721.linmusic.desktop.ui.settings
 
 import kotlinx.coroutines.flow.flowOf
+import com.lin0721.linmusic.core.aiguide.AiGuideClient
+import com.lin0721.linmusic.core.aiguide.AiGuideConfigStore
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.preferences.PlayerButton
 import com.lin0721.linmusic.core.preferences.PlayerButtonLayout
@@ -84,11 +86,15 @@ import com.lin0721.linmusic.desktop.data.MiniLyricFontSize
 import com.lin0721.linmusic.desktop.data.MiniLyricSettings
 import com.lin0721.linmusic.desktop.data.MiniPlayerStyle
 import com.lin0721.linmusic.desktop.data.download.DesktopDownloadFolderScanner
+import com.lin0721.linmusic.desktop.player.decrypt.DesktopEncryptedAudioComponentManager
+import com.lin0721.linmusic.desktop.player.decrypt.EncryptedAudioComponentState
+import com.lin0721.linmusic.desktop.player.decrypt.formatEncryptedComponentSize
 import com.lin0721.linmusic.desktop.data.local.LocalLibraryRepository
 import com.lin0721.linmusic.desktop.data.local.LocalScanFilter
 import com.lin0721.linmusic.desktop.data.local.LocalScanState
 import com.lin0721.linmusic.desktop.platform.HotkeyAction
 import com.lin0721.linmusic.desktop.platform.chooseDirectory
+import com.lin0721.linmusic.desktop.platform.linux.TransparencyRiskGuard
 import com.lin0721.linmusic.desktop.ui.local.musicHome
 import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
 import com.lin0721.linmusic.desktop.ui.components.DialogButton
@@ -96,6 +102,7 @@ import com.lin0721.linmusic.desktop.ui.components.DialogTextField
 import com.lin0721.linmusic.desktop.ui.components.uiTween
 import com.lin0721.linmusic.desktop.ui.nowplaying.SupportedInfoCards
 import com.lin0721.linmusic.desktop.ui.player.PlayerSlider
+import com.lin0721.linmusic.desktop.ui.shell.DesktopNavigator
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.tray.isTraySupported
@@ -103,7 +110,9 @@ import com.lin0721.linmusic.desktop.ui.update.openInBrowser
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import com.lin0721.linmusic.feature.cloud.domain.formatFileSize
+import com.lin0721.linmusic.core.player.equalizer.EqualizerPresets
 import com.lin0721.linmusic.feature.settings.ui.CommonSettingsViewModel
+import com.lin0721.linmusic.feature.settings.ui.EqualizerViewModel
 import com.lin0721.linmusic.feature.settings.ui.LxPluginSettingsViewModel
 import com.lin0721.linmusic.core.plugin.PluginRepository
 import kotlinx.coroutines.CoroutineScope
@@ -149,6 +158,7 @@ internal enum class SettingsCategory(private val labelProvider: () -> String) {
     Storage({ AppI18n.current.desktop.settingsCategoryStorageDownload }),
     Network({ AppI18n.current.desktop.settingsCategoryNetwork }),
     Interface({ AppI18n.current.desktop.settingsCategoryInterfaceLyrics }),
+    AiGuide({ AppI18n.current.settingsDetail.aiGuide.sectionTitle }),
     System({ AppI18n.current.desktop.settingsCategorySystemWindow }),
     Hotkeys({ AppI18n.current.desktop.hotkeysCategory }),
     Plugins({ AppI18n.current.desktop.settingsCategoryPlugins }),
@@ -422,10 +432,13 @@ internal fun settingsEntries(
     localLibrary: LocalLibraryRepository,
     downloadScanner: DesktopDownloadFolderScanner,
     lanLink: LanLinkDesktopHost,
+    equalizer: EqualizerViewModel? = null,
     userPreferences: UserPreferences? = null,
     accountSwitcher: AccountSwitcher? = null,
+    aiGuideConfigStore: AiGuideConfigStore? = null,
+    aiGuideClient: AiGuideClient? = null,
     onOpenNeteaseLogin: (addAccount: Boolean) -> Unit = {},
-    onOpenKugouLogin: (addAccount: Boolean) -> Unit = {}
+    onOpenPlatformLogin: (platform: MusicPlatform, addAccount: Boolean) -> Unit = { _, _ -> }
 ): List<SettingsEntry> {
     val navigator = LocalDesktopNavigator.current
     val scope = rememberCoroutineScope()
@@ -440,6 +453,11 @@ internal fun settingsEntries(
         .collectAsState(initial = null)
     val kugouPlatformEnabled by common.kugouPlatformEnabled.collectAsState()
     val kugouClientMode by common.kugouClientMode.collectAsState()
+    val qqPlatformEnabled by common.qqPlatformEnabled.collectAsState()
+    val qqAccounts by (userPreferences?.accountsOf(MusicPlatform.QQ) ?: flowOf(emptyList()))
+        .collectAsState(initial = emptyList())
+    val activeQq by (userPreferences?.activeAccountOf(MusicPlatform.QQ) ?: flowOf(null))
+        .collectAsState(initial = null)
 
     val quality by common.wifiQuality.collectAsState()
     val downloadFallbackHighestQuality by common.downloadFallbackHighestQuality.collectAsState()
@@ -503,6 +521,7 @@ internal fun settingsEntries(
     val useSystemTitleBar by desktop.useSystemTitleBar.collectAsState()
     val isLinux = System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)
     val renderBackend by desktop.renderBackend.collectAsState()
+    val forceTransparentWindows by desktop.forceTransparentWindows.collectAsState()
     val lyricStyle by desktop.desktopLyricStyle.collectAsState()
     val lyricLocked by desktop.desktopLyricLocked.collectAsState()
     val miniPlayerStyle by desktop.miniPlayerStyle.collectAsState()
@@ -523,7 +542,7 @@ internal fun settingsEntries(
         ?: (cacheDir.root.absolutePath + if (cacheDir.pendingRestart) S.desktop.cacheDirPendingRestart else "")
     val cacheUsageSubtitle = S.desktop.cacheUsageSubtitle(
         formatFileSize(cacheUsage.total), formatFileSize(cacheUsage.audio), formatFileSize(cacheUsage.image),
-        formatFileSize(cacheUsage.lyrics), formatFileSize(cacheUsage.metadata)
+        formatFileSize(cacheUsage.lyrics), formatFileSize(cacheUsage.metadata), formatFileSize(cacheUsage.aiGuide)
     )
     val unmServerSubtitle = unmServerUrl.ifBlank { S.desktop.unmNotConfigured }
     val cardLayoutSubtitle = S.desktop.nowPlayingCardsSubtitle
@@ -583,7 +602,7 @@ internal fun settingsEntries(
                         activeAccountId = activeKugou?.accountId,
                         addButtonText = if (kugouAccounts.isEmpty()) S.desktop.accountKugouLoginButton else S.desktop.accountKugouAddButton,
                         canAddAccount = kugouAccounts.size < UserPreferences.MAX_ACCOUNTS,
-                        onAddAccount = { onOpenKugouLogin(kugouAccounts.isNotEmpty()) },
+                        onAddAccount = { onOpenPlatformLogin(MusicPlatform.KUGOU, kugouAccounts.isNotEmpty()) },
                         onSwitch = { account ->
                             val switcher = accountSwitcher ?: return@MultiPlatformAccountListSection
                             scope.launch {
@@ -635,6 +654,54 @@ internal fun settingsEntries(
                 )
             }
         )
+        add(
+            rowEntry(
+                key = "qqPlatformEnabled",
+                category = SettingsCategory.Account,
+                title = S.settingsDetail.accountAbout.enableQqPlatformTitle,
+                subtitle = S.desktop.whenOffQqFallback,
+                keywords = listOf(S.common.platformQq, "qq", "qqmusic", S.desktop.kwEnableLabel, S.desktop.kwToggleLabel, S.desktop.kwPlatformLabel),
+                group = S.desktop.accountQqConfigGroup
+            ) {
+                SettingSwitch(qqPlatformEnabled, onChange = common::updateQqPlatformEnabled)
+            }
+        )
+        if (qqPlatformEnabled && userPreferences != null && accountSwitcher != null) {
+            add(
+                SettingsEntry(
+                    key = "accountQqList",
+                    category = SettingsCategory.Account,
+                    title = S.common.platformQqFull,
+                    keywords = listOf(S.desktop.kwAccountLabel, S.common.platformQq, "qq", "qqmusic", "vip", S.common.switchAction, S.common.logoutShort, S.auth.loginTitle),
+                    group = S.desktop.accountQqConfigGroup
+                ) {
+                    MultiPlatformAccountListSection(
+                        title = S.common.platformQqFull,
+                        emptyText = S.social.profile.qqNoAccountTitle,
+                        accounts = qqAccounts,
+                        activeAccountId = activeQq?.accountId,
+                        addButtonText = if (qqAccounts.isEmpty()) S.auth.qqLoginTitle else S.auth.qqAddAccountTitle,
+                        canAddAccount = qqAccounts.size < UserPreferences.MAX_ACCOUNTS,
+                        onAddAccount = { onOpenPlatformLogin(MusicPlatform.QQ, qqAccounts.isNotEmpty()) },
+                        onSwitch = { account ->
+                            scope.launch {
+                                val name = account.nickname.ifBlank { account.effectivePlatformUid }
+                                if (accountSwitcher.switchToAccount(account.accountId)) {
+                                    navigator.showMessage(AppI18n.current.common.switchedToAccount(name))
+                                }
+                            }
+                        },
+                        onLogout = { account ->
+                            scope.launch {
+                                val name = account.nickname.ifBlank { account.effectivePlatformUid }
+                                accountSwitcher.logout(account.accountId)
+                                navigator.showMessage(AppI18n.current.desktop.accountQqLoggedOutToast(name))
+                            }
+                        }
+                    )
+                }
+            )
+        }
         add(
             rowEntry(
                 "autoPlayNext", SettingsCategory.Playback, S.settingsDetail.playbackDownload.autoPlayRecommendTitle,
@@ -711,6 +778,35 @@ internal fun settingsEntries(
                 SettingSwitch(loudnessNormalizationEnabled, onChange = common::updateLoudnessNormalizationEnabled)
             }
         )
+        if (equalizer != null) {
+            val eqState by equalizer.uiState.collectAsState()
+            val eqAudio = S.player.audio
+            val eqSubtitle = if (eqState.enabled) {
+                eqAudio.eqEntrySubtitleOn(
+                    EqualizerPresets.displayName(eqState.presetId, eqState.customPresets)
+                )
+            } else {
+                eqAudio.eqEntrySubtitleOff
+            }
+            add(
+                rowEntry(
+                    "equalizer",
+                    SettingsCategory.Playback,
+                    eqAudio.eqTitle,
+                    subtitle = eqSubtitle,
+                    keywords = listOf("eq", "equalizer", "均衡器", "音效", "频响", "调音", "预设", "bass", "treble")
+                ) {
+                    var showEqDialog by remember { mutableStateOf(false) }
+                    SettingsActionButton(eqAudio.eqTitle, onClick = { showEqDialog = true })
+                    if (showEqDialog) {
+                        EqualizerDialog(
+                            viewModel = equalizer,
+                            onDismiss = { showEqDialog = false }
+                        )
+                    }
+                }
+            )
+        }
         add(
             rowEntry(
                 "crossfade", SettingsCategory.Playback, S.desktop.songFadeInOut,
@@ -767,6 +863,7 @@ internal fun settingsEntries(
                 }
             }
         )
+        add(encryptedAudioDecoderEntry(navigator, scope))
 
         add(
             rowEntry(
@@ -1283,6 +1380,17 @@ internal fun settingsEntries(
                 )
             }
         )
+        if (TransparencyRiskGuard.isHighRisk) {
+            add(
+                rowEntry(
+                    "forceTransparentWindows", SettingsCategory.Interface, S.desktop.forceTransparentWindowsTitle,
+                    subtitle = S.desktop.forceTransparentWindowsSubtitle,
+                    keywords = listOf("transparent", "nvidia", "xwayland", "wayland")
+                ) {
+                    SettingSwitch(forceTransparentWindows, onChange = desktop::updateForceTransparentWindows)
+                }
+            )
+        }
 
         add(
             rowEntry(
@@ -1465,7 +1573,7 @@ internal fun settingsEntries(
             )
         }
 
-        if (desktop.hotkeysSupported) {
+        if (desktop.hotkeysSupported || (mediaSessionAvailable && desktop.mediaSessionRequiresToggle)) {
             add(
                 rowEntry(
                     "mediaKeys", SettingsCategory.Hotkeys, S.desktop.mediaKeysTitle,
@@ -1475,6 +1583,8 @@ internal fun settingsEntries(
                     SettingSwitch(mediaKeysEnabled, onChange = desktop::updateMediaKeysEnabled)
                 }
             )
+        }
+        if (desktop.hotkeysSupported) {
             if (desktop.hotkeysUseSystemConfig) {
                 add(
                     rowEntry(
@@ -1511,6 +1621,10 @@ internal fun settingsEntries(
                     }
                 )
             }
+        }
+
+        if (aiGuideConfigStore != null && aiGuideClient != null) {
+            addAll(aiGuideSettingsEntries(aiGuideConfigStore, aiGuideClient))
         }
 
         add(
@@ -2074,6 +2188,144 @@ private fun CloseOption(label: String, selected: Boolean, enabled: Boolean = tru
             color = if (enabled) DesktopColors.TextPrimary else DesktopColors.TextGray,
             fontSize = 14.sp
         )
+    }
+}
+
+@Composable
+private fun encryptedAudioDecoderEntry(
+    navigator: DesktopNavigator,
+    scope: kotlinx.coroutines.CoroutineScope
+): SettingsEntry {
+    val manager = remember {
+        runCatching { org.koin.mp.KoinPlatform.getKoin().getOrNull<DesktopEncryptedAudioComponentManager>() }.getOrNull()
+    }
+    if (manager == null) {
+        return rowEntry(
+            key = "encryptedAudioDecoder",
+            category = SettingsCategory.Playback,
+            title = S.desktop.encryptedAudioComponentTitle,
+            subtitle = S.desktop.encryptedAudioUnsupportedPlatform,
+            keywords = listOf("qq", "mflac", "mgg", "decrypt", "component", S.desktop.encryptedAudioComponentTitle)
+        ) {}
+    }
+    val state by manager.state.collectAsState()
+    val catalog by manager.catalogInfo.collectAsState()
+    // 未安装时也要先拿到目录，才能显示组件大小与目录错误
+    LaunchedEffect(manager) {
+        if (manager.isPlatformSupported && catalog.remoteVersion == null && !catalog.checking) {
+            manager.refreshCatalog()
+        }
+    }
+    val hasUpdate = manager.hasUpdate(state, catalog)
+    val subtitle = when (val current = state) {
+        EncryptedAudioComponentState.NotInstalled -> when {
+            !manager.isPlatformSupported -> S.desktop.encryptedAudioUnsupportedPlatform
+            catalog.checking -> S.desktop.encryptedAudioChecking
+            catalog.remoteSizeBytes != null && catalog.remoteSizeBytes!! > 0L ->
+                S.desktop.encryptedAudioNotInstalledSized(formatEncryptedComponentSize(catalog.remoteSizeBytes!!))
+            catalog.error != null -> S.desktop.encryptedAudioFailed(catalog.error!!)
+            else -> S.desktop.encryptedAudioNotInstalled
+        }
+        is EncryptedAudioComponentState.Downloading -> {
+            val downloaded = formatEncryptedComponentSize(current.downloadedBytes)
+            val progress = current.progress
+            if (progress != null && current.totalBytes > 0L) {
+                S.desktop.encryptedAudioDownloading(
+                    (progress * 100).toInt(),
+                    downloaded,
+                    formatEncryptedComponentSize(current.totalBytes)
+                )
+            } else {
+                S.desktop.encryptedAudioDownloadingIndeterminate(downloaded)
+            }
+        }
+        is EncryptedAudioComponentState.Installed -> {
+            val base = S.desktop.encryptedAudioInstalled(current.version, formatEncryptedComponentSize(current.sizeBytes))
+            val remote = catalog.remoteVersion
+            if (hasUpdate && remote != null) base + S.desktop.encryptedAudioUpdateAvailableSuffix(remote) else base
+        }
+        is EncryptedAudioComponentState.Failed -> S.desktop.encryptedAudioFailed(current.reason)
+        EncryptedAudioComponentState.PendingDelete -> S.desktop.encryptedAudioPendingDelete
+    }
+
+    return rowEntry(
+        key = "encryptedAudioDecoder",
+        category = SettingsCategory.Playback,
+        title = S.desktop.encryptedAudioComponentTitle,
+        subtitle = subtitle,
+        keywords = listOf("qq", "mflac", "mgg", "decrypt", "component", S.desktop.encryptedAudioComponentTitle)
+    ) {
+        when (state) {
+            is EncryptedAudioComponentState.Downloading -> {
+                val downloading = state as EncryptedAudioComponentState.Downloading
+                val progress = downloading.progress
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.width(120.dp)
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.width(120.dp))
+                }
+            }
+            is EncryptedAudioComponentState.Installed -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (hasUpdate) {
+                        SettingsActionButton(S.desktop.encryptedAudioUpdateButton, onClick = {
+                            scope.launch {
+                                if (manager.installOrUpdate()) {
+                                    navigator.showMessage(AppI18n.current.desktop.encryptedAudioUpdatedToast)
+                                }
+                            }
+                        })
+                    } else {
+                        SettingsActionButton(
+                            if (catalog.checking) S.desktop.encryptedAudioChecking else S.desktop.encryptedAudioCheckButton,
+                            enabled = !catalog.checking,
+                            onClick = { scope.launch { manager.refreshCatalog() } }
+                        )
+                    }
+                    SettingsActionButton(S.desktop.encryptedAudioDeleteButton, onClick = {
+                        scope.launch {
+                            manager.deleteComponent()
+                            val msg = if (manager.state.value == EncryptedAudioComponentState.PendingDelete) {
+                                AppI18n.current.desktop.encryptedAudioPendingDeleteToast
+                            } else {
+                                AppI18n.current.desktop.encryptedAudioDeletedToast
+                            }
+                            navigator.showMessage(msg)
+                        }
+                    })
+                }
+            }
+            is EncryptedAudioComponentState.Failed -> {
+                SettingsActionButton(
+                    S.desktop.encryptedAudioRetryButton,
+                    enabled = manager.isPlatformSupported,
+                    onClick = {
+                        scope.launch {
+                            if (manager.installOrUpdate()) {
+                                navigator.showMessage(AppI18n.current.desktop.encryptedAudioInstalledToast)
+                            }
+                        }
+                    }
+                )
+            }
+            EncryptedAudioComponentState.NotInstalled,
+            EncryptedAudioComponentState.PendingDelete -> {
+                SettingsActionButton(
+                    S.desktop.encryptedAudioInstallButton,
+                    enabled = manager.isPlatformSupported && !catalog.checking,
+                    onClick = {
+                        scope.launch {
+                            if (manager.installOrUpdate()) {
+                                navigator.showMessage(AppI18n.current.desktop.encryptedAudioInstalledToast)
+                            }
+                        }
+                    }
+                )
+            }
+        }
     }
 }
 

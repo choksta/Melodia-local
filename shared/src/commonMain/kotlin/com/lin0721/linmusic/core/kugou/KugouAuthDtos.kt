@@ -88,6 +88,9 @@ data class KugouVipDetailDto(
 @Serializable
 data class KugouVerifyInfoDto(
     val eventId: String = "",
+    val vType: Int = 0,
+    val txAppId: String = "",
+    val sessionId: String = "",
     val rawJson: String = ""
 )
 

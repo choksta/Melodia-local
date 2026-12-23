@@ -3,7 +3,9 @@ package com.lin0721.linmusic.core.auth
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lin0721.linmusic.core.player.PersonalFmMode
+import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import com.lin0721.linmusic.feature.recognition.data.RecognitionHistoryPreferences
 import com.lin0721.linmusic.feature.recognition.domain.RecognitionCandidate
@@ -76,6 +78,56 @@ class AccountIsolationPreferencesTest {
 
         userPrefs.switchTo(10L)
         assertEquals(listOf("U1新词", "旧关键词"), searchHistory.history.first())
+    }
+
+    @Test
+    fun searchHistoryIsolatesByKugouAccountAndActivePlatform() = runTest {
+        val userPrefs = UserPreferences(InMemoryPreferencesStore())
+        val searchStore = InMemoryPreferencesStore()
+        searchStore.edit { it[stringPreferencesKey("search_history")] = Json.encodeToString(listOf("旧全局词")) }
+        val searchHistory = SearchHistoryPreferences(searchStore, userPrefs)
+
+        // 酷狗独立登录且无网易云 UID 时，按酷狗账号隔离并迁移旧全局键
+        userPrefs.upsertPlatformAccount(
+            StoredAccount(uid = 5001L, nickname = "KG1", platform = MusicPlatform.KUGOU, platformUid = "5001"),
+            activate = true
+        )
+        assertEquals(listOf("旧全局词"), searchHistory.history.first())
+        searchHistory.addKeyword("酷狗词1")
+        assertEquals(listOf("酷狗词1", "旧全局词"), searchHistory.history.first())
+        assertFalse(searchStore.data.first().contains(stringPreferencesKey("search_history")))
+
+        // 第二个酷狗账号独立存储
+        userPrefs.upsertPlatformAccount(
+            StoredAccount(uid = 5002L, nickname = "KG2", platform = MusicPlatform.KUGOU, platformUid = "5002"),
+            activate = true
+        )
+        assertEquals(emptyList<String>(), searchHistory.history.first())
+        searchHistory.addKeyword("酷狗词2")
+        assertEquals(listOf("酷狗词2"), searchHistory.history.first())
+
+        // 网易云与酷狗同时在线时，按当前平台隔离
+        userPrefs.upsertPlatformAccount(
+            StoredAccount(uid = 10L, nickname = "WY10", cookies = "MUSIC_U=10"),
+            activate = true
+        )
+        userPrefs.setCurrentPlatform(MusicPlatform.NETEASE)
+        assertEquals(emptyList<String>(), searchHistory.history.first())
+        searchHistory.addKeyword("网易词10")
+        assertEquals(listOf("网易词10"), searchHistory.history.first())
+
+        userPrefs.setCurrentPlatform(MusicPlatform.KUGOU)
+        assertEquals(listOf("酷狗词2"), searchHistory.history.first())
+        userPrefs.switchPlatformAccount(AccountId.kugou("5001"))
+        assertEquals(listOf("酷狗词1", "旧全局词"), searchHistory.history.first())
+
+        // 全部退出登录回到匿名态
+        userPrefs.removeAccount(10L)
+        userPrefs.removePlatformAccount(AccountId.kugou("5001"))
+        userPrefs.removePlatformAccount(AccountId.kugou("5002"))
+        assertEquals(emptyList<String>(), searchHistory.history.first())
+        searchHistory.addKeyword("匿名词")
+        assertEquals(listOf("匿名词"), searchHistory.history.first())
     }
 
     @Test

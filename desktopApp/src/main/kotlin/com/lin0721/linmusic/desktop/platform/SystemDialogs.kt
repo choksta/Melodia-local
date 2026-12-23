@@ -40,12 +40,12 @@ internal fun parseFileFilterExtensions(filter: String): Set<String> = filter
 private fun isLinuxOs(): Boolean = System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)
 
 private fun FileDialog.applyFilter(filter: String) {
-    if (isLinuxOs()) {
+    if (File.separatorChar == '/') {
         val extensions = parseFileFilterExtensions(filter)
         if (extensions.isNotEmpty()) {
-            filenameFilter = FilenameFilter { _, name ->
+            filenameFilter = FilenameFilter { directory, name ->
                 val ext = name.substringAfterLast('.', "").lowercase()
-                ext in extensions
+                ext in extensions || File(directory, name).isDirectory
             }
         }
     } else {

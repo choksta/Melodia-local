@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.core.i18n
 
+import com.lin0721.linmusic.core.i18n.strings.PlayerAiGuideStrings
 import com.lin0721.linmusic.core.i18n.strings.PlayerAudioStrings
 import com.lin0721.linmusic.core.i18n.strings.PlayerCoreStrings
 import com.lin0721.linmusic.core.i18n.strings.PlayerLyricStrings
@@ -111,6 +112,7 @@ internal val ZhCnPlayerStrings: PlayerStrings = object : PlayerStrings {
         override val listenTogether = "一起听"
         override val downloadEpisode = "下载节目"
         override val miniPlayerLyricsToggle = "播放页小歌词"
+        override val lyricsCardShowTranslation = "歌词卡片显示翻译"
         override val dynamicCoverToggle = "动态封面"
         override val mvBackgroundToggle = "MV 背景"
 
@@ -380,6 +382,46 @@ internal val ZhCnPlayerStrings: PlayerStrings = object : PlayerStrings {
         override val usbFallbackNotSupported = "该 USB 设备不支持独占输出，使用系统输出"
         override val usbFallbackOpenFailed = "无法接管 USB 设备，使用系统输出"
 
+        override val eqPresetFlat = "平直"
+        override val eqPresetPop = "流行"
+        override val eqPresetRock = "摇滚"
+        override val eqPresetClassical = "古典"
+        override val eqPresetJazz = "爵士"
+        override val eqPresetDance = "舞曲"
+        override val eqPresetVocal = "人声"
+        override val eqPresetBassBoost = "低音增强"
+        override val eqPresetTrebleBoost = "高音增强"
+        override val eqPresetCustom = "自定义"
+        override val eqTitle = "均衡器"
+        override val eqEntrySubtitleOff = "已关闭"
+        override val eqCurrentDeviceLabel = "当前设备"
+        override val eqDefaultDeviceName = "默认"
+        override val eqManageDevices = "设备配置"
+        override val eqManageDevicesTitle = "已保存的设备配置"
+        override val eqManageDevicesEmpty = "暂无按设备保存的独立配置"
+        override val eqClearDeviceProfile = "清除"
+        override val eqSaveAsPreset = "保存为预设"
+        override val eqSavePresetTitle = "保存为预设"
+        override val eqRenamePresetTitle = "重命名预设"
+        override val eqDeletePresetTitle = "删除预设"
+        override val eqPresetNameHint = "输入预设名称"
+        override val eqRenameAction = "重命名"
+        override val eqDeleteAction = "删除"
+        override val eqResetFlat = "恢复平直"
+        override val eqUsbExclusiveHint = "独占输出：开启均衡器后不再是 bit-perfect 输出"
+        override val eqSystemAudioEffectTitle = "系统音效"
+        override val eqSystemAudioEffectSubtitle = "打开系统均衡器或音效面板"
+        override val eqSystemAudioEffectUsbHint = "系统音效对 USB 独占输出无效"
+        override val eqSystemAudioEffectUnavailable = "未找到可用的系统音效面板"
+        override val eqSavePresetAction = "保存"
+        override val eqCancelAction = "取消"
+        override val eqCloseAction = "关闭"
+        override val eqConfirmAction = "确定"
+
+        override fun eqEntrySubtitleOn(presetName: String) = "已开启 · $presetName"
+        override fun eqDeletePresetConfirm(name: String) = "确定删除自定义预设「$name」吗？"
+        override fun eqAutoPreamp(dbText: String) = "自动前级 $dbText dB"
+
         override fun channelCount(count: Int) = when (count) {
             1 -> channelMono
             2 -> channelStereo
@@ -497,5 +539,30 @@ internal val ZhCnPlayerStrings: PlayerStrings = object : PlayerStrings {
             ShareCardStyle.ALBUM_VINYL -> styleVinyl
             ShareCardStyle.ARTIST_POSTER -> styleArtistPoster
         }
+    }
+
+    override val aiGuide: PlayerAiGuideStrings = object : PlayerAiGuideStrings {
+        override val buttonTitle = "导听"
+        override val sheetTitle = "AI 作品导听"
+        override val generating = "正在生成导听…"
+        override val generateAction = "生成导听"
+        override val regenerateAction = "重新生成"
+        override val cardHint = "了解这首作品的作曲家、创作背景与欣赏要点"
+        override val viewFullAction = "查看全文"
+        override val showLyricsAction = "显示歌词"
+        override val notConfiguredTitle = "尚未配置 AI 接口"
+        override val notConfiguredHint = "请在设置中填写接口地址、API Key 和模型名后使用导听功能"
+        override val goToSettingsAction = "前往设置"
+        override val trackChangedHint = "已切换曲目，点击生成当前作品导听"
+        override val disclaimer = "内容由 AI 生成，仅供参考"
+        override val errorInvalidKey = "API Key 无效或无权限（401/403）"
+        override val errorNotFound = "接口地址或模型不存在（404）"
+        override val errorRateLimited = "请求过于频繁，请稍后重试（429）"
+        override val errorNetwork = "网络连接失败，请检查网络或接口地址"
+        override val errorParse = "响应解析失败或曲目信息不足"
+        override val errorNotConfigured = "请先配置 AI 接口信息"
+        override val errorWebSearchUnsupported = "当前模型可能不支持联网搜索，请更换模型或关闭联网搜索"
+        override val errorIncomplete = "生成中断，内容不完整，请重试"
+        override fun errorServer(code: Int) = "服务端返回错误（$code）"
     }
 }

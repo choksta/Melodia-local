@@ -8,7 +8,6 @@ import com.lin0721.linmusic.core.cache.testMetadataCache
 import com.lin0721.linmusic.core.model.Album
 import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.Track
-import com.lin0721.linmusic.core.preferences.PreferencesStores
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.podcast.ui.FakePlaybackController
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
@@ -176,7 +175,7 @@ class RecentStoreTest {
             recentStore = store
         )
         val initialVm2 = waitUntil { vm2.uiState.value as? RecentPlayUiState.Success }
-        assertFalse(initialVm2 is RecentPlayUiState.Loading)
+        assertFalse(vm2.uiState.value is RecentPlayUiState.Loading)
         assertEquals(2, initialVm2.songs.size)
 
         round2Gate.complete(Unit)
@@ -233,13 +232,12 @@ class RecentStoreTest {
 
     @Test
     fun `切换账号清空内存缓存并重新加载`() = runBlocking {
-        val prefs = UserPreferences(PreferencesStores.get(File(dir, "user.preferences_pb")))
+        val prefs = UserPreferences(InMemoryPreferencesStore())
         prefs.upsertPlatformAccount(
             StoredAccount(uid = 1L, nickname = "U1", platform = MusicPlatform.NETEASE),
             activate = true
         )
-        val coordinator = LibraryStoreCoordinator(userPreferences = prefs, scope = storeScope)
-        delay(100)
+        val coordinator = testLibraryStoreCoordinator(prefs, storeScope)
         val repo = FakeRecentRepo()
         val calls = AtomicInteger(0)
         repo.songsHandler = {

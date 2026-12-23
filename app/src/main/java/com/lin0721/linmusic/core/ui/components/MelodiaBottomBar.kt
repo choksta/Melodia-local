@@ -85,7 +85,6 @@ import com.lin0721.linmusic.core.ui.theme.paneBackdrop
 import com.lin0721.linmusic.core.ui.theme.playerBackdrop
 import com.lin0721.linmusic.core.ui.theme.progressScaled
 import com.lin0721.linmusic.core.ui.theme.uiTween
-import dev.chrisbanes.haze.HazeState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -133,7 +132,6 @@ fun MiniPlayerCard(
     onNext: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null,
     onDrag: ((Float) -> Unit)? = null,
     onDragEnd: ((Float) -> Unit)? = null,
     previousQueueItem: QueueItem? = null,
@@ -266,6 +264,8 @@ fun MiniPlayerCard(
     val miniPlayerCornerRadius = 8.dp
     val miniPlayerShape = pluginFrame.corners?.toShape() ?: RoundedCornerShape(miniPlayerCornerRadius)
     val miniPlayerShadowAlpha = if (MelodiaColors.IsDark) 0.4f else 0.16f
+    // 保留外层原始强调色，避免浅色封面经沉浸对比度提亮后与列表及底部导航栏不一致
+    val hostAccent = MelodiaColors.Accent
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -382,7 +382,7 @@ fun MiniPlayerCard(
                                 MiniTitleText(title, Modifier, node.maxLines, scale)
                                 MiniArtistText(artist, Modifier, scale)
                             }
-                            LayoutNodeType.LIKE_BUTTON -> MiniLikeButton(likeMode, isLiked, onLikeClick, nodeModifier)
+                            LayoutNodeType.LIKE_BUTTON -> MiniLikeButton(likeMode, isLiked, onLikeClick, hostAccent, nodeModifier)
                             LayoutNodeType.CONTROLS -> Row(nodeModifier, verticalAlignment = Alignment.CenterVertically) {
                                 node.buttons.forEach { button ->
                                     when (button) {
@@ -399,7 +399,7 @@ fun MiniPlayerCard(
                                     }
                                 }
                             }
-                            LayoutNodeType.PROGRESS -> MiniPlayerProgress(currentPositionProvider, duration, nodeModifier)
+                            LayoutNodeType.PROGRESS -> MiniPlayerProgress(currentPositionProvider, duration, nodeModifier, progressColor = hostAccent)
                             LayoutNodeType.TIME -> LayoutTimeText(node, currentPositionProvider, duration, nodeModifier)
                             LayoutNodeType.MINI_LYRIC -> Box(nodeModifier) {
                                 MiniLyricLine(
@@ -439,6 +439,7 @@ fun MiniPlayerCard(
                         nextQueueItem = displayedNextQueueItem,
                         connectedDevice = connectedDevice,
                         remoteDeviceName = remoteDeviceName,
+                        accentColor = hostAccent,
                         modifier = Modifier
                             .weight(1f)
                             .height(if (expanded) 52.dp else 44.dp)
@@ -450,13 +451,13 @@ fun MiniPlayerCard(
                                 Icon(
                                     imageVector = if (remoteDeviceName != null) MelodiaIcons.Computer else MelodiaIcons.Devices,
                                     contentDescription = S.nav.miniDeviceDesc,
-                                    tint = if (remoteDeviceName != null) MelodiaColors.OnCoverAccent else MelodiaColors.OnPlayer,
+                                    tint = if (remoteDeviceName != null) hostAccent else MelodiaColors.OnPlayer,
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
                         // 歌曲：带圈图标弹出选歌单面板，已在喜欢中时着主色显示对勾；播客：♡ 直接订阅电台
-                        MiniLikeButton(likeMode, isLiked, onLikeClick)
+                        MiniLikeButton(likeMode, isLiked, onLikeClick, hostAccent)
                         // 播放/暂停按钮
                         MelodiaIconButton(onClick = onTogglePlay, style = MelodiaPress.Transport) {
                             PlayPauseIcon(displayedIsPlaying, MelodiaColors.OnPlayer, contentDescription = S.nav.miniPlayPauseDesc)
@@ -477,7 +478,8 @@ fun MiniPlayerCard(
                 MiniPlayerProgress(
                     currentPositionProvider = currentPositionProvider,
                     duration = duration,
-                    modifier = Modifier.padding(horizontal = miniPlayerCornerRadius)
+                    modifier = Modifier.padding(horizontal = miniPlayerCornerRadius),
+                    progressColor = hostAccent
                 )
             }
         }
@@ -514,6 +516,7 @@ private fun MiniLikeButton(
     likeMode: MiniPlayerLikeMode,
     isLiked: Boolean,
     onLikeClick: () -> Unit,
+    accentColor: Color,
     modifier: Modifier = Modifier
 ) {
     if (likeMode == MiniPlayerLikeMode.Hidden) return
@@ -523,7 +526,7 @@ private fun MiniLikeButton(
             Icon(
                 imageVector = if (isLiked) MelodiaIcons.FavoriteFilled else MelodiaIcons.Favorite,
                 contentDescription = S.nav.miniSubscribeRadioDesc,
-                tint = if (isLiked) MelodiaColors.OnCoverAccent else MelodiaColors.OnPlayer,
+                tint = if (isLiked) accentColor else MelodiaColors.OnPlayer,
                 modifier = Modifier.size(25.dp)
             )
         } else {
@@ -531,7 +534,7 @@ private fun MiniLikeButton(
                 collected = isLiked,
                 size = 25.dp,
                 tint = MelodiaColors.OnPlayer,
-                collectedTint = MelodiaColors.OnCoverAccent
+                collectedTint = accentColor
             )
         }
     }
@@ -585,6 +588,7 @@ private fun MiniPlayerSlidingContent(
     nextQueueItem: QueueItem?,
     connectedDevice: AudioDeviceInfo?,
     remoteDeviceName: String? = null,
+    accentColor: Color,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -648,6 +652,7 @@ private fun MiniPlayerSlidingContent(
                     coverUrl = layer.coverUrl,
                     connectedDevice = layer.connectedDevice,
                     remoteDeviceName = layer.remoteDeviceName,
+                    accentColor = accentColor,
                     translationXProvider = layer.translationXProvider
                 )
             }
@@ -663,6 +668,7 @@ private fun MiniPlayerContentRow(
     coverUrl: String,
     connectedDevice: AudioDeviceInfo?,
     remoteDeviceName: String?,
+    accentColor: Color,
     translationXProvider: () -> Float
 ) {
     val thumbUrl = remember(coverUrl) { miniThumbUrl(coverUrl) }
@@ -713,13 +719,13 @@ private fun MiniPlayerContentRow(
                     Icon(
                         imageVector = activeDeviceIcon,
                         contentDescription = null,
-                        tint = MelodiaColors.OnCoverAccent,
+                        tint = accentColor,
                         modifier = Modifier.size(12.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = activeDeviceLabel,
-                        color = MelodiaColors.OnCoverAccent,
+                        color = accentColor,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

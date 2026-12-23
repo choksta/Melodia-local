@@ -110,11 +110,7 @@ fun pluginModule(directory: Scope.() -> File): Module = module {
                 }
             },
             isPlatformEnabled = { platform ->
-                if (platform == MusicPlatform.KUGOU) {
-                    scope.getOrNull<SettingsPreferences>()?.kugouPlatformEnabled?.first() ?: true
-                } else {
-                    true
-                }
+                scope.getOrNull<com.lin0721.linmusic.core.platform.PlatformEnablement>()?.isEnabled(platform) ?: true
             },
             playerUrlFallback = { id, level ->
                 runCatching {

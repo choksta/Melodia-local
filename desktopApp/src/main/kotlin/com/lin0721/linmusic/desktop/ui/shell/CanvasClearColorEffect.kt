@@ -26,7 +26,12 @@ fun FrameWindowScope.CanvasClearColorEffect(windowBackground: Color) {
             layer.transparency = true
         }
     }
-    // 切换主题时同步窗口底色
+    WindowBackgroundColorEffect(windowBackground)
+}
+
+// 切换主题时同步窗口底色；不透明窗口只设置底色，不修改 SkiaLayer 透明度
+@Composable
+fun FrameWindowScope.WindowBackgroundColorEffect(windowBackground: Color) {
     LaunchedEffect(window, windowBackground) {
         while (!window.isDisplayable) delay(DISPLAYABLE_POLL_MS)
         val background = AwtColor(windowBackground.toArgb())

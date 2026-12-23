@@ -106,7 +106,8 @@ fun PlaylistHeaderItem(
     canComment: Boolean = !isPluginCollectionId(playlist.id),
     canShare: Boolean = !isPluginCollectionId(playlist.id),
     isKugou: Boolean = false,
-    overlayLikedHeart: Boolean = false
+    overlayLikedHeart: Boolean = false,
+    platform: MusicPlatform = if (isKugou) MusicPlatform.KUGOU else MusicPlatform.NETEASE
 ) {
     val p = S.playlist
     val common = S.common
@@ -254,11 +255,11 @@ fun PlaylistHeaderItem(
                             } else {
                                 Icon(MelodiaIcons.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (isKugou) platformScopedLabel(MusicPlatform.KUGOU, S.artist.tabMusic) else p.madeForYouLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                Text(if (isKugou) platformScopedLabel(platform, S.artist.tabMusic) else p.madeForYouLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             }
-                            if (isKugou && showsPlatformBadge(MusicPlatform.KUGOU)) {
+                            if (isKugou && showsPlatformBadge(platform)) {
                                 Spacer(Modifier.width(6.dp))
-                                PlatformBadge(MusicPlatform.KUGOU)
+                                PlatformBadge(platform)
                             }
                         }
                         val description = playlist.description

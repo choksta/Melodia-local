@@ -2,6 +2,7 @@ package com.lin0721.linmusic.desktop.platform.linux
 
 import com.lin0721.linmusic.desktop.platform.AutoStartService
 import com.lin0721.linmusic.desktop.platform.BrowserLocator
+import com.lin0721.linmusic.desktop.platform.DisplayScaleService
 import com.lin0721.linmusic.desktop.platform.GlobalHotkeyService
 import com.lin0721.linmusic.desktop.platform.LoopbackCaptureService
 import com.lin0721.linmusic.desktop.platform.MediaSessionService
@@ -21,4 +22,5 @@ val linuxPlatformModule = module {
     single<GlobalHotkeyService> { LinuxGlobalHotkeys() }
     single<TaskbarThumbnailService> { NoopTaskbarThumbnail() }
     single<LoopbackCaptureService> { LinuxPulseLoopbackCaptureService() }
+    single<DisplayScaleService> { LinuxDisplayScaleService() }
 }

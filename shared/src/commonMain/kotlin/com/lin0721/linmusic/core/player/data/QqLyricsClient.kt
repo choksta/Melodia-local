@@ -26,13 +26,15 @@ import kotlin.math.abs
 class QqLyricsClient internal constructor(
     private val client: OkHttpClient,
     private val endpoint: String,
-    private val publicSearchEndpoint: String? = null
+    private val publicSearchEndpoint: String? = null,
+    private val suggestionEndpoint: String? = null
 ) {
     constructor() : this(
         OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES)
             .callTimeout(4, TimeUnit.SECONDS).connectTimeout(2, TimeUnit.SECONDS).build(),
         "https://u.y.qq.com/cgi-bin/musicu.fcg",
-        "https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp"
+        "https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp",
+        "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"
     )
 
     private companion object {
@@ -53,8 +55,9 @@ class QqLyricsClient internal constructor(
             val cleanedTitle = track.name.replace(Regex("""[\(（][^)）]*[\)）]"""), "").trim()
             val artist = track.ar.firstOrNull()?.name.orEmpty()
             val keywords = listOf("${track.name} $artist", "$cleanedTitle $artist", track.name).distinct()
+            val queriedIds = mutableSetOf<Long>()
             for (keyword in keywords) {
-                val candidates = search(keyword)
+                val candidates = search(keyword, track, queriedIds)
                 val match = pickCandidate(candidates, track) ?: continue
                 val data = lyrics(match, wordSynced = true)
                 val original = QqLyricDecoder.decodeLyric(data.string("lyric"))
@@ -98,7 +101,9 @@ class QqLyricsClient internal constructor(
             track.name, track.ar.map { it.name }, track.al.name, track.dt
         )
 
-    private suspend fun search(keyword: String): List<ExternalTrack> {
+    private suspend fun search(
+        keyword: String, track: Track, queriedIds: MutableSet<Long>
+    ): List<ExternalTrack> {
         val data = try {
             request("search", "music.search.SearchCgiService", "DoSearchForQQMusicLite", buildJsonObject {
                 put("query", keyword); put("search_type", 0); put("num_per_page", 5); put("page_num", 1)
@@ -107,16 +112,60 @@ class QqLyricsClient internal constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) { null }
-        val items = data?.get("body")?.jsonObject?.get("item_song")?.jsonArray
-        if (items.isNullOrEmpty()) return searchPublic(keyword)
+        val items = (data?.get("body") as? JsonObject)?.get("item_song") as? JsonArray
+        if (!items.isNullOrEmpty()) return parseSongs(items)
+        val suggestions = optionalSearch { searchSuggestions(keyword, track, queriedIds) }
+        return suggestions.ifEmpty { searchPublic(keyword) }
+    }
+
+    private suspend fun optionalSearch(block: suspend () -> List<ExternalTrack>) = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    // 搜索建议没有时长，补查歌曲详情后再交给原有匹配器。
+    private suspend fun searchSuggestions(
+        keyword: String, track: Track, queriedIds: MutableSet<Long>
+    ): List<ExternalTrack> {
+        val url = suggestionEndpoint?.toHttpUrl()?.newBuilder()
+            ?.addQueryParameter("key", keyword)?.addQueryParameter("format", "json")
+            ?.addQueryParameter("outCharset", "utf-8")?.addQueryParameter("is_xml", "0")?.build()
+            ?: return emptyList()
+        val body = execute(Request.Builder().url(url).header("Referer", "https://y.qq.com/")
+            .header("User-Agent", "Mozilla/5.0").build())
+        val root = json.parseToJsonElement(body).jsonObject
+        if (root.string("code") != "0") return emptyList()
+        val items = root.songItems("itemlist")
+        // 只调整优先级，缺少歌手或歌名的建议仍可通过详情匹配。
+        val candidates = items.filterIsInstance<JsonObject>().sortedByDescending { item ->
+            val singer = item.string("singer")
+            val artistMatch = track.ar.any { it.name.isNotBlank() && singer.contains(it.name, ignoreCase = true) }
+            val titleMatch = item.string("name").trim().equals(track.name.trim(), ignoreCase = true)
+            (if (artistMatch) 2 else 0) + (if (titleMatch) 1 else 0)
+        }
+        return candidates.mapNotNull { it.string("id").toLongOrNull() }
+            .filter { it > 0 && it !in queriedIds }.distinct().take(2).flatMap { id ->
+                queriedIds.add(id)
+                optionalSearch {
+                    val detail = request("detail", "music.pf_song_detail_svr", "get_song_detail_yqq",
+                        buildJsonObject { put("song_id", id) })
+                    parseSongs(listOfNotNull(detail["track_info"] as? JsonObject)).filter { it.id == id.toString() }
+                }
+            }
+    }
+
+    private fun parseSongs(items: List<JsonElement>): List<ExternalTrack> {
         return items.mapNotNull { item ->
-            val song = item.jsonObject
+            val song = item as? JsonObject ?: return@mapNotNull null
             val id = song.string("id").takeIf { it.toLongOrNull() != null } ?: return@mapNotNull null
-            val artists = song["singer"]?.jsonArray.orEmpty().map { it.jsonObject.string("name") }
+            val artists = song.artistNames()
             ExternalTrack(
                 id = id, name = song.string("title").ifBlank { song.string("name") },
                 artists = artists.joinToString(" / "), artistList = artists,
-                albumName = song["album"]?.jsonObject?.let { it.string("title").ifBlank { it.string("name") } }.orEmpty(),
+                albumName = (song["album"] as? JsonObject)?.let { it.string("title").ifBlank { it.string("name") } }.orEmpty(),
                 durationMs = (song.string("interval").toLongOrNull() ?: 0L) * 1000,
                 platform = MusicPlatform.QQ
             )
@@ -132,11 +181,11 @@ class QqLyricsClient internal constructor(
             .header("User-Agent", "Mozilla/5.0").build())
         val root = json.parseToJsonElement(body).jsonObject
         if (root.string("code") != "0") return emptyList()
-        val songs = root["data"]?.jsonObject?.get("song")?.jsonObject?.get("list")?.jsonArray.orEmpty()
+        val songs = root.songItems("list")
         return songs.mapNotNull { item ->
-            val song = item.jsonObject
+            val song = item as? JsonObject ?: return@mapNotNull null
             val id = song.string("songid").takeIf { it.toLongOrNull() != null } ?: return@mapNotNull null
-            val artists = song["singer"]?.jsonArray.orEmpty().map { it.jsonObject.string("name") }
+            val artists = song.artistNames()
             ExternalTrack(id, song.string("songname"), artists.joinToString(" / "), artistList = artists,
                 albumName = song.string("albumname"), durationMs = (song.string("interval").toLongOrNull() ?: 0L) * 1000,
                 platform = MusicPlatform.QQ)
@@ -193,4 +242,12 @@ class QqLyricsClient internal constructor(
     }
 }
 
-private fun JsonObject.string(key: String): String = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+private fun JsonObject.songItems(key: String): List<JsonElement> {
+    val song = (this["data"] as? JsonObject)?.get("song") as? JsonObject
+    return (song?.get(key) as? JsonArray).orEmpty()
+}
+
+private fun JsonObject.artistNames() = (this["singer"] as? JsonArray).orEmpty()
+    .filterIsInstance<JsonObject>().map { it.string("name") }.filter { it.isNotBlank() }
+
+private fun JsonObject.string(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()

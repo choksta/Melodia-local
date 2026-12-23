@@ -36,6 +36,20 @@ class VisibleInfoCardsTest {
     }
 
     @Test
+    fun `导听可用时无歌词歌曲仍展示歌词卡`() {
+        val order = layout(FullPlayerCard.LYRICS)
+        val pure = PlayerSongDetailState(lyrics = listOf(LyricLine(timeMs = 0, text = "纯音乐")), isMiniLyricLoading = false)
+        assertEquals(listOf(FullPlayerCard.LYRICS), visibleInfoCards(pure, order, aiGuideAvailable = true))
+        assertEquals(listOf(FullPlayerCard.LYRICS), visibleInfoCards(PlayerSongDetailState(isMiniLyricLoading = false), order, aiGuideAvailable = true))
+
+        // 切歌后歌词尚未开始加载，或仍有来源未返回
+        assertEquals(emptyList<FullPlayerCard>(), visibleInfoCards(PlayerSongDetailState(), order, aiGuideAvailable = true))
+
+        val loading = PlayerSongDetailState(isLyricsLoading = true)
+        assertEquals(emptyList<FullPlayerCard>(), visibleInfoCards(loading, order, aiGuideAvailable = true))
+    }
+
+    @Test
     fun `配置里隐藏的卡片不展示`() {
         val state = PlayerSongDetailState(lyrics = lyricLines)
         val cards = visibleInfoCards(state, layout(FullPlayerCard.LYRICS, hidden = setOf(FullPlayerCard.LYRICS)))

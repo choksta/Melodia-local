@@ -82,6 +82,7 @@ fun SongMoreOptionsSheet(
     // 本地歌曲未匹配到云端：没有网易 songId，依赖云端数据的操作全部隐藏
     isLocalOnly: Boolean,
     isExternal: Boolean = false,
+    isCloudSong: Boolean = false,
     // 播客节目：专辑、歌手、收藏到歌单、心动模式、相似歌曲、播放音质、小歌词不适用，保留下载能力
     isPodcast: Boolean = false,
     playbackSpeed: Float = PodcastSpeedPolicy.DEFAULT_SPEED,
@@ -90,6 +91,8 @@ fun SongMoreOptionsSheet(
     askDownloadQuality: Boolean = true,
     showMiniLyric: Boolean = true,
     onToggleMiniLyric: (Boolean) -> Unit,
+    showLyricsCardTranslation: Boolean = true,
+    onToggleLyricsCardTranslation: (Boolean) -> Unit = {},
     mvBackgroundEnabled: Boolean = false,
     onToggleMvBackground: (Boolean) -> Unit = {},
     onToggleLike: () -> Unit,
@@ -358,8 +361,8 @@ fun SongMoreOptionsSheet(
                     )
                 }
 
-                // 下载（普通歌曲与播客均支持：未开启“下载前询问音质”时点击直接按默认下载音质入队，长按或点右侧可手动选音质）
-                val directDownload = !askDownloadQuality && onDefaultDownloadClick != null
+                // 下载（普通歌曲与播客均支持：云盘歌曲直接下载原文件；其余未开启“下载前询问音质”时点击直接按默认下载音质入队）
+                val directDownload = !isCloudSong && !askDownloadQuality && onDefaultDownloadClick != null
                 OptionRow(
                     icon = MelodiaIcons.Download,
                     text = if (isPodcast) coreStrings.downloadEpisode else commonStrings.download,
@@ -368,7 +371,11 @@ fun SongMoreOptionsSheet(
                         scope.launch {
                             sheetState.hide()
                             onDismiss()
-                            if (directDownload) onDefaultDownloadClick!!.invoke() else onDownloadClick()
+                            when {
+                                isCloudSong && onDefaultDownloadClick != null -> onDefaultDownloadClick.invoke()
+                                directDownload -> onDefaultDownloadClick!!.invoke()
+                                else -> onDownloadClick()
+                            }
                         }
                     },
                     onLongClick = if (directDownload) {
@@ -600,7 +607,36 @@ fun SongMoreOptionsSheet(
                     )
                 }
 
-                // 11. MV 背景开关
+                // 11. 歌词卡片显示翻译开关
+                if (!isPodcast) Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleLyricsCardTranslation(!showLyricsCardTranslation) }
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = MelodiaIcons.Subtitles,
+                        contentDescription = null,
+                        tint = MelodiaColors.TextPrimary.copy(alpha = 0.7f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text(
+                        text = coreStrings.lyricsCardShowTranslation,
+                        color = MelodiaColors.TextPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MelodiaSwitch(
+                        checked = showLyricsCardTranslation,
+                        onCheckedChange = onToggleLyricsCardTranslation
+                    )
+                }
+
+                // 12. MV 背景开关
                 if (!isPodcast) Row(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -3,13 +3,14 @@ package com.lin0721.linmusic.core.platform.repository
 import com.lin0721.linmusic.core.kugou.KugouAlbumService
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.toUnified
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -146,9 +147,8 @@ class KugouPlatformAlbumRepository(
 }
 
 class PlatformAlbumRouter(
-    private val netease: PlatformAlbumRepository,
-    private val kugou: PlatformAlbumRepository,
-    private val isKugouEnabled: suspend () -> Boolean = { true }
+    private val repositories: Map<MusicPlatform, PlatformAlbumRepository>,
+    private val enablement: PlatformEnablement = PlatformEnablement.AlwaysEnabled
 ) : PlatformAlbumRepository {
 
     override fun getAlbumDetail(albumId: AlbumId): Flow<Result<UnifiedAlbumDetail>> =
@@ -163,16 +163,21 @@ class PlatformAlbumRouter(
     private fun <T> route(
         albumId: AlbumId,
         call: (PlatformAlbumRepository) -> Flow<Result<T>>
-    ): Flow<Result<T>> = when (albumId.platform) {
-        MusicPlatform.NETEASE -> call(netease)
-        MusicPlatform.KUGOU -> flow {
-            if (!isKugouEnabled()) {
-                emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
-            } else {
-                emit(call(kugou).first())
+    ): Flow<Result<T>> {
+        val platform = albumId.platform
+        val repo = repositories[platform]
+            ?: return flowOf(Result.failure(UnsupportedOperationException("暂不支持该平台专辑详情: ${platform.key}")))
+        return if (platform == MusicPlatform.NETEASE) {
+            call(repo)
+        } else {
+            flow {
+                if (!enablement.isEnabled(platform)) {
+                    emit(Result.failure(IllegalStateException("${platform.displayName}平台已关闭")))
+                } else {
+                    emitAll(call(repo))
+                }
             }
         }
-        else -> flowOf(Result.failure(UnsupportedOperationException("暂不支持该平台专辑详情: ${albumId.platform.key}")))
     }
 }
 

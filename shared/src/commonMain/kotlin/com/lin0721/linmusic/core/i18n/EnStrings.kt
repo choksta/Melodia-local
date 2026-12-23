@@ -98,6 +98,7 @@ object EnStrings : MelodiaStrings {
 
         override val accountExpiredRelogin = "Session expired. Please sign in again"
         override val kugouExpiredRelogin = "Kugou session expired. Please sign in again"
+        override val qqExpiredRelogin = "QQ Music session expired. Please sign in again"
         override val switchedToNeteaseGuest = "Switched to NetEase Guest"
         override val enteredLocalMode = "Switched to Local Mode"
         override val switchAccountMessage = "Switching will clear your current playback queue."
@@ -113,8 +114,10 @@ object EnStrings : MelodiaStrings {
 
         override val platformNetease = "NetEase"
         override val platformKugou = "Kugou"
+        override val platformQq = "QQ Music"
         override val platformNeteaseFull = "NetEase Cloud Music"
         override val platformKugouFull = "Kugou Music"
+        override val platformQqFull = "QQ Music"
 
         override val skinCannotOpenFile = "Unable to open the selected file"
         override val skinNoReadPermission = "No permission to read the selected file"
@@ -152,7 +155,12 @@ object EnStrings : MelodiaStrings {
         override fun kugouExpiredSwitched(name: String) =
             "Kugou session expired. Switched to $name"
 
+        override fun qqExpiredSwitched(name: String) =
+            "QQ Music session expired. Switched to $name"
+
         override fun kugouLoggedInToast(name: String) = "Signed in to Kugou: $name"
+
+        override fun qqLoggedInToast(name: String) = "Signed in to QQ Music: $name"
 
         override fun platformUserFallback(platformLabel: String, uid: String) =
             "$platformLabel User $uid"
@@ -197,6 +205,7 @@ object EnStrings : MelodiaStrings {
         override val unauthorized = "Please sign in first."
         override val parse = "Failed to parse data."
         override val bizDefault = "Operation failed. Please try again."
+        override val kugouVerifyRequired = "Account verification is required. Please complete it in the official Kugou app and try again."
     }
 
     override val nav: NavStrings = object : NavStrings {
@@ -243,6 +252,7 @@ object EnStrings : MelodiaStrings {
         override val onboardingLocal = "Local"
         override val onboardingLoginNetease = "Sign in with NetEase"
         override val onboardingLoginKugou = "Sign in with Kugou"
+        override val onboardingLoginQq = "Sign in with QQ Music"
         override val onboardingBack = "Back"
 
         override fun playingOnDevice(deviceName: String) = "Playing on $deviceName"
@@ -266,6 +276,7 @@ object EnStrings : MelodiaStrings {
         override val subMenuDownloadStorage = SettingsSubMenuText("Downloads & Storage", listOf("Downloads", "Storage"))
         override val subMenuNetwork = SettingsSubMenuText("Network", listOf("Connection", "Network Access", "LAN Link"))
         override val subMenuLyrics = SettingsSubMenuText("Lyrics", listOf("Full-Screen Lyrics", "Floating Lyrics", "External & System Lyrics", "Lyric Filters"))
+        override val subMenuAiGuide = SettingsSubMenuText("AI Listening Guide", listOf("API Config", "Auto Generate"))
         override val subMenuAppearance = SettingsSubMenuText("Appearance", listOf("Display", "Bottom Bar", "Player Layout", "Declutter"))
         override val subMenuSystem = SettingsSubMenuText("System & Integration", listOf("Lock Screen & Desktop", "Devices & Integration", "Immersive", "Plugins"))
         override val subMenuAbout = SettingsSubMenuText("About", listOf("Updates", "About & Licenses", "Diagnostics & Logs", "Acknowledgements"))
@@ -438,6 +449,7 @@ object EnStrings : MelodiaStrings {
             SettingsSearchEntryText("playback_exclusive_usb", "PLAYBACK", 0, "USB Exclusive Output", "usb dac exclusive external audio"),
             SettingsSearchEntryText("playback_resume_interrupt", "PLAYBACK", 0, "Resume After External Audio", "interruption pause resume"),
             SettingsSearchEntryText("playback_loudness", "PLAYBACK", 0, "Loudness Normalization", "volume balance replaygain"),
+            SettingsSearchEntryText("playback_equalizer", "PLAYBACK", 0, "Equalizer", "eq audio frequency curve preset bass treble"),
             SettingsSearchEntryText("playback_crossfade", "PLAYBACK", 0, "Crossfade", "crossfade transition smart silence"),
             SettingsSearchEntryText("playback_notification_buttons", "PLAYBACK", 0, "Notification Controls", "media notification custom order like dislike play mode lyrics sleep timer close seek"),
             SettingsSearchEntryText("playback_ffmpeg", "PLAYBACK", 0, "ffmpeg Decoder", "alac flac ac3 dts codec component"),
@@ -521,7 +533,11 @@ object EnStrings : MelodiaStrings {
             SettingsSearchEntryText("about_licenses", "ABOUT", 1, "Open Source Licenses", "license gpl gplv3 libusb"),
             SettingsSearchEntryText("about_log_level", "ABOUT", 2, "Log Level", "diagnostics debug"),
             SettingsSearchEntryText("about_export_logs", "ABOUT", 2, "Export & Share Logs", "feedback bug report"),
-            SettingsSearchEntryText("about_credits", "ABOUT", 3, "Acknowledgements", "credits open source")
+            SettingsSearchEntryText("about_credits", "ABOUT", 3, "Acknowledgements", "credits open source"),
+
+            SettingsSearchEntryText("ai_guide_config", "AI_GUIDE", 0, "AI Listening Guide API", "ai guide classical openai api key model base url test connection"),
+            SettingsSearchEntryText("ai_guide_auto_generate", "AI_GUIDE", 1, "Auto-generate on track change", "ai guide auto track change"),
+            SettingsSearchEntryText("ai_guide_web_search", "AI_GUIDE", 1, "Web search", "ai guide web search online")
         )
 
         override fun accentSelectedDesc(name: String) = "$name, selected"

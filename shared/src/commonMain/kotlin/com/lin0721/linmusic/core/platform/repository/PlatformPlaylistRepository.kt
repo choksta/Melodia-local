@@ -7,6 +7,7 @@ import com.lin0721.linmusic.core.kugou.KugouPlaylistTracksPage
 import com.lin0721.linmusic.core.kugou.KugouUserPlaylistDto
 import com.lin0721.linmusic.core.model.PlaylistTrackId
 import com.lin0721.linmusic.core.platform.AccountId
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedCreator
@@ -22,6 +23,7 @@ import com.lin0721.linmusic.feature.create.data.playlistPrivacyOf
 import com.lin0721.linmusic.feature.player.data.PlayerRepository
 import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -755,10 +757,9 @@ class KugouPlatformPlaylistRepository(
 
 // 跨平台歌单路由：按 PlaylistId.platform 分发云端主链，并对异源混排曲目自动读写 PlaylistExternalTrackStore
 class PlatformPlaylistRouter(
-    private val netease: PlatformPlaylistRepository,
-    private val kugou: PlatformPlaylistRepository,
+    private val repositories: Map<MusicPlatform, PlatformPlaylistRepository>,
     private val externalStore: PlaylistExternalTrackStore,
-    private val isKugouEnabled: suspend () -> Boolean = { true }
+    private val enablement: PlatformEnablement = PlatformEnablement.AlwaysEnabled
 ) : PlatformPlaylistRepository {
 
     override fun getPlaylistDetail(playlistId: PlaylistId): Flow<Result<UnifiedPlaylist>> = flow {
@@ -831,8 +832,8 @@ class PlatformPlaylistRouter(
             emit(Result.success(Unit))
             return@flow
         }
-        if (playlistId.platform == MusicPlatform.KUGOU && !isKugouEnabled()) {
-            emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
+        if (playlistId.platform != MusicPlatform.NETEASE && !enablement.isEnabled(playlistId.platform)) {
+            emit(Result.failure(IllegalStateException("${playlistId.platform.displayName}平台已关闭")))
             return@flow
         }
 
@@ -843,13 +844,12 @@ class PlatformPlaylistRouter(
             externalStore.add(playlistId, crossPlatform)
         }
         if (samePlatform.isNotEmpty()) {
-            val remoteRes = when (targetPlatform) {
-                MusicPlatform.NETEASE -> netease.addTracksToPlaylist(playlistId, samePlatform).first()
-                MusicPlatform.KUGOU -> kugou.addTracksToPlaylist(playlistId, samePlatform).first()
-                else -> {
-                    externalStore.add(playlistId, samePlatform)
-                    Result.success(Unit)
-                }
+            val repo = repositories[targetPlatform]
+            val remoteRes = if (repo != null) {
+                repo.addTracksToPlaylist(playlistId, samePlatform).first()
+            } else {
+                externalStore.add(playlistId, samePlatform)
+                Result.success(Unit)
             }
             emit(remoteRes)
         } else {
@@ -862,8 +862,8 @@ class PlatformPlaylistRouter(
             emit(Result.success(Unit))
             return@flow
         }
-        if (playlistId.platform == MusicPlatform.KUGOU && !isKugouEnabled()) {
-            emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
+        if (playlistId.platform != MusicPlatform.NETEASE && !enablement.isEnabled(playlistId.platform)) {
+            emit(Result.failure(IllegalStateException("${playlistId.platform.displayName}平台已关闭")))
             return@flow
         }
 
@@ -882,10 +882,11 @@ class PlatformPlaylistRouter(
 
         val toRemoveRemote = samePlatform.filterNot { it.id in localStoredTrackIds }
         if (toRemoveRemote.isNotEmpty()) {
-            val remoteRes = when (targetPlatform) {
-                MusicPlatform.NETEASE -> netease.removeTracksFromPlaylist(playlistId, toRemoveRemote).first()
-                MusicPlatform.KUGOU -> kugou.removeTracksFromPlaylist(playlistId, toRemoveRemote).first()
-                else -> Result.success(Unit)
+            val repo = repositories[targetPlatform]
+            val remoteRes = if (repo != null) {
+                repo.removeTracksFromPlaylist(playlistId, toRemoveRemote).first()
+            } else {
+                Result.success(Unit)
             }
             emit(remoteRes)
         } else {
@@ -920,15 +921,19 @@ class PlatformPlaylistRouter(
     private fun <T> delegateRead(
         platform: MusicPlatform,
         call: (PlatformPlaylistRepository) -> Flow<Result<T>>
-    ): Flow<Result<T>> = when (platform) {
-        MusicPlatform.NETEASE -> call(netease)
-        MusicPlatform.KUGOU -> flow {
-            if (!isKugouEnabled()) {
-                emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
-            } else {
-                emit(call(kugou).first())
+    ): Flow<Result<T>> {
+        val repo = repositories[platform]
+            ?: return flowOf(Result.failure(UnsupportedOperationException("暂不支持该平台歌单操作: ${platform.key}")))
+        return if (platform == MusicPlatform.NETEASE) {
+            call(repo)
+        } else {
+            flow {
+                if (!enablement.isEnabled(platform)) {
+                    emit(Result.failure(IllegalStateException("${platform.displayName}平台已关闭")))
+                } else {
+                    emitAll(call(repo))
+                }
             }
         }
-        else -> flowOf(Result.failure(UnsupportedOperationException("暂不支持该平台歌单操作: ${platform.key}")))
     }
 }

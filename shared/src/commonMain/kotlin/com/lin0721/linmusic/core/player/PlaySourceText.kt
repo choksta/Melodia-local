@@ -7,7 +7,7 @@ fun playSourceText(playContext: String?, podcastRadioName: String): Pair<String,
     val p = AppI18n.current.player.core
     return when (playContext) {
         null -> p.playingFromNowPlaying to null
-        "搜索" -> p.playingFromPrefix to p.sourceSearch
+        "搜索", AppI18n.current.search.searchSourceLabel -> p.playingFromPrefix to p.sourceSearch
         "每日推荐" -> p.playingFromPrefix to p.sourceDailyRecommend
         "历史日推" -> p.playingFromPrefix to p.sourceDailyHistory
         "听歌排行" -> p.playingFromPrefix to AppI18n.current.playlist.listenRankTitle
@@ -17,7 +17,7 @@ fun playSourceText(playContext: String?, podcastRadioName: String): Pair<String,
         "最近播放" -> p.playingFromPrefix to AppI18n.current.explore.recent.title
         "我的云盘" -> p.playingFromPrefix to AppI18n.current.cloud.title
         "酷狗云盘" -> p.playingFromPrefix to AppI18n.current.cloud.kugouCloudTitle
-        "链接" -> p.playingFromPrefix to AppI18n.current.common.linkSourceLabel
+        "链接", AppI18n.current.common.linkSourceLabel -> p.playingFromPrefix to AppI18n.current.common.linkSourceLabel
         "style_favourite" -> p.playingFromPrefix to AppI18n.current.explore.music.favouriteInStyle
         "intelligence" -> p.playingFromPrefix to p.sourceHeartMode
         PlaybackController.CONTEXT_PERSONAL_FM -> p.playingFromPrefix to p.sourcePersonalFm

@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.platform.ExternalBrowsablePlatforms
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.data.LibraryViewMode
 import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
@@ -245,10 +246,12 @@ internal fun LibraryCreateButton(
     var localDialogOpen by remember { mutableStateOf(false) }
     var anchorWidth by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
-    val availablePlatforms = remember(isLoggedIn, navigator.isKugouEnabled, navigator.isKugouLoggedIn) {
+    val availablePlatforms = remember(isLoggedIn, navigator.enabledPlatforms, navigator.loggedInPlatforms) {
         buildList {
             if (isLoggedIn) add(MusicPlatform.NETEASE)
-            if (navigator.isKugouEnabled && navigator.isKugouLoggedIn) add(MusicPlatform.KUGOU)
+            ExternalBrowsablePlatforms.forEach { platform ->
+                if (navigator.isPlatformReady(platform)) add(platform)
+            }
         }
     }
     val onTriggerClick = {
@@ -389,7 +392,11 @@ internal fun CreatePlaylistDialog(
             ) {
                 availablePlatforms.forEach { platform ->
                     val selected = platform == selectedPlatform
-                    val label = if (platform == MusicPlatform.KUGOU) S.desktop.accountKugouGroup else S.desktop.accountNeteaseGroup
+                    val label = when (platform) {
+                        MusicPlatform.KUGOU -> S.desktop.accountKugouGroup
+                        MusicPlatform.QQ -> S.common.platformQqFull
+                        else -> S.desktop.accountNeteaseGroup
+                    }
                     Box(
                         Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(8.dp))
                             .background(if (selected) DesktopColors.SurfaceLight else Color.Transparent)

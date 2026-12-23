@@ -1,25 +1,34 @@
 package com.lin0721.linmusic.feature.player.presentation
 
 import com.lin0721.linmusic.core.comment.ui.CommentsState
+import com.lin0721.linmusic.core.player.domain.LyricLine
 import com.lin0721.linmusic.core.preferences.FullPlayerCard
 import com.lin0721.linmusic.core.preferences.FullPlayerCardSetting
 import com.lin0721.linmusic.feature.player.ui.PlayerSongDetailState
 
+// 空歌词与「纯音乐」占位都视为没有可展示的歌词
+fun hasDisplayableLyrics(lyrics: List<LyricLine>): Boolean =
+    lyrics.isNotEmpty() && !(lyrics.size == 1 && lyrics[0].text == "纯音乐")
+
 // 按用户配置的顺序与显隐算出当前要展示的卡片：前一张可见卡片还没出结论（在加载中）时，
 // 后面的卡片哪怕数据先到也一律不展示，避免顺序被网络到达时机打乱、插到已展示内容上方。
-// supported 为当前端已实现的卡片，未实现的卡片不参与出现顺序，避免它们的加载状态挡住后面的卡片
+// supported 为当前端已实现的卡片，未实现的卡片不参与出现顺序，避免它们的加载状态挡住后面的卡片。
+// aiGuideAvailable 为真时，没有歌词的歌曲由歌词卡位置展示作品导听
 fun visibleInfoCards(
     songState: PlayerSongDetailState,
     cardLayout: List<FullPlayerCardSetting>,
     supported: Set<FullPlayerCard> = FullPlayerCard.entries.toSet(),
-    commentsState: CommentsState = CommentsState.Success(emptyList(), emptyList(), 0)
+    commentsState: CommentsState = CommentsState.Success(emptyList(), emptyList(), 0),
+    aiGuideAvailable: Boolean = false
 ): List<FullPlayerCard> {
-    val lyrics = songState.lyrics
-    val isPureMusic = lyrics.size == 1 && lyrics[0].text == "纯音乐"
-
     // 每张卡 (是否已出结论, 结论是否要展示)
     fun slotState(card: FullPlayerCard): Pair<Boolean, Boolean> = when (card) {
-        FullPlayerCard.LYRICS -> Pair(!songState.isLyricsLoading, lyrics.isNotEmpty() && !isPureMusic)
+        FullPlayerCard.LYRICS -> {
+            val hasLyrics = hasDisplayableLyrics(songState.lyrics)
+            // 导听要等全部歌词来源结束才顶替歌词卡，避免歌词晚到时先闪出导听
+            val settled = !songState.isLyricsLoading && (hasLyrics || !aiGuideAvailable || !songState.isMiniLyricLoading)
+            Pair(settled, hasLyrics || aiGuideAvailable)
+        }
         FullPlayerCard.COMMENTS_PREVIEW -> Pair(commentsState !is CommentsState.Loading, true)
         FullPlayerCard.SONG_DETAIL -> Pair(!songState.isSongWikiLoading, songState.songWiki != null)
         FullPlayerCard.MUSIC_MEMORY -> Pair(

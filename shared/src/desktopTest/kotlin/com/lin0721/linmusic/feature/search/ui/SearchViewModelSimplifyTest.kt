@@ -4,6 +4,7 @@ import com.lin0721.linmusic.core.auth.FakeAuthRepository
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.SyncProfileAfterLoginUseCase
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.repository.PlatformSearchRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformSearchRouter
 import com.lin0721.linmusic.core.platform.repository.UnifiedHotSearch
@@ -15,7 +16,10 @@ import com.lin0721.linmusic.core.playlistexternal.PlaylistExternalTrackStore
 import com.lin0721.linmusic.core.playlistmutation.PlaylistMutationBus
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.songlike.LoadLikedSongIdsUseCase
+import com.lin0721.linmusic.core.source.ExternalTrack
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.source.PlatformSearchProvider
+import com.lin0721.linmusic.core.source.SourcePreferences
 import com.lin0721.linmusic.feature.playlist.domain.CreatePlaylistAndAddSongUseCase
 import com.lin0721.linmusic.feature.playlist.domain.FakeCreateRepository
 import com.lin0721.linmusic.feature.playlist.domain.FakePlaylistRepository
@@ -68,7 +72,9 @@ class SearchViewModelSimplifyTest {
 
     private fun viewModel(
         userPreferences: UserPreferences = UserPreferences(InMemoryPreferencesStore()),
-        platformSearchRouter: PlatformSearchRouter? = null
+        platformSearchRouter: PlatformSearchRouter? = null,
+        sourcePreferences: SourcePreferences? = null,
+        searchProviders: List<PlatformSearchProvider> = emptyList()
     ): SearchViewModel {
         val likes = FakeSongLikeRepository()
         val playlistRepository = FakePlaylistRepository()
@@ -95,11 +101,15 @@ class SearchViewModelSimplifyTest {
             songLikeRepository = likes,
             syncProfileAfterLoginUseCase = SyncProfileAfterLoginUseCase(userPreferences, FakeAuthRepository()),
             settingsPreferences = settings,
+            sourcePreferences = sourcePreferences,
+            searchProviders = searchProviders,
             platformSearchRouter = platformSearchRouter
         )
     }
 
-    private fun kugouRouter() = PlatformSearchRouter(StubPlatformSearchRepo(), StubPlatformSearchRepo())
+    private fun kugouRouter() = PlatformSearchRouter(
+        mapOf(MusicPlatform.NETEASE to StubPlatformSearchRepo(), MusicPlatform.KUGOU to StubPlatformSearchRepo())
+    )
 
     private suspend fun prefsOnKugou(): UserPreferences {
         val prefs = UserPreferences(InMemoryPreferencesStore())
@@ -118,7 +128,7 @@ class SearchViewModelSimplifyTest {
 
         assertEquals(MusicPlatform.KUGOU, vm.selectedPlatform.value)
         assertTrue(MusicPlatform.NETEASE in vm.searchPlatforms.value)
-        assertEquals(listOf(MusicPlatform.KUGOU, MusicPlatform.NETEASE), vm.searchPlatforms.value)
+        assertEquals(listOf(MusicPlatform.KUGOU, MusicPlatform.NETEASE, MusicPlatform.QQ), vm.searchPlatforms.value)
     }
 
     @Test
@@ -231,6 +241,64 @@ class SearchViewModelSimplifyTest {
         assertTrue(success.hotSearches.isEmpty())
         assertTrue(success.playlistTags.isEmpty())
     }
+
+    @Test
+    fun `QQ 关闭时聚合搜索仍显示 QQ 标签并走 QQSearchProvider，开启后走平台路由`() = runTest(scheduler) {
+        settings.saveQqPlatformEnabled(false)
+        val sourcePrefs = SourcePreferences(InMemoryPreferencesStore()).apply {
+            saveSearchAggregationEnabled(true)
+        }
+        var qqProviderCalls = 0
+        val qqProvider = object : PlatformSearchProvider {
+            override val platform: MusicPlatform = MusicPlatform.QQ
+            override suspend fun search(keyword: String, offset: Int, limit: Int): List<ExternalTrack> {
+                qqProviderCalls++
+                return listOf(
+                    ExternalTrack(
+                        id = "0039MnYb0qxYhV",
+                        name = "晴天",
+                        artists = "周杰伦",
+                        artistList = listOf("周杰伦"),
+                        albumName = "叶惠美",
+                        durationMs = 269_000L,
+                        platform = MusicPlatform.QQ
+                    )
+                )
+            }
+        }
+        val qqRepo = StubPlatformSearchRepo()
+        val router = PlatformSearchRouter(
+            mapOf(
+                MusicPlatform.NETEASE to StubPlatformSearchRepo(),
+                MusicPlatform.KUGOU to StubPlatformSearchRepo(),
+                MusicPlatform.QQ to qqRepo
+            ),
+            enablement = PlatformEnablement(settings)
+        )
+        val vm = viewModel(
+            platformSearchRouter = router,
+            sourcePreferences = sourcePrefs,
+            searchProviders = listOf(qqProvider)
+        )
+        advanceUntilIdle()
+
+        assertTrue(MusicPlatform.QQ in vm.searchPlatforms.value)
+        vm.selectPlatform(MusicPlatform.QQ)
+        vm.searchWithKeyword("晴天")
+        advanceUntilIdle()
+
+        assertEquals(MusicPlatform.QQ, vm.selectedPlatform.value)
+        assertEquals(1, qqProviderCalls)
+        assertEquals(0, qqRepo.searchCalls)
+
+        settings.saveQqPlatformEnabled(true)
+        advanceUntilIdle()
+        vm.searchWithKeyword("七里香")
+        advanceUntilIdle()
+
+        assertEquals(1, qqProviderCalls)
+        assertEquals(1, qqRepo.searchCalls)
+    }
 }
 
 private class CountingSearchRepository : SearchRepository {
@@ -265,8 +333,11 @@ private class CountingSearchRepository : SearchRepository {
 }
 
 private class StubPlatformSearchRepo : PlatformSearchRepository {
-    override fun search(platform: MusicPlatform, keyword: String, type: UnifiedSearchType, offset: Int, limit: Int) =
-        flowOf(Result.success(UnifiedSearchPageResult(platform, emptyList(), 0, false, 0)))
+    var searchCalls = 0
+    override fun search(platform: MusicPlatform, keyword: String, type: UnifiedSearchType, offset: Int, limit: Int): Flow<Result<UnifiedSearchPageResult>> {
+        searchCalls++
+        return flowOf(Result.success(UnifiedSearchPageResult(platform, emptyList(), 0, false, 0)))
+    }
     override fun getHotSearches(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedHotSearch>()))
     override fun getSuggestions(platform: MusicPlatform, keyword: String) =
         flowOf(Result.success(emptyList<UnifiedSearchSuggestion>()))

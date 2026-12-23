@@ -3,6 +3,7 @@ package com.lin0721.linmusic.desktop.player
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.player.CrossfadePolicy
 import com.lin0721.linmusic.core.player.LoudnessPolicy
+import com.lin0721.linmusic.core.player.equalizer.EqualizerProfile
 import com.lin0721.linmusic.desktop.player.mpv.LibMpv
 import com.lin0721.linmusic.desktop.player.mpv.MpvGainFilter
 import com.lin0721.linmusic.desktop.player.mpv.MpvAudioInfo
@@ -12,6 +13,7 @@ import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -21,6 +23,14 @@ private const val RAMP_STEP_MS = 20L
 
 // af-command 原地调参的步进
 private const val GAIN_STEP_MS = 50L
+
+// 播放中切换均衡器时用双引擎交叉淡化避免重建滤镜爆音
+private const val EQ_CROSSFADE_MS = 120L
+private const val EQ_LOAD_TIMEOUT_MS = 3_000L
+private const val EQ_LOAD_POLL_MS = 15L
+private const val EQ_SYNC_THRESHOLD_MS = 120L
+private const val EQ_SYNC_TIMEOUT_MS = 300L
+private const val EQ_MIN_REMAINING_MS = 1_000L
 
 // 等渐出引擎读完的最长时间，录制读完才完整
 private const val OUTGOING_DRAIN_TIMEOUT_MS = 2_500L
@@ -48,6 +58,8 @@ internal class MpvEnginePair(
         @Volatile var duration = 0L
         @Volatile var loaded = false
         @Volatile var ended = false
+        @Volatile var paused = false
+        @Volatile var url: String? = null
         @Volatile var audioInfo: MpvAudioInfo? = null
 
         // 拖动过的录制不完整
@@ -64,6 +76,7 @@ internal class MpvEnginePair(
             duration = 0L
             loaded = false
             ended = false
+            url = null
             audioInfo = null
         }
 
@@ -86,6 +99,7 @@ internal class MpvEnginePair(
         }
 
         override fun onPauseChanged(paused: Boolean) {
+            this.paused = paused
             if (isActive) listener.onPauseChanged(paused)
         }
 
@@ -104,6 +118,7 @@ internal class MpvEnginePair(
 
         override fun onEnded(isError: Boolean) {
             ended = true
+            url = null
             val request = record
             if (request != null) {
                 if (!isError && !seeked) {
@@ -121,6 +136,7 @@ internal class MpvEnginePair(
 
         override fun onAudioOutputFailed() {
             ended = true
+            url = null
             discardRecord()
             if (isActive) {
                 if (fadeInJob != null) scope.launch { cancelFadeIn(restoreVolume = true) }
@@ -145,8 +161,12 @@ internal class MpvEnginePair(
     private var fadeInJob: Job? = null
     @Volatile private var pendingFadeInMs = 0L
     private var gainJob: Job? = null
+    private var eqSwapJob: Job? = null
+    private var eqSwapGeneration = 0L
     private var userVolume = 100.0
     private var deviceName: String? = null
+    private var eqEnabled = false
+    private var eqProfile: EqualizerProfile? = null
 
     // 独占时设备只能被一个实例打开，不创建备用引擎
     @Volatile
@@ -167,6 +187,7 @@ internal class MpvEnginePair(
                         slot.engine.setVolume(userVolume)
                         if (exclusive) slot.engine.setExclusive(true)
                         deviceName?.let { slot.engine.setAudioDevice(it) }
+                        slot.engine.setEqualizer(eqEnabled, eqProfile)
                         active = slot
                     }
                 }
@@ -223,6 +244,8 @@ internal class MpvEnginePair(
         slot.record = record
         slot.seeked = false
         installGain(slot, gainDb)
+        slot.url = url
+        slot.paused = paused
         pendingFadeInMs = fadeInMs.coerceAtLeast(0L)
         slot.engine.setVolume(if (pendingFadeInMs > 0L) 0.0 else userVolume)
         slot.engine.load(url, startMs, paused = paused, recordPath = record?.path)
@@ -271,20 +294,30 @@ internal class MpvEnginePair(
     fun activeAudioInfo(): MpvAudioInfo? = activeSlot.audioInfo ?: activeSlot.engine.currentAudioInfo()
 
     fun setPaused(paused: Boolean) {
-        // 淡化期间暂停：直接收尾，避免恢复后音量跳变
-        if (paused) reset()
-        activeSlot.engine.setPaused(paused)
+        // 淡化或 EQ 切换期间暂停：直接收尾并确保主引擎拿到最新 EQ
+        if (paused) {
+            val hadEqSwap = cancelEqSwap()
+            reset()
+            if (hadEqSwap) applyCurrentEqualizerToActive()
+        }
+        val slot = activeSlot
+        slot.paused = paused
+        slot.engine.setPaused(paused)
     }
 
     fun seekTo(positionMs: Long) {
+        // 跳转后旧位置预载的 EQ 备用引擎已作废，改为直接应用最新 EQ
+        if (cancelEqSwap()) applyCurrentEqualizerToActive()
         activeSlot.seeked = true
         activeSlot.engine.seekTo(positionMs)
     }
 
     fun stop() {
         reset()
-        activeSlot.discardRecord()
-        activeSlot.engine.stop()
+        val slot = activeSlot
+        slot.url = null
+        slot.discardRecord()
+        slot.engine.stop()
     }
 
     fun setVolume(percent: Int) {
@@ -310,14 +343,206 @@ internal class MpvEnginePair(
         return ok
     }
 
+    fun setEqualizer(enabled: Boolean, profile: EqualizerProfile?) {
+        val normalized = profile?.normalized()
+        var outgoing: Slot? = null
+        var swapUrl: String? = null
+        var generation = 0L
+        var previousJob: Job? = null
+        var fallbackSlots: List<Slot> = emptyList()
+        var startSwap = false
+        synchronized(stateLock) {
+            if (eqEnabled == enabled && eqProfile == normalized && eqSwapJob == null) return
+            eqEnabled = enabled
+            eqProfile = normalized
+            generation = ++eqSwapGeneration
+            previousJob = eqSwapJob
+            eqSwapJob?.cancel()
+            eqSwapJob = null
+            val current = active
+            val currentUrl = current?.url
+            val remainingMs = if (current != null && current.duration > 0L) {
+                current.duration - current.position
+            } else {
+                0L
+            }
+            val canSwap = current != null &&
+                !exclusive &&
+                !spareUnavailable &&
+                !spareArmed &&
+                rampJob == null &&
+                current.loaded &&
+                !current.ended &&
+                !current.paused &&
+                currentUrl != null &&
+                remainingMs >= EQ_MIN_REMAINING_MS
+            if (canSwap) {
+                outgoing = current
+                swapUrl = currentUrl
+                startSwap = true
+            } else {
+                fallbackSlots = listOfNotNull(current, spare)
+            }
+        }
+        if (startSwap && outgoing != null && swapUrl != null) {
+            val targetOutgoing = outgoing
+            val targetUrl = swapUrl
+            val job = scope.launch(Dispatchers.IO) {
+                crossfadeEqualizer(targetOutgoing, targetUrl, enabled, normalized, generation, previousJob)
+            }
+            val cancelled = synchronized(stateLock) {
+                if (eqSwapGeneration == generation && !released) {
+                    eqSwapJob = job
+                    false
+                } else {
+                    true
+                }
+            }
+            if (cancelled) job.cancel()
+        } else {
+            fallbackSlots.forEach { it.engine.setEqualizer(enabled, normalized) }
+        }
+    }
+
+    private suspend fun crossfadeEqualizer(
+        outgoing: Slot,
+        url: String,
+        enabled: Boolean,
+        profile: EqualizerProfile?,
+        generation: Long,
+        previousJob: Job?
+    ) {
+        // 先等上一轮 EQ 切换完全退出，避免其 finally 误停本轮刚预载的 spare
+        previousJob?.cancelAndJoin()
+        if (!isEqSwapCurrent(outgoing, generation)) return
+        val incoming = obtainSpare() ?: run {
+            fallbackEqualizer(outgoing, enabled, profile, generation)
+            return
+        }
+        var promoted = false
+        try {
+            if (!isEqSwapCurrent(outgoing, generation)) return
+            val startMs = outgoing.position.coerceAtLeast(0L)
+            incoming.discardRecord()
+            incoming.resetProgress()
+            incoming.record = null
+            incoming.seeked = false
+            incoming.url = url
+            incoming.paused = true
+            incoming.engine.setEqualizer(enabled, profile)
+            incoming.gainDb = outgoing.gainDb
+            incoming.engine.setTrackGainFilter(outgoing.gainDb)
+            incoming.engine.setVolume(0.0)
+            incoming.engine.load(url, startMs, paused = true)
+
+            val ready = withTimeoutOrNull(EQ_LOAD_TIMEOUT_MS) {
+                while (!incoming.loaded && !incoming.ended) delay(EQ_LOAD_POLL_MS)
+                incoming.loaded && !incoming.ended
+            } ?: false
+            if (!ready) {
+                fallbackEqualizer(outgoing, enabled, profile, generation)
+                return
+            }
+
+            if (!isEqSwapCurrent(outgoing, generation)) return
+
+            // 在线流预载耗时较长时先对齐到主引擎当前位置，降低交叉期间的错位
+            val targetPos = outgoing.position
+            if (targetPos - incoming.position > EQ_SYNC_THRESHOLD_MS) {
+                incoming.engine.seekTo(targetPos)
+                withTimeoutOrNull(EQ_SYNC_TIMEOUT_MS) {
+                    while (incoming.position < targetPos - EQ_SYNC_THRESHOLD_MS && !incoming.ended) {
+                        delay(EQ_LOAD_POLL_MS)
+                    }
+                }
+            }
+
+            promoted = synchronized(stateLock) {
+                if (!isEqSwapCurrentLocked(outgoing, generation) || incoming.ended) {
+                    false
+                } else {
+                    cancelFadeIn(restoreVolume = false)
+                    spare = outgoing
+                    active = incoming
+                    eqSwapJob = null
+                    gainJob?.cancel()
+                    gainJob = null
+                    incoming.paused = false
+                    incoming.engine.setPaused(false)
+                    rampJob = scope.launch { ramp(outgoing, incoming, EQ_CROSSFADE_MS, drainOutgoing = false) }
+                    true
+                }
+            }
+        } finally {
+            if (!promoted) stopUnpromotedSpare(incoming)
+        }
+    }
+
+    private fun stopUnpromotedSpare(incoming: Slot) {
+        val shouldStop = synchronized(stateLock) {
+            spare === incoming && !spareArmed && active !== incoming
+        }
+        if (shouldStop) {
+            incoming.url = null
+            incoming.engine.stop()
+        }
+    }
+
+    private fun isEqSwapCurrent(outgoing: Slot, generation: Long): Boolean =
+        synchronized(stateLock) { isEqSwapCurrentLocked(outgoing, generation) }
+
+    private fun isEqSwapCurrentLocked(outgoing: Slot, generation: Long): Boolean =
+        !released &&
+            eqSwapGeneration == generation &&
+            active === outgoing &&
+            !exclusive &&
+            !spareArmed &&
+            rampJob == null &&
+            !outgoing.paused &&
+            !outgoing.ended
+
+    private fun fallbackEqualizer(
+        outgoing: Slot,
+        enabled: Boolean,
+        profile: EqualizerProfile?,
+        generation: Long
+    ) {
+        val apply = synchronized(stateLock) {
+            if (released || eqSwapGeneration != generation) {
+                false
+            } else {
+                eqSwapJob = null
+                active === outgoing
+            }
+        }
+        if (apply) outgoing.engine.setEqualizer(enabled, profile)
+    }
+
+    private fun cancelEqSwap(): Boolean = synchronized(stateLock) {
+        val hadJob = eqSwapJob != null
+        eqSwapGeneration++
+        eqSwapJob?.cancel()
+        eqSwapJob = null
+        hadJob
+    }
+
+    private fun applyCurrentEqualizerToActive() {
+        val (slot, enabled, profile) = synchronized(stateLock) {
+            Triple(active, eqEnabled, eqProfile)
+        }
+        slot?.engine?.setEqualizer(enabled, profile)
+    }
+
     // 开启时收尾淡化并释放备用引擎，暂停或预载中的备用引擎同样占着设备
     fun setExclusive(enabled: Boolean) {
-        val slot = synchronized(stateLock) {
+        val (slot, hadEqSwap) = synchronized(stateLock) {
             exclusive = enabled
-            active
+            val pending = eqSwapJob != null
+            active to pending
         }
         if (enabled) {
             reset()
+            if (hadEqSwap) applyCurrentEqualizerToActive()
             spare?.let { spareSlot ->
                 spare = null
                 spareSlot.discardRecord()
@@ -327,23 +552,56 @@ internal class MpvEnginePair(
         slot?.engine?.setExclusive(enabled)
     }
 
+    private fun obtainSpare(): Slot? = synchronized(stateLock) {
+        if (released || exclusive || spareUnavailable || rampJob != null) return null
+        spare
+    } ?: try {
+        val created = newSlot()
+        val init = synchronized(stateLock) {
+            val existing = spare
+            when {
+                released || exclusive || rampJob != null -> SpareInit(discard = true, reused = null, device = null, eqEnabled = false, eqProfile = null)
+                existing != null -> SpareInit(discard = true, reused = existing, device = null, eqEnabled = false, eqProfile = null)
+                else -> {
+                    spare = created
+                    SpareInit(discard = false, reused = null, device = deviceName, eqEnabled = eqEnabled, eqProfile = eqProfile)
+                }
+            }
+        }
+        if (init.discard) {
+            created.engine.release()
+            return init.reused
+        }
+        init.device?.let { created.engine.setAudioDevice(it) }
+        created.engine.setEqualizer(init.eqEnabled, init.eqProfile)
+        created
+    } catch (e: LinkageError) {
+        markSpareUnavailable(e)
+        null
+    } catch (e: IllegalStateException) {
+        markSpareUnavailable(e)
+        null
+    }
+
+    private data class SpareInit(
+        val discard: Boolean,
+        val reused: Slot?,
+        val device: String?,
+        val eqEnabled: Boolean,
+        val eqProfile: EqualizerProfile?
+    )
+
     // 静音预载并停在 startMs，失败返回 false；从中途起播的录制必然不完整，不应传 record
     fun prepareSpare(url: String, record: RecordRequest? = null, startMs: Long = 0L, gainDb: Double? = null): Boolean {
         if (exclusive || spareUnavailable || rampJob != null) return false
-        val slot = spare ?: try {
-            newSlot().also { created ->
-                spare = created
-                deviceName?.let { created.engine.setAudioDevice(it) }
-            }
-        } catch (e: LinkageError) {
-            return markSpareUnavailable(e)
-        } catch (e: IllegalStateException) {
-            return markSpareUnavailable(e)
-        }
+        if (cancelEqSwap()) applyCurrentEqualizerToActive()
+        val slot = obtainSpare() ?: return false
         slot.discardRecord()
         slot.resetProgress()
         slot.record = record
         slot.seeked = false
+        slot.url = url
+        slot.paused = true
         installGain(slot, gainDb)
         slot.engine.setVolume(0.0)
         slot.engine.load(url, startMs, paused = true, recordPath = record?.path)
@@ -368,6 +626,7 @@ internal class MpvEnginePair(
 
     fun discardSpare() {
         spareArmed = false
+        spare?.url = null
         spare?.discardRecord()
         spare?.engine?.stop()
     }
@@ -382,6 +641,7 @@ internal class MpvEnginePair(
         spareArmed = false
         gainJob?.cancel()
         gainJob = null
+        incoming.paused = false
         incoming.engine.setPaused(false)
         rampJob = scope.launch { ramp(outgoing, incoming, fadeMs) }
         return incoming.position to incoming.duration
@@ -414,8 +674,8 @@ internal class MpvEnginePair(
         if (restoreVolume) active?.engine?.setVolume(userVolume)
     }
 
-    // 等功率交叉；录制缓存时渐出引擎多等它读完再停止
-    private suspend fun ramp(outgoing: Slot, incoming: Slot, fadeMs: Long) {
+    // 等功率交叉；切歌且正在录制缓存时渐出引擎多等它读完再停止
+    private suspend fun ramp(outgoing: Slot, incoming: Slot, fadeMs: Long, drainOutgoing: Boolean = true) {
         val startedAt = System.nanoTime()
         while (true) {
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000.0
@@ -426,21 +686,26 @@ internal class MpvEnginePair(
             delay(RAMP_STEP_MS)
         }
         incoming.engine.setVolume(userVolume)
-        if (outgoing.record != null && !outgoing.seeked) {
+        if (drainOutgoing && outgoing.record != null && !outgoing.seeked) {
             withTimeoutOrNull(OUTGOING_DRAIN_TIMEOUT_MS) {
                 while (!outgoing.ended) delay(OUTGOING_DRAIN_POLL_MS)
             }
         }
+        outgoing.url = null
         outgoing.discardRecord()
         outgoing.engine.stop()
-        rampJob = null
+        synchronized(stateLock) { rampJob = null }
     }
 
     private fun reset() {
+        cancelEqSwap()
         cancelFadeIn(restoreVolume = false)
-        rampJob?.cancel()
-        rampJob = null
+        synchronized(stateLock) {
+            rampJob?.cancel()
+            rampJob = null
+        }
         spareArmed = false
+        spare?.url = null
         spare?.discardRecord()
         spare?.engine?.stop()
         active?.engine?.setVolume(userVolume)

@@ -37,6 +37,28 @@ class SearchDropdownTest {
     }
 
     @Test
+    fun `本地模式下不生成在线历史与联想浮层条目`() {
+        assertTrue(
+            buildRows(
+                query = "",
+                history = listOf("周杰伦"),
+                hits = emptyList(),
+                suggestions = emptyList(),
+                isLocalMode = true
+            ).isEmpty()
+        )
+        assertTrue(
+            buildRows(
+                query = "七里香",
+                history = listOf("周杰伦"),
+                hits = listOf(song),
+                suggestions = listOf(SearchSuggestion.Keyword("七里香 周杰伦")),
+                isLocalMode = true
+            ).isEmpty()
+        )
+    }
+
+    @Test
     fun `有输入时依次是搜索项、歌曲、歌手、专辑、联想词`() {
         val suggestions = listOf(
             SearchSuggestion.Keyword("七里香 周杰伦"),

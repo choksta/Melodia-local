@@ -20,6 +20,7 @@ import com.lin0721.linmusic.desktop.data.cloud.CloudLibrary
 import com.lin0721.linmusic.desktop.data.cloud.uploadSourcesOf
 import com.lin0721.linmusic.desktop.data.local.LocalLibraryRepository
 import com.lin0721.linmusic.feature.cloud.domain.CloudSong
+import com.lin0721.linmusic.feature.cloud.domain.toQueueItem
 import com.lin0721.linmusic.feature.cloud.ui.PlatformCloudStateHolder
 import com.lin0721.linmusic.feature.cloud.upload.CloudUploadManager
 import com.lin0721.linmusic.feature.cloud.upload.CloudUploadRunner
@@ -65,11 +66,11 @@ class CloudMusicActions(
 
     fun play(songs: List<CloudSong>, startIndex: Int) {
         if (songs.isEmpty()) return
-        controller.playQueue(songs.map(::toQueueItem), startIndex.coerceIn(0, songs.lastIndex), PLAY_CONTEXT)
+        controller.playQueue(songs.map(CloudSong::toQueueItem), startIndex.coerceIn(0, songs.lastIndex), PLAY_CONTEXT)
     }
 
     fun addToPlayNext(songs: List<CloudSong>) {
-        if (songs.isNotEmpty()) controller.addToPlayNext(songs.map(::toQueueItem))
+        if (songs.isNotEmpty()) controller.addToPlayNext(songs.map(CloudSong::toQueueItem))
     }
 
     fun playUnifiedTracks(tracks: List<UnifiedTrack>, startIndex: Int, context: String = PLAY_CONTEXT_KUGOU) {
@@ -109,6 +110,12 @@ class CloudMusicActions(
     suspend fun batchLike(tracks: List<Track>, onToast: suspend (String) -> Unit): Int =
         trackBatchActions?.like(tracks, onToast) ?: 0
 
+    fun downloadNetease(song: CloudSong, level: String, onToast: (String) -> Unit) {
+        val downloader = songDownloader ?: return
+        downloader.enqueueSingle(song.toDownloadTrackInfo(), level)
+        onToast(AppI18n.current.playlist.toastAddedToDownloadQueue)
+    }
+
     suspend fun batchDownloadNetease(songs: List<CloudSong>, level: String, onToast: suspend (String) -> Unit) {
         val downloader = songDownloader ?: return
         if (songs.isEmpty()) return
@@ -126,8 +133,5 @@ class CloudMusicActions(
     companion object {
         const val PLAY_CONTEXT = "cloud"
         const val PLAY_CONTEXT_KUGOU = "kugou_cloud"
-
-        fun toQueueItem(song: CloudSong): QueueItem =
-            QueueItem(song.playSongId, song.name, song.artist, song.coverUrl.orEmpty(), durationMs = song.durationMs)
     }
 }

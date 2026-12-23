@@ -1,5 +1,6 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URI
@@ -67,8 +68,12 @@ val desktopPackageVersion = desktopVersion.substringBefore('-').also {
 }
 
 val currentOsName = System.getProperty("os.name").orEmpty().lowercase()
+val currentOsArch = System.getProperty("os.arch").orEmpty().lowercase()
 val isWindows = currentOsName.startsWith("windows")
 val isLinux = currentOsName.startsWith("linux")
+val isMacOs = currentOsName.startsWith("mac")
+val isMacArm64 = currentOsArch == "aarch64" || currentOsArch == "arm64"
+val isMacAmd64 = currentOsArch == "amd64" || currentOsArch == "x86_64"
 
 // 调用本机 cmake 编译原生桥接 DLL；缺少 cmake 或 MSVC 时默认只告警跳过（运行时由代码回退），
 // required 为真（CI 发版）时直接失败，避免打出缺少系统媒体控制的安装包
@@ -231,6 +236,46 @@ val downloadLibmpv by tasks.registering(DownloadVerifiedFileTask::class) {
     outputFile.set(layout.projectDirectory.file("native/libmpv-2.dll"))
 }
 
+val macLibmpvArch = when {
+    isMacArm64 -> "arm64"
+    isMacAmd64 -> "amd64"
+    else -> null
+}
+// 原生桥接库与 libmpv、JDK 架构保持一致，Rosetta 下 uname -m 不可信
+val macNativeArch = if (isMacArm64) "arm64" else "x86_64"
+val macLibmpvShaProp = if (isMacArm64) "macLibmpvArm64Sha256" else "macLibmpvAmd64Sha256"
+
+val downloadMacLibmpv by tasks.registering(DownloadVerifiedFileTask::class) {
+    onlyIf { isMacOs }
+    val tag = providers.gradleProperty("macLibmpvReleaseTag")
+    val arch = macLibmpvArch ?: "unsupported"
+    url.set(tag.map {
+        "https://github.com/media-kit/libmpv-darwin-build/releases/download/$it/libmpv-libs_${it}_macos-$arch-video-encodersgpl.tar.gz"
+    })
+    sha256.set(providers.gradleProperty(macLibmpvShaProp))
+    outputFile.set(layout.projectDirectory.file(tag.map { "native/libmpv-libs_${it}_macos-$arch-video-encodersgpl.tar.gz" }))
+    doFirst {
+        if (macLibmpvArch == null) throw GradleException("不支持的 macOS 架构：$currentOsArch")
+    }
+}
+
+// macOS 的 libmpv 与 FFmpeg 放在同一目录，开发运行和 App 内共用一份资源布局
+val prepareMacResources by tasks.registering(Exec::class) {
+    onlyIf { isMacOs }
+    dependsOn(downloadMacLibmpv)
+    val script = rootProject.file("packaging/macos/prepare-resources.sh")
+    val icon = layout.projectDirectory.file("icons/melodia-512.png")
+    val bridgeSource = layout.projectDirectory.file("native-src/macos/MacOsBridge.m")
+    val archive = downloadMacLibmpv.flatMap { it.outputFile }
+    val output = layout.buildDirectory.dir("macos")
+    inputs.files(script, icon, bridgeSource, archive)
+    inputs.property("arch", macNativeArch)
+    outputs.dir(output)
+    doFirst {
+        commandLine("/bin/bash", script.absolutePath, archive.get().asFile.absolutePath, icon.asFile.absolutePath, output.get().asFile.absolutePath, macNativeArch)
+    }
+}
+
 // Windows 打包与运行前同步 libmpv 与 SMTC 桥接 DLL；Linux 依赖系统 libmpv，当前不内置原生库
 val prepareNativeResources by tasks.registering(Sync::class) {
     if (isWindows) {
@@ -239,6 +284,10 @@ val prepareNativeResources by tasks.registering(Sync::class) {
             include("*.dll")
         }
         into(layout.buildDirectory.dir("appResources/windows"))
+    } else if (isMacOs) {
+        dependsOn(prepareMacResources)
+        from(layout.buildDirectory.dir("macos/lib"))
+        into(layout.buildDirectory.dir("appResources/macos"))
     } else if (isLinux) {
         into(layout.buildDirectory.dir("appResources/linux"))
     } else {
@@ -293,6 +342,7 @@ compose.desktop {
         jvmArgs("--add-opens=java.desktop/java.awt=ALL-UNNAMED")
         // 启动时反射设置 X11 WM_CLASS；Windows 版 JDK 无此包
         if (isLinux) jvmArgs("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
+        if (isMacOs) jvmArgs("-Dapple.awt.application.appearance=system", "-Dapple.laf.useScreenMenuBar=true")
         // 发布版打包时用 ProGuard 裁掉未使用的类（图标库等体积大头）
         buildTypes.release.proguard {
             configurationFiles.from(project.file("proguard-rules.pro"))
@@ -300,7 +350,7 @@ compose.desktop {
             optimize.set(false)
         }
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Deb)
+            targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Dmg)
             packageName = "Melodia"
             packageVersion = desktopPackageVersion
             vendor = "Melodia"
@@ -322,6 +372,17 @@ compose.desktop {
                 shortcut = true
                 // 目录与安装范围由 setup.exe 选择
                 dirChooser = false
+            }
+            macOS {
+                bundleID = "com.lin0721.linmusic.desktop"
+                minimumSystemVersion = "12.0"
+                iconFile.set(layout.buildDirectory.file("macos/Melodia.icns"))
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSMicrophoneUsageDescription</key>
+                        <string>用于识别麦克风听到的音乐。</string>
+                    """.trimIndent()
+                }
             }
             linux {
                 packageName = "melodia"
@@ -429,7 +490,58 @@ val createCompressedRuntimeImage by tasks.registering(CompressedRuntimeImageTask
     destinationDir.set(layout.buildDirectory.dir("compose/tmp/compressed-runtime"))
 }
 
-// 运行与所有打包任务都先同步 DLL，避免产物沿用旧版本
+// 在独立 JVM 中链接 ProGuard 产出的全部类，字节码校验不过时中断打包
+abstract class VerifyReleaseJarsTask @Inject constructor(
+    private val execOps: ExecOperations
+) : DefaultTask() {
+    @get:Input
+    abstract val javaHome: Property<String>
+
+    @get:InputFile
+    abstract val verifierSource: RegularFileProperty
+
+    @get:InputDirectory
+    abstract val jarsDir: DirectoryProperty
+
+    @get:OutputFile
+    abstract val reportFile: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        val jars = jarsDir.get().asFile.listFiles { f -> f.isFile && f.extension == "jar" }.orEmpty().sortedBy { it.name }
+        if (jars.isEmpty()) {
+            throw GradleException("未找到待校验的发布版 JAR：${jarsDir.get().asFile.absolutePath}")
+        }
+        val isWindows = System.getProperty("os.name").startsWith("Windows")
+        val java = File(javaHome.get(), if (isWindows) "bin/java.exe" else "bin/java")
+        if (!java.isFile) {
+            throw GradleException("未找到 java：${java.absolutePath}")
+        }
+
+        val log = ByteArrayOutputStream()
+        val result = execOps.exec {
+            commandLine(listOf(java.absolutePath, verifierSource.get().asFile.absolutePath) + jars.map { it.absolutePath })
+            standardOutput = log
+            errorOutput = log
+            isIgnoreExitValue = true
+        }
+        if (result.exitValue != 0) {
+            throw GradleException("发布版 JAR 字节码校验未通过（退出码 ${result.exitValue}）：\n$log")
+        }
+        reportFile.get().asFile.apply { parentFile?.mkdirs() }.writeText(log.toString())
+        logger.lifecycle(log.toString().trim())
+    }
+}
+
+val verifyReleaseJars by tasks.registering(VerifyReleaseJarsTask::class) {
+    dependsOn("proguardReleaseJars")
+    javaHome.set(packagingJavaHome)
+    verifierSource.set(layout.projectDirectory.file("tools/ReleaseJarVerifier.java"))
+    jarsDir.set(layout.buildDirectory.dir("compose/tmp/main-release/proguard"))
+    reportFile.set(layout.buildDirectory.file("compose/tmp/verify-release-jars/report.txt"))
+}
+
+// 运行与所有打包任务都先同步原生库，避免产物沿用旧版本
 afterEvaluate {
     // 由 createCompressedRuntimeImage 接管 jlink，避免默认任务重复生成未深度压缩的运行时
     tasks.matching { it.name == "createRuntimeImage" }.configureEach { enabled = false }
@@ -439,22 +551,8 @@ afterEvaluate {
             task.name.startsWith("createDistributable") || task.name.startsWith("createReleaseDistributable") ||
             (task.name.startsWith("package") && task.name != "packageReleaseZip")
     }.configureEach { dependsOn(prepareNativeResources) }
-    // Windows 应用目录分发产物包含独立卸载程序
-    if (isWindows) {
-        tasks.matching { it.name.startsWith("createDistributable") || it.name.startsWith("createReleaseDistributable") }.configureEach {
-            dependsOn(buildUninstaller)
-            doLast {
-                val uninstallerSrc = layout.projectDirectory.file("native/uninstall.exe").asFile
-                if (uninstallerSrc.isFile) {
-                    listOf("main", "main-release").forEach { variant ->
-                        val melodiaDir = layout.buildDirectory.dir("compose/binaries/$variant/app/Melodia").get().asFile
-                        if (melodiaDir.isDirectory) {
-                            uninstallerSrc.copyTo(File(melodiaDir, "uninstall.exe"), overwrite = true)
-                        }
-                    }
-                }
-            }
-        }
+    tasks.withType<AbstractJPackageTask>().matching { it.name.contains("Release") }.configureEach {
+        dependsOn(verifyReleaseJars)
     }
     tasks.withType<AbstractJPackageTask>().configureEach {
         dependsOn(createCompressedRuntimeImage)
@@ -466,7 +564,7 @@ afterEvaluate {
             val uninstallerIco = layout.projectDirectory.file("icons/uninstall.ico")
             // 覆盖 jpackage 同名资源，英文系统下也用 936 代码页
             val englishStrings = layout.projectDirectory.file("packaging/windows/MsiInstallerStrings_en.wxl")
-            val targetDir = layout.buildDirectory.dir("compose/tmp/resources").get()
+            val targetDir = layout.buildDirectory.dir("compose/tmp/msi-resources").get()
             val customProvider = project.provider {
                 // 缺任何一项都会打出不带卸载程序的 MSI，直接失败
                 val missing = listOf(customWxs, uninstallerExe, uninstallerIco, englishStrings).map { it.asFile }.filterNot { it.isFile }
@@ -483,9 +581,8 @@ afterEvaluate {
                 englishStrings.asFile.copyTo(File(dir, englishStrings.asFile.name), overwrite = true)
                 targetDir
             }
-            val field = AbstractJPackageTask::class.java.getDeclaredField("jpackageResources")
-            field.isAccessible = true
-            field.set(this, customProvider)
+            // Compose 1.13 起打安装包时不再传 --resource-dir，改为显式追加
+            freeArgs.addAll(customProvider.map { listOf("--resource-dir", it.asFile.absolutePath) })
         }
         if (isLinux && targetFormat == TargetFormat.Deb) {
             // jpackage 参数文件不加引号，值里不能有空格
@@ -493,7 +590,7 @@ afterEvaluate {
                 "--linux-package-deps",
                 "libmpv2,libpulse0,libx11-6,libxext6,fonts-noto-cjk,xdg-utils"
             )
-            // 覆盖 jpackage 默认桌面文件，启动时限制 glibc 内存池数量
+            // 覆盖 jpackage 默认桌面文件，启动时限制 glibc 内存池数量并补充 StartupWMClass
             val desktopTemplate = layout.projectDirectory.file("packaging/linux/Melodia.desktop")
             val targetDir = layout.buildDirectory.dir("compose/tmp/deb-resources").get()
             val customProvider = project.provider {
@@ -506,15 +603,20 @@ afterEvaluate {
                 template.copyTo(File(dir, template.name), overwrite = true)
                 targetDir
             }
-            val field = AbstractJPackageTask::class.java.getDeclaredField("jpackageResources")
-            field.isAccessible = true
-            field.set(this, customProvider)
+            // Compose 1.13 起打安装包时不再传 --resource-dir，改为显式追加
+            freeArgs.addAll(customProvider.map { listOf("--resource-dir", it.asFile.absolutePath) })
         }
     }
     // ProGuard 改写类文件却保留签名清单会导致摘要校验失败，同时剔除纯元数据占位 JAR、非当前平台原生库与冷门 ICU 数据
-    tasks.matching { it.name == "proguardReleaseJars" }.configureEach {
+    tasks.withType<AbstractProguardTask>().matching { it.name == "proguardReleaseJars" }.configureEach {
         val proguardOutDir = layout.buildDirectory.dir("compose/tmp/main-release/proguard")
+        val inputJars = inputFiles.plus(files(mainJar))
+        val projectBuildDirs = rootProject.allprojects.map { it.layout.buildDirectory }
         doLast {
+            // ProGuard 重算 Kotlin 2.4 产出的 StackMapTable 有误导致启动 VerifyError（#364）；本仓库模块的类本就全量 keep，直接换回编译产物
+            val buildDirs = projectBuildDirs.map { it.get().asFile }
+            val projectJars = inputJars.files.filter { jar -> buildDirs.any { jar.startsWith(it) } }
+            restoreUnprocessedJars(projectJars, proguardOutDir.get().asFile)
             val target = resolveNativeTarget()
             proguardOutDir.get().asFile.listFiles { f -> f.extension == "jar" }.orEmpty().forEach { jar ->
                 if (isEmptyStubJar(jar)) {
@@ -538,8 +640,12 @@ afterEvaluate {
 // 免安装版：把发布版程序目录打成 zip
 val packageReleaseZip by tasks.registering(Zip::class) {
     onlyIf { isWindows }
-    dependsOn("createReleaseDistributable")
+    dependsOn("createReleaseDistributable", buildUninstaller)
     from(layout.buildDirectory.dir("compose/binaries/main-release/app"))
+    // 卸载程序只放进免安装包；MSI 复用同一应用目录，由 main.wxs 单独安装
+    from(buildUninstaller.flatMap { it.outputBinary }) {
+        into("Melodia")
+    }
     // 保留真实修改时间
     isPreserveFileTimestamps = true
     archiveFileName.set("Melodia-v$desktopVersion-windows-x64.zip")
@@ -642,6 +748,10 @@ fun resolveNativeTarget(): NativeTarget {
             NativeTarget(jnaDir = "linux-x86-64", sqliteDir = "linux_x64")
         os.startsWith("linux") && (arch == "aarch64" || arch == "arm64") ->
             NativeTarget(jnaDir = "linux-aarch64", sqliteDir = "linux_arm64")
+        os.startsWith("mac") && (arch == "aarch64" || arch == "arm64") ->
+            NativeTarget(jnaDir = "darwin-aarch64", sqliteDir = "osx_arm64")
+        os.startsWith("mac") && (arch == "amd64" || arch == "x86_64") ->
+            NativeTarget(jnaDir = "darwin-x86-64", sqliteDir = "osx_x64")
         else ->
             throw GradleException("不支持的原生库打包目标：$os / $arch")
     }
@@ -681,6 +791,22 @@ fun shouldDropIcuEntry(entryName: String): Boolean {
         subDir in icuKeepLocaleDirs -> fileName.endsWith(".res") && !isKeepIcuLocaleRes(fileName)
         subDir == "brkitr" -> fileName in icuDroppedBrkitrDicts || (fileName.endsWith(".res") && !isKeepIcuLocaleRes(fileName))
         else -> false
+    }
+}
+
+// ProGuard 输出名为原名或“原名-哈希”，按此找回对应文件后用编译产物覆盖
+fun restoreUnprocessedJars(sourceJars: Collection<File>, proguardOutDir: File) {
+    if (sourceJars.isEmpty()) {
+        throw GradleException("ProGuard 输入中未找到本仓库模块的 JAR")
+    }
+    val outputs = proguardOutDir.listFiles { f -> f.isFile && f.extension == "jar" }.orEmpty()
+    sourceJars.forEach { source ->
+        val pattern = Regex("""${Regex.escape(source.nameWithoutExtension)}(-[0-9a-f]+)?\.jar""")
+        val matched = outputs.filter { pattern.matches(it.name) }
+        if (matched.size != 1) {
+            throw GradleException("无法在 ProGuard 输出中唯一定位 ${source.name}：${matched.map { it.name }}")
+        }
+        source.copyTo(matched.single(), overwrite = true)
     }
 }
 

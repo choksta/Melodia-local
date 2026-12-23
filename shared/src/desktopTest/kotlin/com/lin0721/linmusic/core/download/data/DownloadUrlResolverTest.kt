@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.core.download.data
 
+import com.lin0721.linmusic.core.download.CLOUD_ORIGINAL_LEVEL
 import com.lin0721.linmusic.core.download.DownloadRecord
 import com.lin0721.linmusic.core.platform.KugouTrackMeta
 import com.lin0721.linmusic.core.platform.TrackId
@@ -136,6 +137,23 @@ class DownloadUrlResolverTest {
         assertTrue(ready(fixture.resolver.resolve(1, "lossless", query)).fromPlugin)
         assertEquals(1, fixture.pluginCalls)
         assertEquals("需要更高会员等级才能下载该音质", rejected(Fixture(downgraded).resolver.resolve(1, "lossless", query)))
+    }
+
+    @Test
+    fun `云盘原文件为压缩格式时直接下载且不询问插件`() = runBlocking {
+        val fixture = Fixture(official("https://music.126.net/a.mp3", encodeType = "mp3", level = null), link = link())
+        val download = ready(fixture.resolver.resolve(900, CLOUD_ORIGINAL_LEVEL, query, cloudOriginal = true))
+        assertEquals("mp3", download.encodeType)
+        assertEquals("exhigh", download.level)
+        assertFalse(download.fromPlugin)
+        assertEquals(0, fixture.pluginCalls)
+    }
+
+    @Test
+    fun `云盘原文件无链接时按官方原因失败且不询问插件`() = runBlocking {
+        val fixture = Fixture(SongDownloadUrlResponse(code = -1), link = link())
+        rejected(fixture.resolver.resolve(900, CLOUD_ORIGINAL_LEVEL, query, cloudOriginal = true))
+        assertEquals(0, fixture.pluginCalls)
     }
 
     @Test
@@ -535,5 +553,39 @@ class DownloadUrlResolverTest {
             "获取下载链接失败",
             rejected(Fixture(SongDownloadUrlResponse(code = 500, data = null), fallback = false).resolver.resolve(1L, "exhigh", query))
         )
+    }
+
+    @Test
+    fun `QQ 平台关闭时跳过官方解析并回退插件下载`() = runBlocking {
+        var officialCalled = false
+        var pluginCalls = 0
+        val resolver = DownloadUrlResolver(
+            official = { _, _ -> SongDownloadUrlResponse(code = -1) },
+            fallbackEnabled = { true },
+            plugins = { _, _ ->
+                pluginCalls++
+                link(url = "https://plugin.example.com/qq.mp3", quality = "exhigh")
+            },
+            platformResolver = { _, _, _, _ ->
+                officialCalled = true
+                SongPlaybackInfo(url = "https://official.qq.example/a.mp3", level = "lossless")
+            },
+            isPlatformEnabled = { it != MusicPlatform.QQ }
+        )
+
+        val qqQuery = PluginTrackQuery("0039MnYb0qxYhV", "晴天", "周杰伦", "叶惠美", 269_000L, MusicPlatform.QQ)
+        val download = ready(resolver.resolvePlatform(TrackId.qq("0039MnYb0qxYhV"), "lossless", qqQuery))
+        assertFalse(officialCalled)
+        assertEquals(1, pluginCalls)
+        assertTrue(download.fromPlugin)
+        assertEquals("https://plugin.example.com/qq.mp3", download.url)
+    }
+
+    @Test
+    fun `QQ 官方直链取不到时回退插件下载源`() = runBlocking {
+        val fixture = Fixture(official(null), link = link())
+        val outcome = ready(fixture.resolver.resolvePlatform(TrackId.qq("SONG_MID"), "exhigh", query))
+        assertTrue(outcome.fromPlugin)
+        assertEquals(1, fixture.pluginCalls)
     }
 }

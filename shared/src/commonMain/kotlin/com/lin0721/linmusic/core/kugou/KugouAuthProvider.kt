@@ -5,8 +5,10 @@ import com.lin0721.linmusic.core.auth.PlatformAuthResult
 import com.lin0721.linmusic.core.auth.PlatformQrKey
 import com.lin0721.linmusic.core.auth.PlatformQrPollResult
 import com.lin0721.linmusic.core.auth.PlatformUserDetail
+import com.lin0721.linmusic.core.auth.QrLoginMethod
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.network.AppError
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.source.MusicPlatform
 
@@ -19,7 +21,7 @@ class KugouAuthProvider(
 
     override val platform: MusicPlatform = MusicPlatform.KUGOU
 
-    override suspend fun createQrLogin(): Result<PlatformQrKey> =
+    override suspend fun createQrLogin(method: QrLoginMethod): Result<PlatformQrKey> =
         authService.createQrLogin().map { qr ->
             PlatformQrKey(
                 platform = MusicPlatform.KUGOU,
@@ -131,6 +133,8 @@ class KugouAuthProvider(
             )
         }
 
+    override fun isSessionInvalid(error: Throwable): Boolean = isExplicitKugouTokenInvalid(error)
+
     private suspend fun persistKugouAccount(
         userid: String,
         nickname: String,
@@ -164,4 +168,25 @@ class KugouAuthProvider(
             account = account
         )
     }
+}
+
+// 判定酷狗异常是否为“服务端明确拒绝 token / 登录态失效”；网络波动与风控挑战不在此列，避免误踢账号
+internal fun isExplicitKugouTokenInvalid(error: Throwable?): Boolean {
+    if (error == null) return false
+    if (error is AppError.Unauthorized) return true
+    if (error is KugouRiskException || error is AppError.NetworkError || error is AppError.RiskControl) return false
+    if (error is AppError.BizError) {
+        if (error.code in KUGOU_EXPLICIT_TOKEN_INVALID_CODES) return true
+        val msg = error.rawMsg.orEmpty().lowercase()
+        val hasTokenInvalidWord = msg.contains("token") &&
+            (msg.contains("无效") || msg.contains("过期") || msg.contains("失效") ||
+                msg.contains("invalid") || msg.contains("expired"))
+        if (hasTokenInvalidWord) return true
+        if (msg.contains("登录已失效") || msg.contains("登录过期") ||
+            msg.contains("请重新登录") || msg.contains("请先登录")
+        ) {
+            return true
+        }
+    }
+    return false
 }

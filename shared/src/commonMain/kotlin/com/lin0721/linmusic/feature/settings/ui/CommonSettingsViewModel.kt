@@ -102,6 +102,7 @@ class CommonSettingsViewModel(
     val lanLinkPlaybackMode = settingsPreferences.lanLinkPlaybackMode.asState(LanLinkPlaybackMode.SINGLE_DEVICE)
     val kugouPlatformEnabled = settingsPreferences.kugouPlatformEnabled.asState(true)
     val kugouClientMode = settingsPreferences.kugouClientMode.asState(KugouClientMode.LITE)
+    val qqPlatformEnabled = settingsPreferences.qqPlatformEnabled.asState(true)
 
     fun updateWifiQuality(quality: String) = launchSave { settingsPreferences.saveWifiQuality(quality) }
 
@@ -227,6 +228,10 @@ class CommonSettingsViewModel(
 
     fun updateKugouPlatformEnabled(enabled: Boolean) = launchSave {
         settingsPreferences.saveKugouPlatformEnabled(enabled)
+    }
+
+    fun updateQqPlatformEnabled(enabled: Boolean) = launchSave {
+        settingsPreferences.saveQqPlatformEnabled(enabled)
     }
 
     fun updateKugouClientMode(mode: KugouClientMode) {

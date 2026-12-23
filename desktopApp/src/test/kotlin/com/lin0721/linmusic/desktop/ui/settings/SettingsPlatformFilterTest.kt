@@ -14,6 +14,7 @@ class SettingsPlatformFilterTest {
 
     private val sample = listOf(
         entry("kugouPlatformEnabled", SettingsCategory.Account, "酷狗平台配置"),
+        entry("qqPlatformEnabled", SettingsCategory.Account, "QQ 音乐平台配置"),
         entry("accountNeteaseList", SettingsCategory.Account, "网易云音乐"),
         entry("fallback", SettingsCategory.Source),
         entry("downloadDir", SettingsCategory.Storage, "下载"),
@@ -36,7 +37,7 @@ class SettingsPlatformFilterTest {
     @Test
     fun localModeHidesOnlineOnlyEntries() {
         val keys = SettingsPlatformFilter.apply(sample, localMode = true).map { it.key }
-        listOf("kugouPlatformEnabled", "fallback", "downloadDir", "hotSearch", "useRealIp", "clipboardLink").forEach {
+        listOf("kugouPlatformEnabled", "qqPlatformEnabled", "fallback", "downloadDir", "hotSearch", "useRealIp", "clipboardLink").forEach {
             assertFalse(it, it in keys)
         }
         listOf("accountNeteaseList", "cacheLimit", "homeRecentPlay", "lanLinkEnabled", "hotkeys", "lyricFilterAmll", "localMinDuration").forEach {

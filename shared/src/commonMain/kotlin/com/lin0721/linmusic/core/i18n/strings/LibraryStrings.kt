@@ -64,6 +64,7 @@ interface LibraryStrings {
     val recentPlaySubtitle: String
     val toastPlaylistCreated: String
     val toastKugouDisabled: String
+    val toastQqDisabled: String
     val toastPlatformCreatePlaylistUnsupported: String
     val toastLoginSyncingLibrary: String
     val toastPlaylistOrderSaved: String

@@ -112,7 +112,7 @@ class UserArtistRepositoryImplTest {
     }
 
     @Test
-    fun `翻页中途失败时保留已取到的歌手`() = runBlocking {
+    fun `翻页中途失败时整体返回失败不写入截断列表`() = runBlocking {
         val api = FakeUserArtistApi(
             sublist = { req ->
                 if (req.offset == 0) {
@@ -125,8 +125,7 @@ class UserArtistRepositoryImplTest {
 
         val result = UserArtistRepositoryImpl(api, testOfflineFallback()).getFavoriteArtists().first()
 
-        assertTrue(result.isSuccess)
-        assertEquals(100, result.getOrNull()?.size)
+        assertTrue(result.isFailure)
     }
 
     @Test

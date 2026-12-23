@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.ui.theme.paneBackdrop
-import com.lin0721.linmusic.desktop.ui.artist.TabBar
+import com.lin0721.linmusic.desktop.ui.components.TabBar
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator

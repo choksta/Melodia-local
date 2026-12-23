@@ -34,6 +34,7 @@ interface SettingsStrings {
     val subMenuDownloadStorage: SettingsSubMenuText
     val subMenuNetwork: SettingsSubMenuText
     val subMenuLyrics: SettingsSubMenuText
+    val subMenuAiGuide: SettingsSubMenuText
     val subMenuAppearance: SettingsSubMenuText
     val subMenuSystem: SettingsSubMenuText
     val subMenuAbout: SettingsSubMenuText

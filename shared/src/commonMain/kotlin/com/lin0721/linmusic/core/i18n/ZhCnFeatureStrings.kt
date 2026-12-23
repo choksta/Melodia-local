@@ -6,7 +6,7 @@ import com.lin0721.linmusic.core.i18n.strings.SearchStrings
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.search.domain.SearchType
-import com.lin0721.linmusic.feature.search.ui.KugouSearchType
+import com.lin0721.linmusic.feature.search.ui.PlatformSearchType
 import java.util.Locale
 
 internal val ZhCnHomeStrings: HomeStrings = object : HomeStrings {
@@ -66,6 +66,8 @@ internal val ZhCnHomeStrings: HomeStrings = object : HomeStrings {
     override val shelfNewAlbums = "新碟上架"
     override val shelfKugouToplists = "酷狗排行榜"
     override val sourceKugouDiscover = "酷狗发现"
+    override val shelfQqToplists = "QQ 音乐排行榜"
+    override val sourceQqDiscover = "QQ 音乐发现"
     override val toastDailyNoSongs = "每日推荐暂无歌曲"
     override val toastDiscoverNoSongs = "暂无可播放的发现推荐歌曲"
     override val toastAddedToPlayNext = "已添加至下一首播放"
@@ -78,6 +80,7 @@ internal val ZhCnHomeStrings: HomeStrings = object : HomeStrings {
     override val toastHeartModeFailed = "获取心动推荐失败"
     override val toastPlaySongFirst = "请先播放一首歌曲"
     override val toastLoginKugouFirst = "请先登录酷狗账号"
+    override val toastLoginQqFirst = "请先登录 QQ 音乐账号"
     override val toastLoginAccountFirst = "请先登录账号"
     override val toastPersonalFmEmpty = "暂无可播放的私人FM歌曲"
 
@@ -228,6 +231,7 @@ internal val ZhCnLibraryStrings: LibraryStrings = object : LibraryStrings {
     override val recentPlaySubtitle = "最近听歌记录"
     override val toastPlaylistCreated = "歌单创建成功！"
     override val toastKugouDisabled = "酷狗音乐平台未启用"
+    override val toastQqDisabled = "QQ 音乐平台未启用"
     override val toastPlatformCreatePlaylistUnsupported = "暂不支持该平台创建歌单"
     override val toastLoginSyncingLibrary = "登录成功，正在同步乐库..."
     override val toastPlaylistOrderSaved = "歌单排序已保存"
@@ -281,7 +285,6 @@ internal val ZhCnSearchStrings: SearchStrings = object : SearchStrings {
     override val suggestionAlbum = "专辑"
     override val suggestionSong = "单曲"
     override val searchInNetease = "在网易云中搜索"
-    override val loginKugouFirstToast = "请先登录酷狗账号"
 
     override val hotSearchHeader = "热搜榜"
     override val hotTagsHeader = "精品歌单"
@@ -302,7 +305,6 @@ internal val ZhCnSearchStrings: SearchStrings = object : SearchStrings {
 
     override val searchSourceLabel = "搜索"
     override val toastLoginSyncing = "登录成功，正在同步数据..."
-    override val kugouHotLoadFailed = "酷狗热搜加载失败"
     override val externalServiceNotFound = "未找到该平台搜索服务"
     override val searchFailed = "搜索失败"
     override val noAudioSourcePlugin = "当前平台暂无可用换源插件"
@@ -361,14 +363,16 @@ internal val ZhCnSearchStrings: SearchStrings = object : SearchStrings {
         SearchType.LYRIC -> typeLyric
     }
 
-    override fun kugouSearchTypeLabel(type: KugouSearchType) = when (type) {
-        KugouSearchType.COMPLEX -> typeComplex
-        KugouSearchType.SONG -> typeSong
-        KugouSearchType.PLAYLIST -> typePlaylist
-        KugouSearchType.ALBUM -> typeAlbum
-        KugouSearchType.ARTIST -> typeArtist
-        KugouSearchType.LYRIC -> typeLyric
+    override fun platformSearchTypeLabel(type: PlatformSearchType) = when (type) {
+        PlatformSearchType.COMPLEX -> typeComplex
+        PlatformSearchType.SONG -> typeSong
+        PlatformSearchType.PLAYLIST -> typePlaylist
+        PlatformSearchType.ALBUM -> typeAlbum
+        PlatformSearchType.ARTIST -> typeArtist
+        PlatformSearchType.LYRIC -> typeLyric
     }
+
+    override fun platformHotLoadFailed(platformName: String) = "${platformName}热搜加载失败"
 
     override fun platformDisplayName(platform: MusicPlatform) = when (platform) {
         MusicPlatform.NETEASE -> platformNameNetease

@@ -87,7 +87,8 @@ class DesktopLoggingTest {
         val installed = Thread.getDefaultUncaughtExceptionHandler()
         assertTrue(installed is DesktopCrashHandler)
         val failure = IllegalStateException("模拟崩溃")
-        installed.uncaughtException(Thread.currentThread(), failure)
+        // 用后台线程模拟，主线程崩溃会真正退出测试进程
+        installed.uncaughtException(Thread({}, "worker"), failure)
 
         assertSame(failure, delegated)
         assertTrue("崩溃信息应写入日志", awaitLog { "FATAL CRASH" in it && "模拟崩溃" in it })

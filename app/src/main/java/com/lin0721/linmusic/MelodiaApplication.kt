@@ -40,6 +40,8 @@ import com.lin0721.linmusic.core.widget.WidgetUpdateCoordinator
 import com.lin0721.linmusic.di.widgetModule
 import com.lin0721.linmusic.di.downloadModule
 import com.lin0721.linmusic.di.kugouModule
+import com.lin0721.linmusic.di.qqModule
+import com.lin0721.linmusic.di.platformRouterModule
 import com.lin0721.linmusic.di.localModule
 import com.lin0721.linmusic.di.localMusicModule
 import com.lin0721.linmusic.di.lxPluginModule
@@ -132,7 +134,7 @@ class MelodiaApplication : Application() {
             androidLogger(if (BuildConfig.DEBUG) Level.DEBUG else Level.ERROR)
             androidContext(this@MelodiaApplication)
             modules(
-                networkModule, localModule, repositoryModule, kugouModule, sourceModule, lxPluginModule, viewModelModule, playerModule,
+                networkModule, localModule, repositoryModule, kugouModule, qqModule, platformRouterModule, sourceModule, lxPluginModule, viewModelModule, playerModule,
                 // 更新源指向自己的 fork：装的是本地构建出来的包，查上游也装不上
                 updateModule(
                     currentVersionCode = BuildConfig.VERSION_CODE,

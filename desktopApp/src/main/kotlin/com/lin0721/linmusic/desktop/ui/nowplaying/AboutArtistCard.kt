@@ -75,12 +75,13 @@ fun AboutArtistCard(
     onSelectArtist: (Int) -> Unit,
     onToggleFollow: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    kugou: Boolean = false
+    kugou: Boolean = false,
+    entityIds: Map<Long, String> = emptyMap()
 ) {
     val valid = remember(artists) { validAboutArtists(artists) }
     if (valid.isEmpty()) return
     if (valid.size == 1) {
-        ArtistPage(valid.first(), onToggleFollow, kugou, modifier)
+        ArtistPage(valid.first(), onToggleFollow, kugou, entityIds, modifier)
         return
     }
 
@@ -102,7 +103,7 @@ fun AboutArtistCard(
         Box(Modifier.hoverable(hoverSource)) {
             // 桌面端没有横滑手势，翻页只走两侧箭头
             HorizontalPager(state = pagerState, userScrollEnabled = false, modifier = Modifier.fillMaxWidth()) { page ->
-                ArtistPage(valid[page], onToggleFollow, kugou)
+                ArtistPage(valid[page], onToggleFollow, kugou, entityIds)
             }
             ScrollArrow(
                 revealed = hovered && pagerState.currentPage > 0,
@@ -134,7 +135,13 @@ fun AboutArtistCard(
 }
 
 @Composable
-private fun ArtistPage(item: ArtistCardItem, onToggleFollow: (Long) -> Unit, kugou: Boolean, modifier: Modifier = Modifier) {
+private fun ArtistPage(
+    item: ArtistCardItem,
+    onToggleFollow: (Long) -> Unit,
+    kugou: Boolean,
+    entityIds: Map<Long, String>,
+    modifier: Modifier = Modifier
+) {
     val navigator = LocalDesktopNavigator.current
     val detail = item.artistDetail ?: return
     val heroUrl = detail.cover.ifEmpty { detail.avatar }
@@ -144,7 +151,9 @@ private fun ArtistPage(item: ArtistCardItem, onToggleFollow: (Long) -> Unit, kug
         modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(DesktopColors.CardSurface)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable {
-                if (kugou) navigator.openArtistEntity(ArtistId.kugou(item.artistId.toString()).canonical, detail.name)
+                val entityId = entityIds[item.artistId]
+                    ?: if (kugou) ArtistId.kugou(item.artistId.toString()).canonical else null
+                if (entityId != null) navigator.openArtistEntity(entityId, detail.name)
                 else navigator.openArtist(item.artistId, detail.name)
             }
     ) {

@@ -20,6 +20,7 @@ fun OptionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     text: String,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit
 ) {
     Row(
@@ -38,7 +39,7 @@ fun OptionRow(
         Spacer(modifier = Modifier.width(MelodiaSpacing.md))
         Text(
             text = text,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = textColor,
             fontSize = 15.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

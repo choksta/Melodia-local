@@ -3,6 +3,11 @@ package com.lin0721.linmusic.feature.player.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import com.lin0721.linmusic.core.aiguide.AiGuideTrack
+import org.koin.androidx.compose.koinViewModel
+import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
+import com.lin0721.linmusic.core.ui.icons.Sparkle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -167,7 +172,10 @@ fun FullPlayerWideLayout(
     lyricsStyle: LayoutLyricsStyle? = null,
     lyricsPadding: LayoutLyricsPadding? = null,
     lyricsMaxWidth: Float? = null,
-    showCards: Boolean = true
+    showCards: Boolean = true,
+    aiGuideTrack: AiGuideTrack? = null,
+    aiGuideViewModel: AiGuideViewModel = koinViewModel(),
+    onOpenAiGuideSettings: () -> Unit = {}
 ) {
     Box(modifier = modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -234,6 +242,9 @@ fun FullPlayerWideLayout(
                     lyricsPadding = lyricsPadding,
                     lyricsMaxWidth = lyricsMaxWidth,
                     showCards = showCards,
+                    aiGuideTrack = aiGuideTrack,
+                    aiGuideViewModel = aiGuideViewModel,
+                    onOpenAiGuideSettings = onOpenAiGuideSettings,
                     modifier = Modifier
                         .weight(1f - layoutMetrics.leftFraction)
                         .fillMaxHeight()
@@ -264,10 +275,14 @@ private fun WideRightColumn(
     lyricsPadding: LayoutLyricsPadding? = null,
     lyricsMaxWidth: Float? = null,
     showCards: Boolean = true,
+    aiGuideTrack: AiGuideTrack? = null,
+    aiGuideViewModel: AiGuideViewModel = koinViewModel(),
+    onOpenAiGuideSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val motion = LocalUiMotion.current
     val lyricsSettings = rememberLyricsDisplaySettings()
+    var showAiGuide by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val columnState = rememberLazyListState()
@@ -314,6 +329,17 @@ private fun WideRightColumn(
                     onDispose { onLyricsVisibleChange(false) }
                 }
                 when {
+                    showAiGuide -> AiGuideContent(
+                        track = aiGuideTrack,
+                        highlightColor = lyricColors.unsung ?: highlightColor,
+                        onOpenSettings = onOpenAiGuideSettings,
+                        viewModel = aiGuideViewModel,
+                        maxContentWidth = (lyricsMaxWidth ?: DEFAULT_LYRICS_MAX_WIDTH).dp,
+                        modifier = Modifier
+                            .fillParentMaxHeight()
+                            .fillMaxWidth()
+                            .padding(start = (lyricsPadding?.start ?: 0f).dp, end = (lyricsPadding?.end ?: 0f).dp)
+                    )
                     isLyricsLoading || hasLyrics -> Column(
                         modifier = Modifier
                             .fillParentMaxHeight()
@@ -425,7 +451,7 @@ private fun WideRightColumn(
         }
 
         AnimatedVisibility(
-            visible = showBackToLyrics,
+            visible = showBackToLyrics && !showAiGuide,
             enter = uiEnter(fadeIn()),
             exit = uiExit(fadeOut()),
             modifier = Modifier
@@ -452,6 +478,26 @@ private fun WideRightColumn(
                     Spacer(modifier = Modifier.width(MelodiaSpacing.xs))
                     Text(text = S.player.lyrics.backToLyrics, color = MelodiaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
+            }
+        }
+
+        if (aiGuideTrack != null) {
+            MelodiaIconButton(
+                onClick = { showAiGuide = !showAiGuide },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = MelodiaSpacing.xs, end = MelodiaSpacing.xs)
+            ) {
+                Icon(
+                    imageVector = MelodiaIcons.Sparkle,
+                    contentDescription = S.player.aiGuide.buttonTitle,
+                    tint = if (showAiGuide) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

@@ -28,7 +28,7 @@ if [ ! -d "$MPV_SRC/.git" ]; then
   git -c advice.detachedHead=false clone --depth 1 --branch "$MPV_VERSION" https://github.com/mpv-player/mpv.git "$MPV_SRC"
 fi
 
-# 只保留在线与本地音乐用到的解封装、解码、协议；滤镜对应 MpvGainFilter 的 volume 与 alimiter；
+# 只保留在线与本地音乐用到的解封装、解码、协议；滤镜对应 MpvGainFilter 的曲目增益与五段均衡器；
 # 封装器供 stream-record 写 mka 缓存；OpenSSL 3 与 LGPLv3 兼容，需 version3
 (
   cd "$FFMPEG_SRC"
@@ -43,7 +43,7 @@ fi
     --enable-decoder=aac,aac_latm,ac3,alac,ape,dca,dsd_lsbf,dsd_lsbf_planar,dsd_msbf,dsd_msbf_planar,eac3,flac,mlp,mp1,mp2,mp3,mp3float,opus,pcm_alaw,pcm_f32be,pcm_f32le,pcm_f64be,pcm_f64le,pcm_mulaw,pcm_s16be,pcm_s16le,pcm_s24be,pcm_s24le,pcm_s32be,pcm_s32le,pcm_s8,pcm_u8,tak,truehd,vorbis,wavpack,wmalossless,wmapro,wmav1,wmav2 \
     --enable-parser=aac,aac_latm,ac3,dca,flac,mlp,mpegaudio,opus,vorbis \
     --enable-muxer=matroska \
-    --enable-filter=abuffer,abuffersink,aformat,anull,aresample,alimiter,volume \
+    --enable-filter=abuffer,abuffersink,aformat,anull,aresample,alimiter,equalizer,highshelf,lowshelf,volume \
     --extra-ldflags='-Wl,-rpath,$$ORIGIN'
   make -j"$JOBS"
   make install

@@ -84,12 +84,12 @@ class KugouSearchService(
 
         val dataObj = response.bodyJson?.get("data")?.jsonObjectOrNull() ?: JsonObject(emptyMap())
         val rawLists = extractListArray(dataObj)
-        val total = dataObj.int("total", 0).takeIf { it > 0 } ?: rawLists.size
+        val apiTotal = dataObj.int("total", 0)
 
         parseTypedSearchPage(
             type = type,
             rawLists = rawLists,
-            total = total,
+            apiTotal = apiTotal,
             page = safePage,
             pageSize = pageSize
         )
@@ -124,9 +124,29 @@ class KugouSearchService(
         val albums = ArrayList<KugouSearchAlbumDto>()
         val artists = ArrayList<KugouSearchArtistDto>()
         val playlists = ArrayList<KugouSearchPlaylistDto>()
+        var rawSongsCount = 0
+        var totalSongs = 0
+
+        fun consumeSongSection(node: JsonElement?) {
+            when (node) {
+                is JsonObject -> {
+                    if (totalSongs <= 0) {
+                        totalSongs = node.int("total", 0).takeIf { it > 0 } ?: 0
+                    }
+                    val rawList = extractListArray(node)
+                    rawSongsCount += rawList.size
+                    rawList.mapNotNullTo(songs) { it.jsonObjectOrNull()?.let(::parseKugouTrackItem) }
+                }
+                is JsonArray -> {
+                    rawSongsCount += node.size
+                    node.mapNotNullTo(songs) { it.jsonObjectOrNull()?.let(::parseKugouTrackItem) }
+                }
+                else -> Unit
+            }
+        }
 
         fun consumeNamedBuckets(container: JsonObject) {
-            extractSectionLists(container["song"]).mapNotNullTo(songs, ::parseKugouTrackItem)
+            consumeSongSection(container["song"])
             extractSectionLists(container["album"]).mapNotNullTo(albums, ::parseSearchAlbum)
             extractSectionLists(container["author"]).mapNotNullTo(artists, ::parseSearchArtist)
             extractSectionLists(container["special"]).mapNotNullTo(playlists, ::parseSearchPlaylist)
@@ -138,17 +158,18 @@ class KugouSearchService(
             is JsonArray -> listsNode.forEach { elem ->
                 val sec = elem.jsonObjectOrNull() ?: return@forEach
                 val secType = sec.firstNonBlank("type", "module_type", "tab_type").lowercase()
-                val items = extractListArray(sec)
                 when {
-                    secType.contains("song") -> items.mapNotNullTo(songs) { it.jsonObjectOrNull()?.let(::parseKugouTrackItem) }
-                    secType.contains("album") -> items.mapNotNullTo(albums) { it.jsonObjectOrNull()?.let(::parseSearchAlbum) }
+                    secType.contains("song") -> consumeSongSection(sec)
+                    secType.contains("album") -> extractListArray(sec).mapNotNullTo(albums) {
+                        it.jsonObjectOrNull()?.let(::parseSearchAlbum)
+                    }
                     secType.contains("author") || secType.contains("singer") ->
-                        items.mapNotNullTo(artists) { it.jsonObjectOrNull()?.let(::parseSearchArtist) }
+                        extractListArray(sec).mapNotNullTo(artists) { it.jsonObjectOrNull()?.let(::parseSearchArtist) }
                     secType.contains("special") || secType.contains("playlist") ->
-                        items.mapNotNullTo(playlists) { it.jsonObjectOrNull()?.let(::parseSearchPlaylist) }
+                        extractListArray(sec).mapNotNullTo(playlists) { it.jsonObjectOrNull()?.let(::parseSearchPlaylist) }
                     else -> {
                         // 无显式 type 时按单曲兜底解析
-                        items.mapNotNullTo(songs) { it.jsonObjectOrNull()?.let(::parseKugouTrackItem) }
+                        consumeSongSection(sec)
                     }
                 }
             }
@@ -159,7 +180,9 @@ class KugouSearchService(
             songs = songs,
             albums = albums,
             artists = artists,
-            playlists = playlists
+            playlists = playlists,
+            rawSongsCount = rawSongsCount,
+            totalSongs = totalSongs
         )
     }
 
@@ -240,15 +263,48 @@ class KugouSearchService(
             )
         }
 
+        fun consumeArtistTipNode(node: JsonElement?, label: String = "歌手") {
+            when (node) {
+                is JsonArray -> node.forEach { elem ->
+                    elem.jsonObjectOrNull()?.let { obj ->
+                        consumeTipEntry(obj, label)
+                        parseSearchArtist(obj)?.let(artists::add)
+                    }
+                }
+                is JsonObject -> {
+                    val nested = node["RecordDatas"]?.jsonArrayOrNull()
+                        ?: node["lists"]?.jsonArrayOrNull()
+                        ?: node["info"]?.jsonArrayOrNull()
+                        ?: node["list"]?.jsonArrayOrNull()
+                    if (nested != null) {
+                        consumeArtistTipNode(nested, label)
+                    } else {
+                        consumeTipEntry(node, label)
+                        parseSearchArtist(node)?.let(artists::add)
+                    }
+                }
+                else -> Unit
+            }
+        }
+
         when (dataNode) {
             is JsonArray -> dataNode.forEach { elem ->
                 val sec = elem.jsonObjectOrNull() ?: return@forEach
                 val label = sec.firstNonBlank("LableName", "LabelName", "label")
+                val isArtistSection = label.contains("歌手") ||
+                    label.contains("author", ignoreCase = true) ||
+                    label.contains("singer", ignoreCase = true)
                 val records = sec["RecordDatas"]?.jsonArrayOrNull()
                 if (records != null) {
-                    records.forEach { r -> r.jsonObjectOrNull()?.let { consumeTipEntry(it, label) } }
+                    records.forEach { r ->
+                        r.jsonObjectOrNull()?.let { obj ->
+                            consumeTipEntry(obj, label)
+                            if (isArtistSection) parseSearchArtist(obj)?.let(artists::add)
+                        }
+                    }
                 } else {
                     consumeTipEntry(sec, label)
+                    if (isArtistSection) parseSearchArtist(sec)?.let(artists::add)
                 }
             }
             is JsonObject -> {
@@ -267,6 +323,10 @@ class KugouSearchService(
                         parseSearchAlbum(it)?.let(albums::add)
                     }
                 }
+                consumeArtistTipNode(dataNode["AuthorTip"])
+                consumeArtistTipNode(dataNode["SingerTip"])
+                consumeArtistTipNode(dataNode["author"])
+                consumeArtistTipNode(dataNode["singer"])
             }
             else -> Unit
         }
@@ -274,49 +334,60 @@ class KugouSearchService(
         KugouSearchSuggestResult(
             keywords = keywords.distinctBy { it.keyword },
             albums = albums,
-            artists = artists
+            artists = artists.distinctBy { it.authorId }
         )
     }
 
     private fun parseTypedSearchPage(
         type: KugouSearchType,
         rawLists: List<JsonElement>,
-        total: Int,
+        apiTotal: Int,
         page: Int,
         pageSize: Int
     ): KugouSearchResultPage {
         val fetchedSize = rawLists.size
-        val hasMore = fetchedSize > 0 && ((page - 1) * pageSize + fetchedSize < total || fetchedSize >= pageSize)
+        val total = if (apiTotal > 0) apiTotal else fetchedSize
+        // 仅当接口未返回有效 total 时，才按满页退回分页判断，避免 total 恰好等于 pageSize 时多发一页请求
+        val hasMore = fetchedSize > 0 && if (apiTotal > 0) {
+            (page - 1) * pageSize + fetchedSize < apiTotal
+        } else {
+            fetchedSize >= pageSize
+        }
 
         return when (type) {
             KugouSearchType.SONG -> KugouSearchResultPage(
                 type = type,
                 totalCount = total,
                 hasMore = hasMore,
+                rawFetchedCount = fetchedSize,
                 songs = rawLists.mapNotNull { it.jsonObjectOrNull()?.let(::parseKugouTrackItem) }
             )
             KugouSearchType.ALBUM -> KugouSearchResultPage(
                 type = type,
                 totalCount = total,
                 hasMore = hasMore,
+                rawFetchedCount = fetchedSize,
                 albums = rawLists.mapNotNull { it.jsonObjectOrNull()?.let(::parseSearchAlbum) }
             )
             KugouSearchType.SPECIAL -> KugouSearchResultPage(
                 type = type,
                 totalCount = total,
                 hasMore = hasMore,
+                rawFetchedCount = fetchedSize,
                 playlists = rawLists.mapNotNull { it.jsonObjectOrNull()?.let(::parseSearchPlaylist) }
             )
             KugouSearchType.AUTHOR -> KugouSearchResultPage(
                 type = type,
                 totalCount = total,
                 hasMore = hasMore,
+                rawFetchedCount = fetchedSize,
                 artists = rawLists.mapNotNull { it.jsonObjectOrNull()?.let(::parseSearchArtist) }
             )
             KugouSearchType.LYRIC -> KugouSearchResultPage(
                 type = type,
                 totalCount = total,
                 hasMore = hasMore,
+                rawFetchedCount = fetchedSize,
                 lyrics = rawLists.mapNotNull { elem ->
                     val obj = elem.jsonObjectOrNull() ?: return@mapNotNull null
                     val track = parseKugouTrackItem(obj) ?: return@mapNotNull null
@@ -330,6 +401,7 @@ class KugouSearchService(
                 type = type,
                 totalCount = total,
                 hasMore = hasMore,
+                rawFetchedCount = fetchedSize,
                 mvs = rawLists.mapNotNull { elem ->
                     val obj = elem.jsonObjectOrNull() ?: return@mapNotNull null
                     val hash = obj.firstNonBlank("MvHash", "mvhash", "hash").lowercase()

@@ -12,9 +12,9 @@ import com.lin0721.linmusic.core.model.PlaylistTrackId
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.PlaylistId
-import com.lin0721.linmusic.core.preferences.PreferencesStores
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
+import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -230,12 +230,12 @@ class PlaylistContentStoreTest {
 
     @Test
     fun `取消红心后立即从已缓存的我喜欢的音乐移除，账号切换清空内存`() = runBlocking {
-        val prefs = UserPreferences(PreferencesStores.get(File(dir, "user.preferences_pb")))
+        val prefs = UserPreferences(InMemoryPreferencesStore())
         prefs.upsertPlatformAccount(
             StoredAccount(uid = 100L, nickname = "UserA", platform = MusicPlatform.NETEASE),
             activate = true
         )
-        val coordinator = LibraryStoreCoordinator(prefs, storeScope)
+        val coordinator = testLibraryStoreCoordinator(prefs, storeScope)
         val repo = object : StubRepo() {
             override fun getPlaylistDetail(id: Long): Flow<Result<PlaylistDetail>> = flowOf(
                 Result.success(

@@ -115,16 +115,14 @@ class KugouParitySharedTest {
             arrayOf(PlatformLibraryRepository::class.java)
         ) { _, _, _ -> flowOf(Result.success(emptyList<Any>())) } as PlatformLibraryRepository
         val libraryRouter = PlatformLibraryRouter(
-            netease = dummyLibRepo,
-            kugou = kugouLibRepo
+            mapOf(MusicPlatform.NETEASE to dummyLibRepo, MusicPlatform.KUGOU to kugouLibRepo)
         )
         val dummyPlaylistRepo = java.lang.reflect.Proxy.newProxyInstance(
             PlatformPlaylistRepository::class.java.classLoader,
             arrayOf(PlatformPlaylistRepository::class.java)
         ) { _, _, _ -> flowOf(Result.failure<Any>(UnsupportedOperationException())) } as PlatformPlaylistRepository
         val playlistRouter = PlatformPlaylistRouter(
-            netease = dummyPlaylistRepo,
-            kugou = dummyPlaylistRepo,
+            repositories = mapOf(MusicPlatform.NETEASE to dummyPlaylistRepo, MusicPlatform.KUGOU to dummyPlaylistRepo),
             externalStore = externalStore
         )
 
@@ -179,9 +177,14 @@ class KugouParitySharedTest {
             }
         } as PlatformCommentRepository
         val commentRouter = PlatformCommentRouter(
-            netease = kugouCommentRepo,
-            kugou = kugouCommentRepo,
-            qq = kugouCommentRepo
+            mapOf(
+                MusicPlatform.NETEASE to kugouCommentRepo,
+                MusicPlatform.KUGOU to kugouCommentRepo,
+                MusicPlatform.QQ to kugouCommentRepo,
+                MusicPlatform.KUWO to kugouCommentRepo,
+                MusicPlatform.MIGU to kugouCommentRepo,
+                MusicPlatform.LX to kugouCommentRepo
+            )
         )
 
         val dummyRepo = java.lang.reflect.Proxy.newProxyInstance(

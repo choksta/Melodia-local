@@ -14,6 +14,7 @@ import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.strings.CommonStrings
 import com.lin0721.linmusic.core.platform.AccountId
+import com.lin0721.linmusic.core.platform.BrowsablePlatforms
 import com.lin0721.linmusic.core.source.MusicPlatform
 
 // 头像菜单统一账号列表的一项；accountId 为 null 表示网易游客
@@ -28,18 +29,20 @@ internal data class AccountMenuEntry(
     val isGuest: Boolean get() = accountId == null
 }
 
-internal val AccountMenuPlatforms = listOf(MusicPlatform.NETEASE, MusicPlatform.KUGOU)
+internal val AccountMenuPlatforms = BrowsablePlatforms
 
-// 无活跃网易账号时游客项置顶；酷狗关闭时隐藏酷狗账号
+// 无活跃网易账号时游客项置顶；关闭的平台隐藏其账号
 internal fun buildAccountMenuEntries(
     accounts: List<StoredAccount>,
     currentAccountId: AccountId?,
     hasActiveNetease: Boolean,
-    kugouEnabled: Boolean,
+    enabledPlatforms: Set<MusicPlatform>,
     isLocalMode: Boolean = false,
     common: CommonStrings = AppI18n.current.common
 ): List<AccountMenuEntry> {
-    val visible = accounts.filter { it.platform in AccountMenuPlatforms && (kugouEnabled || it.platform != MusicPlatform.KUGOU) }
+    val visible = accounts.filter {
+        it.platform in AccountMenuPlatforms && (it.platform == MusicPlatform.NETEASE || it.platform in enabledPlatforms)
+    }
     val guest = if (!hasActiveNetease) {
         listOf(
             AccountMenuEntry(
@@ -59,6 +62,7 @@ internal fun buildAccountMenuEntries(
         val platformFull = when (account.platform) {
             MusicPlatform.NETEASE -> common.platformNeteaseFull
             MusicPlatform.KUGOU -> common.platformKugouFull
+            MusicPlatform.QQ -> common.platformQqFull
             else -> account.platform.displayName
         }
         AccountMenuEntry(
@@ -79,19 +83,23 @@ internal fun needsSwitchConfirm(target: AccountMenuEntry, currentPlatform: Music
     !target.isCurrent && target.platform != currentPlatform
 
 // 可添加账号的平台：未达上限且平台已启用
-internal fun addableAccountPlatforms(accounts: List<StoredAccount>, kugouEnabled: Boolean): List<MusicPlatform> =
-    AccountMenuPlatforms.filter { platform ->
-        (kugouEnabled || platform != MusicPlatform.KUGOU) &&
-            accounts.count { it.platform == platform } < UserPreferences.MAX_ACCOUNTS
-    }
+internal fun addableAccountPlatforms(
+    accounts: List<StoredAccount>,
+    enabledPlatforms: Set<MusicPlatform>
+): List<MusicPlatform> = AccountMenuPlatforms.filter { platform ->
+    (platform == MusicPlatform.NETEASE || platform in enabledPlatforms) &&
+        accounts.count { it.platform == platform } < UserPreferences.MAX_ACCOUNTS
+}
 
 internal fun platformBrandColor(platform: MusicPlatform): Color = when (platform) {
     MusicPlatform.KUGOU -> KugouBrandColor
+    MusicPlatform.QQ -> QqBrandColor
     else -> NeteaseBrandColor
 }
 
 private val NeteaseBrandColor = Color(0xFFE60026)
 private val KugouBrandColor = Color(0xFF2979FF)
+private val QqBrandColor = Color(0xFF31C27C)
 
 // 平台品牌色圆点，用作账号徽标与登录按钮标识
 @Composable

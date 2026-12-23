@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.core.source
 
 import com.lin0721.linmusic.core.log.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
 private const val TAG = "LxAudioSourceProvider"
@@ -68,6 +69,8 @@ class LxAudioSourceProvider(
                             quality = quality
                         )
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     AppLogger.w(TAG, "插件 [${plugin.name}] 解析平台 [$source] 失败: ${e.message}")
                 }
@@ -94,6 +97,8 @@ class LxAudioSourceProvider(
         val provider = searchProviders.firstOrNull { it.platform.lxKey == source } ?: return null
         val candidates = try {
             provider.search("$songName $artists".trim(), 0, MATCH_SEARCH_LIMIT)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLogger.w(TAG, "[$source] 搜索匹配失败: ${e.message}")
             return null

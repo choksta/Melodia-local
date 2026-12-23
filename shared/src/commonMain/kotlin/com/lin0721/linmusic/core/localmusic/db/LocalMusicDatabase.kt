@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
         LocalPlaylistSourceEntity::class,
         LocalPlaylistRemovedEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -167,11 +167,33 @@ abstract class LocalMusicDatabase : RoomDatabase() {
             }
         }
 
+        // 旧版未识别 DSF/DFF 无损编码，清空被误判为有损的缓存档位以便下次扫描重读
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    """
+                    UPDATE local_track SET qualityLevel = NULL
+                    WHERE qualityLevel IN ('standard', 'higher', 'exhigh')
+                      AND (
+                        lower(COALESCE(path, '')) LIKE '%.dsf'
+                        OR lower(COALESCE(path, '')) LIKE '%.dff'
+                        OR lower(location) LIKE '%.dsf'
+                        OR lower(location) LIKE '%.dsf?%'
+                        OR lower(location) LIKE '%.dsf#%'
+                        OR lower(location) LIKE '%.dff'
+                        OR lower(location) LIKE '%.dff?%'
+                        OR lower(location) LIKE '%.dff#%'
+                      )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun build(builder: Builder<LocalMusicDatabase>): LocalMusicDatabase =
             builder
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
-                .addMigrations(MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_8_9)
                 .build()
     }
 }

@@ -50,12 +50,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
+import com.lin0721.linmusic.core.download.CLOUD_ORIGINAL_LEVEL
 import com.lin0721.linmusic.core.download.ui.DownloadQualityPickerSheet
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.platform.repository.UnifiedCloudQuota
 import com.lin0721.linmusic.core.platform.repository.UnifiedCloudTrack
 import com.lin0721.linmusic.core.platform.toDisplayTrack
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.ui.components.ArtistPickerEntry
+import com.lin0721.linmusic.core.ui.components.ArtistPickerSheet
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
@@ -76,17 +80,24 @@ import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.theme.PillRadius
 import com.lin0721.linmusic.core.ui.theme.themedShadow
 import com.lin0721.linmusic.core.ui.theme.uiTween
+import com.lin0721.linmusic.feature.cloud.domain.CloudSong
 import com.lin0721.linmusic.feature.cloud.domain.formatFileSize
+import com.lin0721.linmusic.feature.cloud.domain.toTrack
 import com.lin0721.linmusic.feature.cloud.upload.UploadStatus
+import com.lin0721.linmusic.feature.player.share.TrackShareCardSheet
+import com.lin0721.linmusic.feature.playlist.ui.OptionRow
 import com.lin0721.linmusic.feature.playlist.ui.PlaylistImportTargetSheet
+import com.lin0721.linmusic.feature.playlist.ui.PlaylistSongOptionsSheet
 import org.koin.androidx.compose.koinViewModel
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Close
 import com.lin0721.linmusic.core.ui.icons.Delete
 import com.lin0721.linmusic.core.ui.icons.Download
 import com.lin0721.linmusic.core.ui.icons.Favorite
+import com.lin0721.linmusic.core.ui.icons.Info
 import com.lin0721.linmusic.core.ui.icons.PlaylistAdd
 import com.lin0721.linmusic.core.ui.icons.Queue
+import com.lin0721.linmusic.core.ui.icons.Refresh
 import com.lin0721.linmusic.core.ui.icons.Upload
 
 private const val SKELETON_ROW_COUNT = 8
@@ -96,7 +107,10 @@ private const val HERO_ITEM_OFFSET = 1
 @Composable
 fun CloudScreen(
     viewModel: CloudViewModel = koinViewModel(),
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onArtistClick: (Long) -> Unit = {},
+    onAlbumClick: (Long) -> Unit = {},
+    onNavigateToPrivateChat: (Long) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isKugouEnabled by viewModel.isKugouEnabled.collectAsStateWithLifecycle()
@@ -117,6 +131,9 @@ fun CloudScreen(
     var showBatchTargetSheet by remember { mutableStateOf(false) }
     var showBatchDownloadSheet by remember { mutableStateOf(false) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var detailSong by remember { mutableStateOf<CloudSong?>(null) }
+    var shareTarget by remember { mutableStateOf<Track?>(null) }
+    var artistPickerEntries by remember { mutableStateOf<List<ArtistPickerEntry>>(emptyList()) }
 
     val successState = uiState as? CloudUiState.Success
     BackHandler(enabled = selection.active) {
@@ -168,7 +185,9 @@ fun CloudScreen(
                 })
                 add(SelectionAction(cloudStrings.actionLike, MelodiaIcons.Favorite) { viewModel.batchLike() })
             }
-            add(SelectionAction(cloudStrings.actionDownload, MelodiaIcons.Download) { showBatchDownloadSheet = true })
+            add(SelectionAction(cloudStrings.actionDownload, MelodiaIcons.Download) {
+                if (isKugouTab) showBatchDownloadSheet = true else viewModel.batchDownload(CLOUD_ORIGINAL_LEVEL)
+            })
             add(SelectionAction(cloudStrings.actionDelete, MelodiaIcons.Delete) { showBatchDeleteConfirm = true })
         }
     }
@@ -449,14 +468,52 @@ fun CloudScreen(
         CloudOverlay.Hidden -> Unit
 
         is CloudOverlay.Options -> {
-            CloudSongOptionsSheet(
-                song = current.song,
-                isLiked = current.song.playSongId in likedSongIds,
+            val song = current.song
+            val track = remember(song) { song.toTrack() }
+            PlaylistSongOptionsSheet(
+                track = track,
+                isLiked = song.playSongId in likedSongIds,
+                isLoggedIn = true,
                 onDismiss = { viewModel.dismissOverlay() },
-                onToggleLikeClick = { viewModel.toggleLike() },
-                onAddToPlaylistClick = { viewModel.openAddToPlaylist() },
-                onMatchClick = { viewModel.openMatch() },
-                onDeleteClick = { viewModel.requestDelete() }
+                onAddToPlayNext = { viewModel.addToPlayNext(song) },
+                onToggleLike = { _, _ -> viewModel.toggleLike(song) },
+                onCollectClick = { viewModel.openAddToPlaylist(song) },
+                onArtistClick = onArtistClick,
+                onAlbumClick = onAlbumClick,
+                onRequireLogin = {},
+                showLikeOption = !song.isUnmatched,
+                showCollectOption = !song.isUnmatched,
+                showArtistOption = !song.isUnmatched,
+                showAlbumOption = !song.isUnmatched,
+                onDownloadClick = { viewModel.downloadSong(song) },
+                onPickArtists = { artists ->
+                    artistPickerEntries = artists.map { ArtistPickerEntry(id = it.id, name = it.name) }
+                },
+                onShareClick = if (!song.isUnmatched) {
+                    { shareTarget = it }
+                } else null,
+                extraOptions = {
+                    OptionRow(
+                        icon = MelodiaIcons.Info,
+                        text = cloudStrings.actionSongInfo,
+                        onClick = {
+                            viewModel.dismissOverlay()
+                            detailSong = song
+                        }
+                    )
+                    OptionRow(
+                        icon = MelodiaIcons.Refresh,
+                        text = cloudStrings.actionMatch,
+                        onClick = { viewModel.openMatch() }
+                    )
+                    OptionRow(
+                        icon = MelodiaIcons.Delete,
+                        text = cloudStrings.actionDelete,
+                        iconTint = MelodiaColors.Accent,
+                        textColor = MelodiaColors.AccentText,
+                        onClick = { viewModel.requestDelete() }
+                    )
+                }
             )
         }
 
@@ -489,6 +546,31 @@ fun CloudScreen(
                 onDismiss = { viewModel.dismissOverlay() }
             )
         }
+    }
+
+    detailSong?.let { song ->
+        CloudSongDetailDialog(
+            song = song,
+            onDismiss = { detailSong = null }
+        )
+    }
+
+    if (artistPickerEntries.isNotEmpty()) {
+        ArtistPickerSheet(
+            artists = artistPickerEntries,
+            onArtistClick = onArtistClick,
+            onDismiss = { artistPickerEntries = emptyList() },
+            resolveAvatars = viewModel::resolveArtistAvatars
+        )
+    }
+
+    shareTarget?.let { target ->
+        TrackShareCardSheet(
+            track = target,
+            isNetease = true,
+            onDismiss = { shareTarget = null },
+            onNavigateToPrivateChat = onNavigateToPrivateChat
+        )
     }
 }
 

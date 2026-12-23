@@ -72,13 +72,16 @@ fun ArtistActionBar(
         Column(
             modifier = Modifier.weight(1f)
         ) {
-            Text(
-                text = a.listenersCount(a.formatFansCount(fansCount)),
-                color = MelodiaColors.TextPrimary.copy(alpha = 0.6f),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(Modifier.height(MelodiaSpacing.sm))
+            // QQ 没有可用的粉丝数接口
+            if (fansCount > 0L) {
+                Text(
+                    text = a.listenersCount(a.formatFansCount(fansCount)),
+                    color = MelodiaColors.TextPrimary.copy(alpha = 0.6f),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(MelodiaSpacing.sm))
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {

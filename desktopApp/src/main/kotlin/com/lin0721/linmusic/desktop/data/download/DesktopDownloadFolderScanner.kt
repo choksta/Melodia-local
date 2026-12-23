@@ -10,6 +10,7 @@ import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.desktop.data.local.isAudioFile
 import com.lin0721.linmusic.desktop.data.local.normalizePath
 import com.lin0721.linmusic.desktop.data.local.resolveDesktopAudioCodec
+import com.lin0721.linmusic.desktop.data.local.resolveDesktopBitrateKbps
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,12 +80,13 @@ class DesktopDownloadFolderScanner(private val indexStore: LocalAudioIndexStore)
             ?: fromName?.second ?: return null
         val durationMs = header?.let { (it.preciseTrackLength * 1000).toLong() }?.takeIf { it > 0 } ?: 0L
         val size = file.length()
-        val bitrate = header?.bitRateAsNumber?.toInt()?.takeIf { it > 0 } ?: estimateBitrateKbps(size, durationMs)
+        val codec = resolveDesktopAudioCodec(header)
+        val bitrate = resolveDesktopBitrateKbps(header, codec).takeIf { it > 0 } ?: estimateBitrateKbps(size, durationMs)
         val sampleRate = header?.sampleRateAsNumber ?: 0
         val bitDepth = header?.bitsPerSample ?: 0
         val quality = inferAudioQuality(
             extension = file.extension,
-            codec = resolveDesktopAudioCodec(header),
+            codec = codec,
             bitrateKbps = bitrate,
             sampleRateHz = sampleRate,
             bitDepth = bitDepth,

@@ -78,6 +78,8 @@ fun WindowScope.OnboardingScreen(
     isMaximized: Boolean,
     onLoginNetease: () -> Unit,
     onLoginKugou: () -> Unit,
+    onLoginQq: () -> Unit = {},
+    qqPlatformEnabled: Boolean = false,
     onEnterLocal: () -> Unit,
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
@@ -214,6 +216,9 @@ fun WindowScope.OnboardingScreen(
                     } else {
                         OnboardingPill(navStrings.onboardingLoginNetease, MusicPlatform.NETEASE, solid = true, onClick = onLoginNetease)
                         OnboardingPill(navStrings.onboardingLoginKugou, MusicPlatform.KUGOU, solid = false, onClick = onLoginKugou)
+                        if (qqPlatformEnabled) {
+                            OnboardingPill(navStrings.onboardingLoginQq, MusicPlatform.QQ, solid = false, onClick = onLoginQq)
+                        }
                         TextButton(navStrings.onboardingBack) { showPlatformStep = false }
                     }
                 }

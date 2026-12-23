@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "DownloadFolderScanner"
 private const val MAX_DEPTH = 8
-private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "ape", "wv", "aiff", "aif")
+private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "ape", "wv", "aiff", "aif", "dsf", "dff")
 
 // 扫描用户授权目录内的音频文件，建立识别已下载歌曲用的索引
 class DownloadFolderScanner(

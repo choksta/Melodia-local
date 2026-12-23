@@ -26,6 +26,7 @@ import coil3.compose.SubcomposeAsyncImage
 import androidx.compose.ui.graphics.Color
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
 import com.lin0721.linmusic.core.ui.components.CreatePlaylistDialog
@@ -163,9 +164,9 @@ fun PlaylistImportTargetSheet(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (item.id.platform == MusicPlatform.KUGOU && showsPlatformBadge(MusicPlatform.KUGOU)) {
+                                if (item.id.platform.usesPlatformRepository && showsPlatformBadge(item.id.platform)) {
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    PlatformBadge(MusicPlatform.KUGOU)
+                                    PlatformBadge(item.id.platform)
                                 }
                             }
                         }

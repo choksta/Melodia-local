@@ -48,6 +48,7 @@ interface NavStrings {
     val onboardingLocal: String
     val onboardingLoginNetease: String
     val onboardingLoginKugou: String
+    val onboardingLoginQq: String
     val onboardingBack: String
 
     fun playingOnDevice(deviceName: String): String

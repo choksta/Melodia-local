@@ -13,6 +13,9 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.lin0721.linmusic.core.decrypt.DecryptSession
+import com.lin0721.linmusic.core.decrypt.EncryptedAudioDecryptor
+import com.lin0721.linmusic.core.decrypt.UnavailableAudioDecryptor
 import com.lin0721.linmusic.core.download.data.DownloadUrlOutcome
 import com.lin0721.linmusic.core.download.data.DownloadUrlResolver
 import com.lin0721.linmusic.core.download.data.PLUGIN_NOT_BETTER
@@ -23,12 +26,14 @@ import com.lin0721.linmusic.core.download.recognition.SONG_ID_TAG
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.platform.KugouTrackMeta
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.player.PlaybackTrackMeta
 import com.lin0721.linmusic.core.player.PlatformPlaybackRouter
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
 import com.lin0721.linmusic.core.plugin.PluginTrackQuery
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
+import com.lin0721.linmusic.core.qq.QqConfig
 import com.lin0721.linmusic.core.source.MusicPlatform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +47,6 @@ import android.os.ParcelFileDescriptor
 import com.kyant.taglib.Picture
 import com.kyant.taglib.TagLib
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import android.content.Context
 
@@ -62,7 +66,8 @@ class SongDownloadWorker(
     private val queueGate: DownloadQueueGate,
     private val downloadRecognizer: DownloadRecognizer,
     private val urlResolver: DownloadUrlResolver,
-    private val platformPlaybackRouter: PlatformPlaybackRouter? = null
+    private val platformPlaybackRouter: PlatformPlaybackRouter? = null,
+    private val encryptedAudioDecryptor: EncryptedAudioDecryptor = UnavailableAudioDecryptor
 ) : CoroutineWorker(context, params) {
 
     companion object {
@@ -87,6 +92,7 @@ class SongDownloadWorker(
         const val KEY_KUGOU_ALBUM_ID = "kugou_album_id"
         const val KEY_IS_PODCAST = "is_podcast"
         const val KEY_RADIO_ID = "radio_id"
+        const val KEY_CLOUD_FILE_ID = "cloud_file_id"
         const val KEY_PROGRESS_SONG_NAME = "progress_song_name"
         const val KEY_PROGRESS_PERCENT = "progress_percent"
         // 已拿到下载名额开始下载；WorkManager 中处于 RUNNING 但未开始的任务仍在排队
@@ -116,7 +122,8 @@ class SongDownloadWorker(
             trackId: TrackId? = null,
             kugouMeta: KugouTrackMeta? = null,
             isPodcast: Boolean = false,
-            radioId: Long = 0L
+            radioId: Long = 0L,
+            cloudFileId: Long? = null
         ) = workDataOf(
             KEY_SONG_ID to songId,
             KEY_SONG_NAME to songName,
@@ -134,7 +141,8 @@ class SongDownloadWorker(
             KEY_KUGOU_ALBUM_AUDIO_ID to (kugouMeta?.albumAudioId ?: -1L),
             KEY_KUGOU_ALBUM_ID to kugouMeta?.albumId,
             KEY_IS_PODCAST to isPodcast,
-            KEY_RADIO_ID to radioId
+            KEY_RADIO_ID to radioId,
+            KEY_CLOUD_FILE_ID to (cloudFileId ?: -1L)
         )
     }
 
@@ -150,6 +158,7 @@ class SongDownloadWorker(
     private val batchLabel: String get() = inputData.getString(KEY_BATCH_LABEL) ?: AppI18n.current.download.defaultBatchLabel
     private val isPodcast: Boolean get() = inputData.getBoolean(KEY_IS_PODCAST, false)
     private val radioId: Long get() = inputData.getLong(KEY_RADIO_ID, 0L)
+    private val cloudFileId: Long? get() = inputData.getLong(KEY_CLOUD_FILE_ID, -1L).takeIf { it > 0L }
     private val effectiveTrackId: TrackId
         get() = inputData.getString(KEY_TRACK_ID)?.let(TrackId::parseOrNull)
             ?: TrackId.netease(songId.coerceAtLeast(0L))
@@ -211,7 +220,7 @@ class SongDownloadWorker(
             val platform = trackId.platform
             val query = PluginTrackQuery(trackId.rawId, songName, artistName, albumName, durationMs, platform)
             val outcome = if (platform == MusicPlatform.NETEASE) {
-                urlResolver.resolve(songId, level, query, preferPlayerFallback = isPodcast)
+                urlResolver.resolve(cloudFileId ?: songId, level, query, preferPlayerFallback = isPodcast, cloudOriginal = cloudFileId != null)
             } else {
                 urlResolver.resolvePlatform(trackId, level, query, kugouMeta)
             }
@@ -225,12 +234,35 @@ class SongDownloadWorker(
             val displayName = "${sanitizeFileName("$artistName - $songName")}.$extension"
             val mimeType = mimeTypeFor(extension)
 
-            val partialFile = partialFile(applicationContext, songId, level, source.size)
-            partial = partialFile
-            val downloadedSize = downloadToFile(partialFile, source.url, source.size, source.headers)
+            val downloadedSize = if (source.encrypted) {
+                val ekey = source.ekey?.takeIf { it.isNotBlank() }
+                val audioLength = source.audioLength?.takeIf { it > 0L }
+                if (ekey == null || audioLength == null || !encryptedAudioDecryptor.isAvailable) {
+                    AppLogger.w(TAG, "拒绝保存未解密文件 songId=$songId hasKey=${ekey != null} audioLength=$audioLength available=${encryptedAudioDecryptor.isAvailable}")
+                    return fail(AppI18n.current.download.workerErrorInterrupted)
+                }
+                val session = encryptedAudioDecryptor.open(ekey)
+                    ?: return fail(AppI18n.current.download.workerErrorInterrupted)
+                val partialFile = partialFile(applicationContext, songId, level, audioLength)
+                partial = partialFile
+                session.use {
+                    downloadToFile(
+                        partialFile,
+                        source.url,
+                        audioLength,
+                        QqConfig.encryptedStreamHeaders(source.headers),
+                        decryptSession = it
+                    )
+                }
+            } else {
+                val partialFile = partialFile(applicationContext, songId, level, source.size)
+                partial = partialFile
+                downloadToFile(partialFile, source.url, source.size, source.headers)
+            }
             if (downloadedSize == null) {
                 return fail(AppI18n.current.download.workerErrorInterrupted)
             }
+            val partialFile = partial
 
             // 下载完成后改名，标签写入与拷贝在独立文件上进行，断点文件只存原始数据
             val tempFile = File(applicationContext.cacheDir, "dl_${songId}_${System.currentTimeMillis()}.$extension")
@@ -545,16 +577,16 @@ class SongDownloadWorker(
         val shouldEmbedLyrics = !isPodcast && settingsPreferences.downloadLyricsEnabled.first()
         val rawLyrics = if (shouldEmbedLyrics) {
             when {
-                trackId.platform == MusicPlatform.KUGOU && router != null -> {
+                router != null && PlatformEnablement(settingsPreferences).routesToRepository(trackId.platform) -> {
                     val meta = PlaybackTrackMeta(
                         title = songName,
                         artists = artistName,
                         albumName = albumName,
                         durationMs = durationMs,
-                        kugouMeta = kugouMeta
+                        kugouMeta = kugouMeta.takeIf { trackId.platform == MusicPlatform.KUGOU }
                     )
                     runCatching { router.getRawLyrics(trackId, meta).getOrNull() }
-                        .onFailure { AppLogger.w(TAG, "获取酷狗歌词失败，跳过 trackId=${trackId.canonical}", it) }
+                        .onFailure { AppLogger.w(TAG, "获取平台歌词失败，跳过 trackId=${trackId.canonical}", it) }
                         .getOrNull()
                 }
                 songId > 0L -> {
@@ -615,66 +647,26 @@ class SongDownloadWorker(
         file: File,
         url: String,
         expectedSize: Long,
-        headers: Map<String, String>
+        headers: Map<String, String>,
+        decryptSession: DecryptSession? = null
     ): Long? = withContext(Dispatchers.IO) {
-        val existing = if (file.exists()) file.length() else 0L
-        if (expectedSize > 0 && existing == expectedSize) {
-            return@withContext existing
-        }
-        val resumeFrom = if (expectedSize > 0 && existing in 1 until expectedSize) existing else 0L
-        val request = Request.Builder()
-            .url(url)
-            .apply {
-                headers.forEach { (name, value) -> header(name, value) }
-                if (resumeFrom > 0) header("Range", "bytes=$resumeFrom-")
-            }
-            .build()
-        downloadClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                AppLogger.e(TAG, "下载 HTTP 失败 code=${response.code} songId=$songId")
-                return@withContext null
-            }
-            val body = response.body ?: return@withContext null
-            val append = resumeFrom > 0 && response.code == 206 &&
-                contentRangeStart(response.header("Content-Range")) == resumeFrom
-            if (resumeFrom > 0) {
-                AppLogger.i(TAG, if (append) "断点续传 from=$resumeFrom songId=$songId" else "服务端未按断点返回，从头下载 songId=$songId")
-            }
-            val start = if (append) resumeFrom else 0L
-            val bodyLength = body.contentLength()
-            val total = if (bodyLength > 0) start + bodyLength else expectedSize
-            var written = start
-            var lastProgress = -1
-            FileOutputStream(file, append).use { out ->
-                body.byteStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        out.write(buffer, 0, read)
-                        written += read
-                        if (total > 0) {
-                            val progress = (written * 100 / total).toInt()
-                            if (progress != lastProgress) {
-                                lastProgress = progress
-                                if (batchTag == null) {
-                                    setForegroundAsync(buildForegroundInfo(progress))
-                                }
-                                publishProgress(progress)
-                            }
-                        }
-                    }
+        downloadAudioStream(
+            client = downloadClient,
+            file = file,
+            url = url,
+            expectedSize = expectedSize,
+            headers = headers,
+            decryptSession = decryptSession,
+            onProgress = { progress ->
+                if (batchTag == null) {
+                    setForegroundAsync(buildForegroundInfo(progress))
                 }
-            }
-            // 插件来源大小未知且没有 Content-Length 时，只能靠这里拦住空响应
-            if (written == 0L || (total > 0 && written != total)) null else written
-        }
+                publishProgress(progress)
+            },
+            onLog = { message -> AppLogger.i(TAG, "$message songId=$songId") },
+            onHttpError = { code -> AppLogger.e(TAG, "下载 HTTP 失败 code=$code songId=$songId") }
+        )
     }
-
-    // 解析 "bytes 100-199/200" 的起始偏移
-    private fun contentRangeStart(header: String?): Long? =
-        header?.removePrefix("bytes")?.trim()?.substringBefore('-')?.toLongOrNull()
 
     // 拷贝文件至目标 Uri
     private suspend fun copyFileToUri(file: File, uri: Uri, mode: String = "w"): Boolean = withContext(Dispatchers.IO) {

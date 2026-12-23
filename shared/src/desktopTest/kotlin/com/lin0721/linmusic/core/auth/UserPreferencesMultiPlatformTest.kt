@@ -146,14 +146,14 @@ class UserPreferencesMultiPlatformTest {
     fun `PlatformSessionRegistry 分发注册平台与未注册平台行为正确`() {
         val neteaseProvider = object : PlatformAuthProvider {
             override val platform: MusicPlatform = MusicPlatform.NETEASE
-            override suspend fun createQrLogin() = Result.success(PlatformQrKey(MusicPlatform.NETEASE, "ne"))
+            override suspend fun createQrLogin(method: QrLoginMethod) = Result.success(PlatformQrKey(MusicPlatform.NETEASE, "ne"))
             override suspend fun pollQrLogin(key: String) = Result.success(PlatformQrPollResult.Waiting)
             override suspend fun refreshSession(account: StoredAccount) = Result.failure<PlatformAuthResult>(IllegalStateException())
             override suspend fun fetchUserDetail(account: StoredAccount) = Result.failure<PlatformUserDetail>(IllegalStateException())
         }
         val kugouProvider = object : PlatformAuthProvider {
             override val platform: MusicPlatform = MusicPlatform.KUGOU
-            override suspend fun createQrLogin() = Result.success(PlatformQrKey(MusicPlatform.KUGOU, "kg"))
+            override suspend fun createQrLogin(method: QrLoginMethod) = Result.success(PlatformQrKey(MusicPlatform.KUGOU, "kg"))
             override suspend fun pollQrLogin(key: String) = Result.success(PlatformQrPollResult.Waiting)
             override suspend fun refreshSession(account: StoredAccount) = Result.failure<PlatformAuthResult>(IllegalStateException())
             override suspend fun fetchUserDetail(account: StoredAccount) = Result.failure<PlatformUserDetail>(IllegalStateException())

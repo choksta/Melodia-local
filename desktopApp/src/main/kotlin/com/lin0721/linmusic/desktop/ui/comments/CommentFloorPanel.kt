@@ -29,10 +29,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.comment.ui.CommentsState
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.comment.domain.CommentComposerState
 import com.lin0721.linmusic.core.comment.domain.CommentFloorState
 import com.lin0721.linmusic.core.model.CommentItem
+import com.lin0721.linmusic.core.platform.PlatformMessages
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
 import com.lin0721.linmusic.desktop.ui.components.OverlayPanelHeader
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
@@ -50,15 +53,14 @@ fun CommentFloorPanel(
     currentUserId: Long?,
     host: CommentsHost,
     onRequestDelete: (CommentItem) -> Unit,
-    canLike: Boolean = true,
-    isKugou: Boolean = false,
+    commentsState: CommentsState.Success?,
     modifier: Modifier = Modifier
 ) {
     val navigator = LocalDesktopNavigator.current
     var replyTarget by remember { mutableStateOf<CommentItem?>(null) }
     val focusRequester = remember { FocusRequester() }
     val ownerComment = (floorState as? CommentFloorState.Success)?.ownerComment ?: owner
-    val loginMessage = if (isKugou) S.playlist.toastLoginKugouFirst else S.playlist.toastLoginRequired
+    val loginMessage = PlatformMessages.loginPlatformFirstPlaylistToast(commentsState?.platform ?: MusicPlatform.NETEASE)
 
     Column(modifier.fillMaxSize().padding(top = 16.dp)) {
         OverlayPanelHeader(
@@ -91,7 +93,7 @@ fun CommentFloorPanel(
                     state = floorState,
                     currentUserId = currentUserId,
                     host = host,
-                    canLike = canLike,
+                    commentsState = commentsState,
                     onReply = { comment ->
                         if (currentUserId == null) {
                             navigator.showMessage(loginMessage)
@@ -104,7 +106,7 @@ fun CommentFloorPanel(
                 )
             }
         }
-        if (floorState is CommentFloorState.Success) {
+        if (floorState is CommentFloorState.Success && commentsState?.readOnly != true) {
             CommentInputBar(
                 replyTarget = replyTarget,
                 composerState = composerState,
@@ -131,7 +133,7 @@ private fun FloorList(
     state: CommentFloorState.Success,
     currentUserId: Long?,
     host: CommentsHost,
-    canLike: Boolean,
+    commentsState: CommentsState.Success?,
     onReply: (CommentItem) -> Unit,
     onRequestDelete: (CommentItem) -> Unit
 ) {
@@ -148,9 +150,12 @@ private fun FloorList(
     }
 
     fun deleteAction(comment: CommentItem): (() -> Unit)? =
-        if (currentUserId != null && currentUserId > 0L && comment.user.userId == currentUserId) {
+        if (commentsState?.canDeleteComment(comment, currentUserId) == true) {
             { onRequestDelete(comment) }
         } else null
+
+    val canLike = commentsState?.canLike ?: true
+    val canReply = commentsState?.canReply != false
 
     HoverScrollbarBox(listState) {
         LazyColumn(
@@ -163,7 +168,7 @@ private fun FloorList(
                     comment = state.ownerComment,
                     canLike = canLike,
                     onLike = { host.like(state.ownerComment) },
-                    onReply = { onReply(state.ownerComment) },
+                    onReply = if (canReply) ({ onReply(state.ownerComment) }) else null,
                     onDelete = deleteAction(state.ownerComment)
                 )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), color = DesktopColors.Divider)
@@ -179,7 +184,7 @@ private fun FloorList(
                     comment = reply,
                     canLike = canLike,
                     onLike = { host.like(reply) },
-                    onReply = { onReply(reply) },
+                    onReply = if (canReply) ({ onReply(reply) }) else null,
                     onDelete = deleteAction(reply)
                 )
             }

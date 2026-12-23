@@ -122,7 +122,7 @@ class CollectionActionsDelegate(
             PlaylistId.parseOrNull(entityId)?.rawId ?: entityId
         }
         val platform = (if (isAlbum) AlbumId.parseOrNull(entityId)?.platform else PlaylistId.parseOrNull(entityId)?.platform)
-            ?: com.lin0721.linmusic.core.source.MusicPlatform.KUGOU
+            ?: return
         playerManager.playQueue(
             loaded.tracks.map(QueueItem::fromUnified),
             0,
@@ -236,10 +236,10 @@ class CollectionActionsDelegate(
         val pid = PlaylistId.parseOrNull(entityId) ?: return false
         pid.neteaseIdOrNull()?.let { return subscribePlaylist(it, optimisticItem, onToast) }
         val router = platformPlaylistRouter ?: return false
-        val kugouAcc = userPreferences?.activeAccountOf(MusicPlatform.KUGOU)?.firstOrNull()
-        val result = if (kugouAcc != null && libraryListStore != null) {
+        val account = userPreferences?.activeAccountOf(pid.platform)?.firstOrNull()
+        val result = if (account != null && libraryListStore != null) {
             libraryListStore.setPlaylistSubscribed(
-                accountId = kugouAcc.accountId,
+                accountId = account.accountId,
                 playlistId = pid,
                 subscribe = true,
                 optimisticItem = optimisticItem

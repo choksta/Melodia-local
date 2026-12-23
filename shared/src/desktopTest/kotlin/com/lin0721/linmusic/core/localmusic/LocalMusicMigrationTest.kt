@@ -186,4 +186,46 @@ class LocalMusicMigrationTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun roomMigratesV8ToV9ClearingLossyCachedDsdQualityOnly() = runTest {
+        val dir = Files.createTempDirectory("local_music_v8").toFile()
+        try {
+            val conn = BundledSQLiteDriver().open(File(dir, LocalMusicDatabase.NAME).absolutePath)
+            listOf(
+                "CREATE TABLE IF NOT EXISTS `local_track` (`location` TEXT NOT NULL, `mediaStoreId` INTEGER, `songId` INTEGER, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album` TEXT, `durationMs` INTEGER NOT NULL, `sizeBytes` INTEGER NOT NULL, `path` TEXT, `dateAddedMs` INTEGER NOT NULL, `dateModifiedMs` INTEGER NOT NULL, `source` TEXT NOT NULL, `albumArtist` TEXT, `year` INTEGER, `trackNumber` INTEGER, `qualityLevel` TEXT, `matchState` TEXT NOT NULL, `matchedSongId` INTEGER, `hasEmbeddedCover` INTEGER NOT NULL, `folder` TEXT, PRIMARY KEY(`location`))",
+                "CREATE INDEX IF NOT EXISTS `index_local_track_artist` ON `local_track` (`artist`)",
+                "CREATE INDEX IF NOT EXISTS `index_local_track_album` ON `local_track` (`album`)",
+                "CREATE INDEX IF NOT EXISTS `index_local_track_folder` ON `local_track` (`folder`)",
+                "CREATE TABLE IF NOT EXISTS `local_playlist` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `lastPlayedAt` INTEGER NOT NULL, `systemKind` TEXT)",
+                "CREATE TABLE IF NOT EXISTS `local_playlist_track` (`playlistId` INTEGER NOT NULL, `trackLocation` TEXT NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`playlistId`, `trackLocation`), FOREIGN KEY(`playlistId`) REFERENCES `local_playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`trackLocation`) REFERENCES `local_track`(`location`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "CREATE INDEX IF NOT EXISTS `index_local_playlist_track_trackLocation` ON `local_playlist_track` (`trackLocation`)",
+                "CREATE TABLE IF NOT EXISTS `local_playlist_source` (`playlistId` INTEGER NOT NULL, `folderPath` TEXT NOT NULL, PRIMARY KEY(`playlistId`, `folderPath`), FOREIGN KEY(`playlistId`) REFERENCES `local_playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "CREATE INDEX IF NOT EXISTS `index_local_playlist_source_playlistId` ON `local_playlist_source` (`playlistId`)",
+                "CREATE TABLE IF NOT EXISTS `local_playlist_removed` (`playlistId` INTEGER NOT NULL, `trackLocation` TEXT NOT NULL, PRIMARY KEY(`playlistId`, `trackLocation`), FOREIGN KEY(`playlistId`) REFERENCES `local_playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "CREATE INDEX IF NOT EXISTS `index_local_playlist_removed_playlistId` ON `local_playlist_removed` (`playlistId`)",
+                "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+                "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '628e59376efc4e9c7587a0ffae62f25c')",
+                "INSERT INTO local_track VALUES ('/music/a.dsf', NULL, 1001, 'A', 'S', NULL, 1000, 2000, '/music/a.dsf', 1, 2, 'EXTERNAL', NULL, 2024, 1, 'exhigh', 'MANUAL', 1001, 0, '/music')",
+                "INSERT INTO local_track VALUES ('/music/b.DFF', NULL, NULL, 'B', 'S', NULL, 1000, 2000, '/music/b.DFF', 1, 2, 'EXTERNAL', NULL, 2024, 2, 'standard', 'PENDING', NULL, 0, '/music')",
+                "INSERT INTO local_track VALUES ('/music/c.dsf', NULL, NULL, 'C', 'S', NULL, 1000, 2000, '/music/c.dsf', 1, 2, 'EXTERNAL', NULL, 2024, 3, 'hires', 'PENDING', NULL, 0, '/music')",
+                "INSERT INTO local_track VALUES ('/music/d.dsf.mp3', NULL, NULL, 'D', 'S', NULL, 1000, 2000, '/music/d.dsf.mp3', 1, 2, 'EXTERNAL', NULL, 2024, 4, 'exhigh', 'PENDING', NULL, 0, '/music')",
+                "PRAGMA user_version = 8"
+            ).forEach { conn.execSQL(it) }
+            conn.close()
+
+            val db = LocalMusicDatabase.build(LocalMusicDatabaseFactory(dir).createBuilder())
+            try {
+                assertEquals(null, db.localTrackDao().getByLocation("/music/a.dsf")?.qualityLevel)
+                assertEquals(1001L, db.localTrackDao().getByLocation("/music/a.dsf")?.songId)
+                assertEquals(null, db.localTrackDao().getByLocation("/music/b.DFF")?.qualityLevel)
+                assertEquals("hires", db.localTrackDao().getByLocation("/music/c.dsf")?.qualityLevel)
+                assertEquals("exhigh", db.localTrackDao().getByLocation("/music/d.dsf.mp3")?.qualityLevel)
+            } finally {
+                db.close()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

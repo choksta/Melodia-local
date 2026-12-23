@@ -16,7 +16,7 @@ interface LibraryRepository {
     fun getUserRecord(uid: Long, type: Int): Flow<Result<List<UserRecordTrack>>>
 
     // 获取收藏专辑
-    fun getCollectedAlbums(limit: Int = 1000): Flow<Result<List<AlbumSubItem>>>
+    fun getCollectedAlbums(limit: Int = Int.MAX_VALUE): Flow<Result<List<AlbumSubItem>>>
 
     // 获取各分类收藏数
     fun getUserSubcount(): Flow<Result<UserSubcountResponse>>

@@ -12,6 +12,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -23,6 +25,7 @@ import com.lin0721.linmusic.core.i18n.LocalStrings
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.ui.font.LocalMelodiaFonts
 import com.lin0721.linmusic.core.ui.font.ResolvedFonts
+import com.lin0721.linmusic.core.ui.theme.MelodiaPalette
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.floatinglyric.FloatingLyricFrames
 import com.lin0721.linmusic.core.player.floatinglyric.FloatingLyricStyle
@@ -32,9 +35,13 @@ import com.lin0721.linmusic.core.player.floatinglyric.LyricResizeLimits
 import com.lin0721.linmusic.core.player.floatinglyric.LyricResizeState
 import com.lin0721.linmusic.desktop.data.DesktopLyricBounds
 import com.lin0721.linmusic.desktop.data.DesktopPreferences
+import com.lin0721.linmusic.desktop.platform.DisplayScaleService
 import com.lin0721.linmusic.desktop.platform.WindowEffects
 import com.lin0721.linmusic.desktop.ui.components.LocalWindowEffects
+import com.lin0721.linmusic.desktop.ui.components.rememberWindowDisplayScale
 import com.lin0721.linmusic.desktop.ui.lyricsview.rememberLyricClock
+import com.lin0721.linmusic.desktop.ui.shell.TransparentWindowModeEffect
+import com.lin0721.linmusic.desktop.ui.shell.rememberTransparentWindowMode
 import com.lin0721.linmusic.feature.player.ui.PlayerViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,11 +65,14 @@ fun DesktopLyricWindow(
     locked: Boolean,
     initialBounds: DesktopLyricBounds?,
     initialStyle: FloatingLyricStyle,
+    palette: MelodiaPalette,
+    forceTransparent: Boolean,
     fonts: ResolvedFonts = ResolvedFonts(),
     playerViewModel: PlayerViewModel,
     controller: PlaybackController,
     desktopPreferences: DesktopPreferences,
     windowEffects: WindowEffects,
+    displayScaleService: DisplayScaleService,
     persistScope: CoroutineScope,
     onLockedChange: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
@@ -74,6 +84,7 @@ fun DesktopLyricWindow(
         size = DpSize(initialWidth, InitialHeight),
         position = remember { initialBounds?.let { WindowPosition(it.x.dp, it.y.dp) } ?: defaultPosition(initialWidth) }
     )
+    val transparentMode = rememberTransparentWindowMode(forceTransparent)
     // 关窗会取消防抖中的写盘，补写一次最终位置；窗口自身的协程此时已取消，借外层作用域
     DisposableEffect(windowState) {
         onDispose {
@@ -87,11 +98,12 @@ fun DesktopLyricWindow(
         state = windowState,
         title = strings.desktop.desktopLyricWindowTitle,
         undecorated = true,
-        transparent = true,
+        transparent = transparentMode.transparent,
         alwaysOnTop = true,
         focusable = false,
         resizable = false
     ) {
+        TransparentWindowModeEffect(transparentMode, palette.windowBackground)
         // 锁定后鼠标事件穿透到下层窗口；等首帧后原生窗口才就绪
         LaunchedEffect(locked) {
             withFrameNanos { }
@@ -154,7 +166,13 @@ fun DesktopLyricWindow(
             )
         }
 
+        val displayScale = rememberWindowDisplayScale(window, displayScaleService)
+        val baseDensity = LocalDensity.current
+        val scaledDensity = remember(baseDensity, displayScale) {
+            Density(baseDensity.density * displayScale, baseDensity.fontScale)
+        }
         CompositionLocalProvider(
+            LocalDensity provides scaledDensity,
             LocalStrings provides strings,
             LocalWindowEffects provides windowEffects,
             LocalMelodiaFonts provides fonts
@@ -167,7 +185,10 @@ fun DesktopLyricWindow(
                 positionProvider = clock,
                 actions = actions,
                 resize = resize,
-                onHeightMeasured = { height -> resizeHeight(windowState.size, height)?.let { windowState.size = it } }
+                // 测量高度基于补偿后密度，乘回 displayScale 还原为窗口坐标系的 dp，避免窗口高度回缩抖动
+                onHeightMeasured = { height ->
+                    resizeHeight(windowState.size, height * displayScale)?.let { windowState.size = it }
+                }
             )
         }
     }

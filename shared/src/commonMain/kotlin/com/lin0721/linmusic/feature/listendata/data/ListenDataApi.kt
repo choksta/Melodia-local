@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.feature.listendata.data
 
 import com.lin0721.linmusic.core.model.EmptyBody
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
@@ -43,10 +44,13 @@ interface ListenDataApi {
 
 // ======================= 请求体 =======================
 
-// endTime 不传即当前周期
+// endTime 不传时返回最近一个已完成周期，传周期最后一天 00:00（东八区毫秒）可回翻历史
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ListenPeriodRequest(
-    val type: String
+    val type: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val endTime: Long? = null
 )
 
 // ======================= 累计时长 =======================
@@ -86,7 +90,9 @@ data class TodaySongDto(
     val songId: Long = 0,
     val songName: String = "",
     val picUrl: String = "",
-    val artists: List<ListenArtistDto> = emptyList()
+    val artists: List<ListenArtistDto> = emptyList(),
+    // 毫秒时间戳
+    val lastPlayTime: Long = 0
 )
 
 // ======================= 周/月排行 =======================
@@ -160,6 +166,9 @@ data class ListenReportResponse(
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ListenReportData(
+    val type: String = "",
+    val startTime: Long = 0,
+    val endTime: Long = 0,
     val listenTimeBlock: ListenTimeBlockDto? = null,
     val listenTimeDistributionBlock: ListenDistributionBlockDto? = null,
     val wallpaperBlock: WallpaperBlockDto? = null,
@@ -227,6 +236,7 @@ data class TopSongBlockDto(
 
 @Serializable
 data class TopSongSectionDto(
+    val type: String = "",
     val songId: Long = 0,
     val songName: String = "",
     val picUrl: String = "",
@@ -250,7 +260,15 @@ data class TopArtistSectionDto(
 
 @Serializable
 data class TopStyleBlockDto(
-    val genreName: String = ""
+    val genreName: String = "",
+    val sections: List<TopStyleSectionDto> = emptyList()
+)
+
+@Serializable
+data class TopStyleSectionDto(
+    val genreId: Long = 0,
+    val genreName: String = "",
+    val percent: String = ""
 )
 
 @Serializable
@@ -273,7 +291,8 @@ data class TopLanguageBlockDto(
 @Serializable
 data class TopLanguageSectionDto(
     val language: String = "",
-    val playSongNum: Int = 0
+    val playSongNum: Int = 0,
+    val percent: String = ""
 )
 
 @Serializable

@@ -31,7 +31,8 @@ data class DownloadTask(
     val trackId: TrackId? = null,
     val kugouMeta: KugouTrackMeta? = null,
     val isPodcast: Boolean = false,
-    val radioId: Long = 0L
+    val radioId: Long = 0L,
+    val cloudFileId: Long? = null
 ) {
     val isActive: Boolean get() = status == DownloadTaskStatus.QUEUED || status == DownloadTaskStatus.DOWNLOADING
 
@@ -52,6 +53,7 @@ data class DownloadTask(
         trackId = trackId,
         kugouMeta = kugouMeta,
         isPodcast = isPodcast,
-        radioId = radioId
+        radioId = radioId,
+        cloudFileId = cloudFileId
     )
 }

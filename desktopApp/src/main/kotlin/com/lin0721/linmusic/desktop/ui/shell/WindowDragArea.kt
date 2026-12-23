@@ -34,13 +34,34 @@ fun WindowScope.WindowDragArea(modifier: Modifier = Modifier, content: @Composab
                 val down = awaitFirstDown()
                 if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
                 val start = awtWindow.location
-                val travel = PointerTravel.start(effects) ?: return@awaitEachGesture
+                // Hyprland 原生移动不依赖 travel，仅回退 AWT 路径才需要
+                val travel = PointerTravel.start(effects)
                 awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
                 // X11 下预先 setLocation 会与窗口管理器的移动协议冲突，仅在非 Linux 上补齐阈值位移
                 if (!isLinuxOs()) {
-                    travel.delta()?.let { awtWindow.setLocation(start.x + it.x.roundToInt(), start.y + it.y.roundToInt()) }
+                    travel?.delta()?.let { awtWindow.setLocation(start.x + it.x.roundToInt(), start.y + it.y.roundToInt()) }
                 }
                 if (effects.beginSystemMove(awtWindow)) return@awaitEachGesture
+                val nativeMove = effects.beginInteractiveMove(awtWindow)
+                if (nativeMove != null) {
+                    var nativeActive = true
+                    try {
+                        drag(down.id) { change ->
+                            change.consume()
+                            if (nativeActive && nativeMove.update()) return@drag
+                            if (nativeActive) {
+                                nativeActive = false
+                                nativeMove.finish()
+                            }
+                            val delta = travel?.delta() ?: return@drag
+                            awtWindow.setLocation(start.x + delta.x.roundToInt(), start.y + delta.y.roundToInt())
+                        }
+                    } finally {
+                        if (nativeActive) nativeMove.finish()
+                    }
+                    return@awaitEachGesture
+                }
+                if (travel == null) return@awaitEachGesture
                 drag(down.id) { change ->
                     change.consume()
                     val delta = travel.delta() ?: return@drag

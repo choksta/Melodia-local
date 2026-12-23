@@ -79,11 +79,23 @@ enum class UnifiedAudioQuality(
                 else -> null
             }
 
+        // QQ 音乐明文文件类型码映射
+        fun fromQqCode(code: String?): UnifiedAudioQuality? =
+            when (code?.trim()?.lowercase()) {
+                "ai00", "master" -> MASTER
+                "rs01", "hires" -> HIRES
+                "f000", "flac" -> LOSSLESS
+                "m800", "o800", "320" -> EXHIGH
+                "m500", "c400", "128" -> STANDARD
+                else -> null
+            }
+
         fun fromCode(code: String?, platform: MusicPlatform? = null): UnifiedAudioQuality? =
             when (platform) {
                 MusicPlatform.KUGOU -> fromKugouCode(code) ?: fromNeteaseCode(code)
+                MusicPlatform.QQ -> fromQqCode(code) ?: fromNeteaseCode(code)
                 MusicPlatform.NETEASE -> fromNeteaseCode(code) ?: fromKugouCode(code)
-                else -> fromNeteaseCode(code) ?: fromKugouCode(code)
+                else -> fromNeteaseCode(code) ?: fromKugouCode(code) ?: fromQqCode(code)
             }
 
         fun fromQualityBadge(badge: QualityBadge?): UnifiedAudioQuality? = when (badge) {
@@ -187,7 +199,8 @@ data class UnifiedComment(
     val liked: Boolean = false,
     val replyCount: Int = 0,
     val parentCommentId: String? = null,
-    val repliedTo: List<UnifiedRepliedComment> = emptyList()
+    val repliedTo: List<UnifiedRepliedComment> = emptyList(),
+    val isSelf: Boolean = false
 )
 
 @Serializable

@@ -136,6 +136,9 @@ interface DesktopStrings {
     val renderFallbackOptionContinue: String
     val renderFallbackDialogMessage: String
     val renderFallbackOpenGlDialogMessage: String
+    val forceTransparentWindowsTitle: String
+    val forceTransparentWindowsSubtitle: String
+    val forceTransparentWindowsAutoDisabledToast: String
     val uiScaleSubtitleDesktop: String
     val nowPlayingCardsTitle: String
     val nowPlayingCardsSubtitle: String
@@ -158,6 +161,7 @@ interface DesktopStrings {
     val accountKugouLoginButton: String
     val accountKugouAddButton: String
     val accountKugouConfigGroup: String
+    val accountQqConfigGroup: String
     val accountActiveBadge: String
 
     // 迷你播放器与桌面独立歌词窗
@@ -482,6 +486,7 @@ interface DesktopStrings {
     fun accountNeteaseLoggedOutToast(name: String): String
     fun accountKugouSwitchedToast(name: String): String
     fun accountKugouLoggedOutToast(name: String): String
+    fun accountQqLoggedOutToast(name: String): String
     fun crossfadeSeconds(secondsText: String): String
     fun cacheRelocating(copied: String, total: String): String
     fun cacheDirChangeFailedToast(reason: String): String
@@ -785,6 +790,7 @@ interface DesktopStrings {
     val keepLyricsLegibleOnLightBackgrounds: String
     val aWhiteShadowGlowsOnDark: String
     val whenOffSearchAndPlaybackFallback: String
+    val whenOffQqFallback: String
     val switchTheKugouProtocolIdentityBetween: String
     val onlinePlaybackQuality: String
     val showTheActualSampleRateBitrate: String
@@ -999,5 +1005,62 @@ interface DesktopStrings {
     fun showingItemsExpandToReorderAnd(visible: Int, total: Int): String
     fun versionBeta(version: String): String
     fun updateAvailableSubtitle(current: String, version: String, beta: Boolean): String
-    fun cacheUsageSubtitle(total: String, audio: String, image: String, lyrics: String, metadata: String): String
+    fun cacheUsageSubtitle(total: String, audio: String, image: String, lyrics: String, metadata: String, aiGuide: String): String
+
+    // 加密音频解码组件
+    val encryptedAudioComponentTitle: String
+    val encryptedAudioNotInstalled: String
+    val encryptedAudioUnsupportedPlatform: String
+    val encryptedAudioInstallButton: String
+    val encryptedAudioUpdateButton: String
+    val encryptedAudioDeleteButton: String
+    val encryptedAudioRetryButton: String
+    val encryptedAudioCheckButton: String
+    val encryptedAudioChecking: String
+    val encryptedAudioInstalledToast: String
+    val encryptedAudioUpdatedToast: String
+    val encryptedAudioDeletedToast: String
+    fun encryptedAudioNotInstalledSized(size: String): String
+    fun encryptedAudioDownloading(percent: Int, downloaded: String, total: String): String
+    fun encryptedAudioDownloadingIndeterminate(downloaded: String): String
+    fun encryptedAudioInstalled(version: String, size: String): String
+    fun encryptedAudioUpdateAvailableSuffix(remoteVersion: String): String
+    fun encryptedAudioFailed(reason: String): String
+    val encryptedAudioPendingDelete: String
+    val encryptedAudioPendingDeleteToast: String
+    val encryptedAudioCreateDirFailed: String
+    val encryptedAudioChecksumFailed: String
+    val encryptedAudioNetworkError: String
+    val encryptedAudioWriteFileFailed: String
+    val encryptedAudioUnavailable: String
+    val encryptedAudioInstalledFallback: String
+    val encryptedAudioCatalogHttpsRequired: String
+    val encryptedAudioCatalogRedirectNotHttps: String
+    val encryptedAudioCatalogEmpty: String
+    val encryptedAudioCatalogTooLarge: String
+    val encryptedAudioDownloadHttpsRequired: String
+    val encryptedAudioDownloadUrlInvalid: String
+    val encryptedAudioDownloadRedirectNotHttps: String
+    val encryptedAudioDownloadBodyEmpty: String
+    val encryptedAudioDownloadSizeInconsistent: String
+    val encryptedAudioDownloadExceededSize: String
+    val encryptedAudioDecryptInvalidArgs: String
+    val encryptedAudioDecryptSessionClosed: String
+    val encryptedAudioDecryptInvalidFileSize: String
+    val encryptedAudioProxyUnavailable: String
+    val encryptedAudioDownloaderUnavailable: String
+    val encryptedAudioDownloaderSessionFailed: String
+    fun encryptedAudioSizeMismatch(expectedBytes: Long, actualBytes: Long): String
+    fun encryptedAudioDownloadFailed(reason: String): String
+    fun encryptedAudioInstallFailed(reason: String): String
+    fun encryptedAudioLoadFailed(reason: String): String
+    fun encryptedAudioLoadException(reason: String): String
+    fun encryptedAudioAbiReadFailed(reason: String): String
+    fun encryptedAudioAbiReadException(reason: String): String
+    fun encryptedAudioAbiMismatch(expected: Int, actual: Int): String
+    fun encryptedAudioCatalogHttpFailed(code: Int): String
+    fun encryptedAudioCatalogFetchFailed(reason: String): String
+    fun encryptedAudioDownloadHttpFailed(code: Int): String
+    fun encryptedAudioDecryptFailed(code: Int): String
+    fun encryptedAudioDecryptInvalidAudioLength(length: Long): String
 }

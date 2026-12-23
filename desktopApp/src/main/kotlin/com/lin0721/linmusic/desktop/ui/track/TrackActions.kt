@@ -36,6 +36,8 @@ class TrackActions(
     val onRemove: ((Track) -> Unit)? = null,
     // 仅每日推荐传入，菜单才出现“减少推荐”
     val onReduceRecommend: ((Track) -> Unit)? = null,
+    // 非空时点击下载直接按该档位下载，不弹音质子菜单
+    val directDownloadLevel: String? = null,
     // 页面专属的菜单项，追加在菜单末尾
     val extraMenuItems: (@Composable MenuScope.(Track, dismiss: () -> Unit) -> Unit)? = null
 )
@@ -54,6 +56,7 @@ fun rememberTrackActions(
     canDownload: (Track) -> Boolean = { it.id > 0L },
     onRemove: ((Track) -> Unit)? = null,
     onReduceRecommend: ((Track) -> Unit)? = null,
+    directDownloadLevel: String? = null,
     extraMenuItems: (@Composable MenuScope.(Track, dismiss: () -> Unit) -> Unit)? = null
 ): TrackActions {
     val navigator = LocalDesktopNavigator.current
@@ -89,6 +92,7 @@ fun rememberTrackActions(
         canDownload = canDownload,
         onRemove = onRemove,
         onReduceRecommend = onReduceRecommend,
+        directDownloadLevel = directDownloadLevel,
         extraMenuItems = extraMenuItems
     )
 }

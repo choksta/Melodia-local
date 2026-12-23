@@ -1,5 +1,8 @@
 package com.lin0721.linmusic.di
 
+import com.lin0721.linmusic.core.aiguide.AiGuideClient
+import com.lin0721.linmusic.core.aiguide.AiGuideConfigStore
+import com.lin0721.linmusic.core.aiguide.AiGuideRepository
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.cache.MetadataCache
 import com.lin0721.linmusic.core.contentfilter.ContentFilter
@@ -85,7 +88,8 @@ val localModule = module {
             playlistExternalTrackStore = get(),
             userPreferences = get(),
             discoveryLock = get(),
-            deviceNameProvider = ::androidDeviceDisplayName
+            deviceNameProvider = ::androidDeviceDisplayName,
+            aiGuideRepository = get()
         )
     }
     single { AndroidLanNetworkMonitor(androidContext(), get()) }
@@ -96,6 +100,16 @@ val localModule = module {
     single {
         val userPreferences = get<UserPreferences>()
         MetadataCache(File(androidContext().filesDir, "meta_cache")) { userPreferences.userProfile.first()?.uid ?: 0L }
+    }
+    single { AiGuideConfigStore(PreferencesStores.get(androidContext(), PreferencesStores.AI_GUIDE)) }
+    single { AiGuideClient() }
+    single {
+        AiGuideRepository(
+            configStore = get(),
+            client = get(),
+            cache = MetadataCache.scoped(File(androidContext().filesDir, "ai_guide")) { "global" },
+            infoProvider = get()
+        )
     }
     single<LibraryPreferences> { AndroidLibraryPreferences(androidContext()) }
     single { SearchHistoryPreferences(PreferencesStores.get(androidContext(), PreferencesStores.SEARCH_HISTORY), userPreferences = get()) }

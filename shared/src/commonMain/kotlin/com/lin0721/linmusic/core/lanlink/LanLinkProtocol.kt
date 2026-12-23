@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.core.lanlink
 
+import com.lin0721.linmusic.core.aiguide.AiGuideSyncEntry
 import com.lin0721.linmusic.core.source.ExternalTrack
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.player.NowPlaying
@@ -177,7 +178,9 @@ sealed interface LanLinkMessage {
     @SerialName("account_exchange")
     data class AccountExchange(
         val uid: Long?,
-        val activeAccounts: Map<String, String> = emptyMap()
+        val activeAccounts: Map<String, String> = emptyMap(),
+        // 能力声明：旧端缺省为否，不向其发送导听消息
+        val aiGuideSync: Boolean = false
     ) : LanLinkMessage
 
     @Serializable
@@ -185,6 +188,19 @@ sealed interface LanLinkMessage {
     data class SyncSnapshot(
         val snapshot: PlaylistExternalSnapshot,
         val sentAtMs: Long
+    ) : LanLinkMessage
+
+    @Serializable
+    @SerialName("ai_guide_manifest")
+    data class AiGuideManifest(
+        // 缓存键到更新时间
+        val entries: Map<String, Long>
+    ) : LanLinkMessage
+
+    @Serializable
+    @SerialName("ai_guide_entries")
+    data class AiGuideEntries(
+        val entries: List<AiGuideSyncEntry>
     ) : LanLinkMessage
 
     @Serializable
@@ -426,6 +442,7 @@ fun LanLinkMessage.projectForProtocol(protocolVersion: Int): LanLinkMessage? {
     if (protocolVersion >= LanLinkConstants.PROTOCOL_VERSION) return this
     return when (this) {
         is LanLinkMessage.AccountExchange -> LanLinkMessage.AccountExchange(uid = uid)
+        is LanLinkMessage.AiGuideManifest, is LanLinkMessage.AiGuideEntries -> null
         is LanLinkMessage.SyncSnapshot -> copy(snapshot = snapshot.toV1Legacy())
         is LanLinkMessage.RemoteHandoffPlay -> copy(item = item.toV1Compat())
         is LanLinkMessage.RemotePlayQueue -> copy(items = items.map { it.toV1Compat() })

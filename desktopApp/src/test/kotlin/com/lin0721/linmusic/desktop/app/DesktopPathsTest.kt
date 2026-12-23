@@ -24,6 +24,16 @@ class DesktopPathsTest {
     }
 
     @Test
+    fun macOsKeepsUserDataSeparateFromCache() {
+        val resolved = resolveDesktopPaths(osName = "Mac OS X", userHome = "/Users/alice")
+
+        assertEquals(File("/Users/alice/Library/Application Support/Melodia"), resolved.dataDir)
+        assertEquals(File("/Users/alice/Library/Caches/Melodia"), resolved.cacheRoot)
+        assertEquals(resolved.dataDir, resolved.configDir)
+        assertEquals(resolved.dataDir, resolved.runtimeDir)
+    }
+
+    @Test
     fun linuxUsesXdgDefaultsAndWritableRuntimeDir() {
         val runtime = File("/run/user/1000")
         val resolved = resolveDesktopPaths(

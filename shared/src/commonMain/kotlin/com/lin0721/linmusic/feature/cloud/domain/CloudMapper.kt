@@ -24,6 +24,8 @@ fun CloudSongItem.toDomain(nowMs: Long): CloudSong {
         isUnmatched = isUnmatched,
         durationMs = simpleSong.dt,
         addedAtMs = addTime,
-        playSongId = if (!isUnmatched && simpleSong.id > 0) simpleSong.id else songId
+        playSongId = if (!isUnmatched && simpleSong.id > 0) simpleSong.id else songId,
+        artistIds = if (isUnmatched) emptyList() else simpleSong.ar.map { it.id },
+        albumId = if (isUnmatched) 0L else simpleSong.al.id
     )
 }

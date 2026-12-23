@@ -32,6 +32,7 @@ import coil3.request.ImageRequest
 import com.lin0721.linmusic.core.ui.components.CoverPreviewBounds
 import com.lin0721.linmusic.core.ui.components.toCoverPreviewBounds
 import com.lin0721.linmusic.core.ui.icons.FavoriteFilled
+import com.lin0721.linmusic.core.ui.icons.Leaderboard
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.MusicNote
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaStyle
@@ -62,6 +63,7 @@ fun Cover(
     requestSize: Dp = size,
     onClick: ((CoverPreviewBounds?) -> Unit)? = null,
     overlayLikedHeart: Boolean = false,
+    overlayRankIcon: Boolean = false,
     // 换图加载期间继续显示上一张，避免切歌时闪出占位底色
     holdPrevious: Boolean = false
 ) {
@@ -119,13 +121,18 @@ fun Cover(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            if (overlayLikedHeart) {
+            val overlayIcon = when {
+                overlayLikedHeart -> MelodiaIcons.FavoriteFilled
+                overlayRankIcon -> MelodiaIcons.Leaderboard
+                else -> null
+            }
+            if (overlayIcon != null) {
                 Box(
                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        MelodiaIcons.FavoriteFilled,
+                        overlayIcon,
                         null,
                         tint = Color.White.copy(alpha = 0.92f),
                         modifier = if (size != Dp.Unspecified) Modifier.size(size * 0.44f) else Modifier.fillMaxSize(0.44f)

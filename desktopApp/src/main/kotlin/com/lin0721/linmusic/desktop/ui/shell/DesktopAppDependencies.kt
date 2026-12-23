@@ -1,8 +1,12 @@
 package com.lin0721.linmusic.desktop.ui.shell
 
 import androidx.lifecycle.ViewModel
+import com.lin0721.linmusic.core.aiguide.AiGuideClient
+import com.lin0721.linmusic.core.aiguide.AiGuideConfigStore
+import com.lin0721.linmusic.core.aiguide.AiGuideRepository
+import com.lin0721.linmusic.desktop.ui.lyricsview.AiGuideViewModel
 import com.lin0721.linmusic.core.auth.AccountSwitcher
-import com.lin0721.linmusic.core.auth.KugouLoginViewModel
+import com.lin0721.linmusic.core.auth.PlatformLoginViewModel
 import com.lin0721.linmusic.core.auth.LoginViewModel
 import com.lin0721.linmusic.core.auth.SessionMonitor
 import com.lin0721.linmusic.core.auth.UserPreferences
@@ -22,8 +26,11 @@ import com.lin0721.linmusic.core.plugin.PluginRepository
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.songlike.SongLikeRepository
 import com.lin0721.linmusic.core.songquality.SongQualityCache
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.theme.CoverColorMemory
 import com.lin0721.linmusic.core.update.UpdateChecker
+import com.lin0721.linmusic.feature.music.ui.PlatformCategoryPlaylistsViewModel
+import com.lin0721.linmusic.feature.profile.ui.PlatformProfileViewModel
 import com.lin0721.linmusic.desktop.data.DesktopPreferences
 import com.lin0721.linmusic.desktop.data.download.DesktopDownloadFolderScanner
 import com.lin0721.linmusic.desktop.data.download.DesktopSongDownloader
@@ -37,8 +44,8 @@ import com.lin0721.linmusic.feature.home.ui.HomeViewModel
 import com.lin0721.linmusic.feature.library.ui.LibraryViewModel
 import com.lin0721.linmusic.feature.listentogether.ui.ListenTogetherViewModel
 import com.lin0721.linmusic.feature.message.ui.PrivateUnreadMonitor
-import com.lin0721.linmusic.feature.music.ui.KugouFollowNewViewModel
-import com.lin0721.linmusic.feature.music.ui.KugouMusicViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformMusicViewModel
 import com.lin0721.linmusic.feature.music.ui.MusicViewModel
 import com.lin0721.linmusic.feature.newworks.ui.NewWorksViewModel
 import com.lin0721.linmusic.feature.player.ui.PlayerViewModel
@@ -46,6 +53,7 @@ import com.lin0721.linmusic.feature.playlist.domain.SongCollectDelegate
 import com.lin0721.linmusic.feature.podcast.ui.PodcastHomeViewModel
 import com.lin0721.linmusic.feature.search.ui.SearchViewModel
 import com.lin0721.linmusic.feature.settings.ui.CommonSettingsViewModel
+import com.lin0721.linmusic.feature.settings.ui.EqualizerViewModel
 import com.lin0721.linmusic.feature.settings.ui.LxPluginSettingsViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.reflect.KClass
@@ -65,13 +73,15 @@ class SongActionSources(
 class DesktopAppDependencies internal constructor(
     val homeViewModel: HomeViewModel,
     musicViewModelLazy: Lazy<MusicViewModel>,
-    kugouMusicViewModelLazy: Lazy<KugouMusicViewModel>,
-    kugouFollowNewViewModelLazy: Lazy<KugouFollowNewViewModel>,
+    platformMusicViewModelFactory: (MusicPlatform) -> PlatformMusicViewModel,
+    platformFollowNewViewModelFactory: (MusicPlatform) -> PlatformFollowNewViewModel,
+    platformCategoryPlaylistsViewModelFactory: (MusicPlatform) -> PlatformCategoryPlaylistsViewModel,
     podcastViewModelLazy: Lazy<PodcastHomeViewModel>,
     newWorksViewModelLazy: Lazy<NewWorksViewModel>,
     val libraryViewModel: LibraryViewModel,
     loginViewModelLazy: Lazy<LoginViewModel>,
-    kugouLoginViewModelLazy: Lazy<KugouLoginViewModel>,
+    private val platformLoginViewModelFactory: (MusicPlatform) -> PlatformLoginViewModel,
+    private val platformProfileViewModelFactory: (MusicPlatform) -> PlatformProfileViewModel,
     val kugouConfig: KugouConfig,
     val playerViewModel: PlayerViewModel,
     searchViewModelLazy: Lazy<SearchViewModel>,
@@ -109,15 +119,33 @@ class DesktopAppDependencies internal constructor(
     val lanLink: LanLinkDesktopHost,
     val remoteCoordinator: LanLinkRemoteCoordinator,
     dlnaCastManagerLazy: Lazy<DlnaCastManager>,
-    val pageViewModels: PageViewModelFactory
+    val pageViewModels: PageViewModelFactory,
+    equalizerViewModelLazy: Lazy<EqualizerViewModel> = lazy { error("equalizerViewModel not provided") },
+    aiGuideConfigStoreLazy: Lazy<AiGuideConfigStore?> = lazyOf(null),
+    aiGuideClientLazy: Lazy<AiGuideClient?> = lazyOf(null),
+    aiGuideRepositoryLazy: Lazy<AiGuideRepository?> = lazyOf(null),
+    aiGuideViewModelLazy: Lazy<AiGuideViewModel?> = lazyOf(null)
 ) {
     val musicViewModel: MusicViewModel by musicViewModelLazy
-    val kugouMusicViewModel: KugouMusicViewModel by kugouMusicViewModelLazy
-    val kugouFollowNewViewModel: KugouFollowNewViewModel by kugouFollowNewViewModelLazy
+    private val platformMusicViewModelProvider = platformMusicViewModelFactory
+    private val platformFollowNewViewModelProvider = platformFollowNewViewModelFactory
+    private val platformCategoryPlaylistsViewModelProvider = platformCategoryPlaylistsViewModelFactory
+    private val platformMusicViewModels = mutableMapOf<MusicPlatform, PlatformMusicViewModel>()
+    private val platformFollowNewViewModels = mutableMapOf<MusicPlatform, PlatformFollowNewViewModel>()
+    fun platformMusicViewModel(platform: MusicPlatform): PlatformMusicViewModel =
+        platformMusicViewModels.getOrPut(platform) { platformMusicViewModelProvider(platform) }
+    fun platformFollowNewViewModel(platform: MusicPlatform): PlatformFollowNewViewModel =
+        platformFollowNewViewModels.getOrPut(platform) { platformFollowNewViewModelProvider(platform) }
+    fun platformCategoryPlaylistsViewModel(platform: MusicPlatform): PlatformCategoryPlaylistsViewModel =
+        platformCategoryPlaylistsViewModelProvider(platform)
     val podcastViewModel: PodcastHomeViewModel by podcastViewModelLazy
     val newWorksViewModel: NewWorksViewModel by newWorksViewModelLazy
     val loginViewModel: LoginViewModel by loginViewModelLazy
-    val kugouLoginViewModel: KugouLoginViewModel by kugouLoginViewModelLazy
+    private val platformLoginViewModels = mutableMapOf<MusicPlatform, PlatformLoginViewModel>()
+    fun platformLoginViewModel(platform: MusicPlatform): PlatformLoginViewModel =
+        platformLoginViewModels.getOrPut(platform) { platformLoginViewModelFactory(platform) }
+    fun platformProfileViewModel(platform: MusicPlatform): PlatformProfileViewModel =
+        platformProfileViewModelFactory(platform)
     val searchViewModel: SearchViewModel by searchViewModelLazy
     val commonSettingsViewModel: CommonSettingsViewModel by commonSettingsViewModelLazy
     val desktopSettingsViewModel: DesktopSettingsViewModel by desktopSettingsViewModelLazy
@@ -137,17 +165,24 @@ class DesktopAppDependencies internal constructor(
     val privateUnreadMonitor: PrivateUnreadMonitor by privateUnreadMonitorLazy
     val onboardingCovers: OnboardingCoverSource by onboardingCoversLazy
     val dlnaCastManager: DlnaCastManager by dlnaCastManagerLazy
+    val equalizerViewModel: EqualizerViewModel by equalizerViewModelLazy
+    val aiGuideConfigStore: AiGuideConfigStore? by aiGuideConfigStoreLazy
+    val aiGuideClient: AiGuideClient? by aiGuideClientLazy
+    val aiGuideRepository: AiGuideRepository? by aiGuideRepositoryLazy
+    val aiGuideViewModel: AiGuideViewModel? by aiGuideViewModelLazy
 
     constructor(
         homeViewModel: HomeViewModel,
         musicViewModel: MusicViewModel,
-        kugouMusicViewModel: KugouMusicViewModel,
-        kugouFollowNewViewModel: KugouFollowNewViewModel,
+        platformMusicViewModelFactory: (MusicPlatform) -> PlatformMusicViewModel,
+        platformFollowNewViewModelFactory: (MusicPlatform) -> PlatformFollowNewViewModel,
+        platformCategoryPlaylistsViewModelFactory: (MusicPlatform) -> PlatformCategoryPlaylistsViewModel,
         podcastViewModel: PodcastHomeViewModel,
         newWorksViewModel: NewWorksViewModel,
         libraryViewModel: LibraryViewModel,
         loginViewModel: LoginViewModel,
-        kugouLoginViewModel: KugouLoginViewModel,
+        platformLoginViewModelFactory: (MusicPlatform) -> PlatformLoginViewModel,
+        platformProfileViewModelFactory: (MusicPlatform) -> PlatformProfileViewModel,
         kugouConfig: KugouConfig,
         playerViewModel: PlayerViewModel,
         searchViewModel: SearchViewModel,
@@ -189,13 +224,15 @@ class DesktopAppDependencies internal constructor(
     ) : this(
         homeViewModel = homeViewModel,
         musicViewModelLazy = lazyOf(musicViewModel),
-        kugouMusicViewModelLazy = lazyOf(kugouMusicViewModel),
-        kugouFollowNewViewModelLazy = lazyOf(kugouFollowNewViewModel),
+        platformMusicViewModelFactory = platformMusicViewModelFactory,
+        platformFollowNewViewModelFactory = platformFollowNewViewModelFactory,
+        platformCategoryPlaylistsViewModelFactory = platformCategoryPlaylistsViewModelFactory,
         podcastViewModelLazy = lazyOf(podcastViewModel),
         newWorksViewModelLazy = lazyOf(newWorksViewModel),
         libraryViewModel = libraryViewModel,
         loginViewModelLazy = lazyOf(loginViewModel),
-        kugouLoginViewModelLazy = lazyOf(kugouLoginViewModel),
+        platformLoginViewModelFactory = platformLoginViewModelFactory,
+        platformProfileViewModelFactory = platformProfileViewModelFactory,
         kugouConfig = kugouConfig,
         playerViewModel = playerViewModel,
         searchViewModelLazy = lazyOf(searchViewModel),

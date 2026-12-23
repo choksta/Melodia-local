@@ -115,8 +115,9 @@ import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.data.local.LocalLibraryRepository
 import com.lin0721.linmusic.desktop.ui.playlist.DAILY_RECOMMEND_NAME
-import com.lin0721.linmusic.feature.playlist.ui.KUGOU_DAILY_RECOMMEND_ID
-import com.lin0721.linmusic.feature.playlist.ui.kugouRankEntityId
+import com.lin0721.linmusic.core.platform.PlatformCapabilities
+import com.lin0721.linmusic.core.platform.PlatformSpecialIds
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.desktop.ui.podcast.PodcastTab
 import com.lin0721.linmusic.desktop.ui.podcast.PodcastTabActions
 import com.lin0721.linmusic.desktop.ui.shell.DesktopAppState
@@ -133,11 +134,15 @@ import com.lin0721.linmusic.feature.home.domain.HomeSectionCard
 import com.lin0721.linmusic.feature.home.ui.HomeFeedData
 import com.lin0721.linmusic.feature.home.ui.HomeUiState
 import com.lin0721.linmusic.feature.home.ui.HomeViewModel
-import com.lin0721.linmusic.feature.music.ui.KugouFollowNewViewModel
-import com.lin0721.linmusic.feature.music.ui.KugouMusicUiState
-import com.lin0721.linmusic.feature.music.ui.KugouMusicViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewStatus
+import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewUiState
+import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformMusicUiState
+import com.lin0721.linmusic.feature.music.ui.PlatformMusicViewModel
 import com.lin0721.linmusic.feature.music.ui.MusicViewModel
 import com.lin0721.linmusic.feature.newworks.ui.NewWorksViewModel
+import com.lin0721.linmusic.feature.playlist.ui.PlaylistImportState
+import com.lin0721.linmusic.feature.playlist.ui.platformRankEntityId
 import com.lin0721.linmusic.feature.podcast.ui.PodcastHomeViewModel
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -210,8 +215,8 @@ private val CategoryGridStatesSaver = Saver<MutableMap<Int, LazyGridState>, List
 fun HomePage(
     viewModel: HomeViewModel,
     musicViewModel: MusicViewModel,
-    kugouMusicViewModel: KugouMusicViewModel,
-    kugouFollowNewViewModel: KugouFollowNewViewModel,
+    platformMusicViewModelFor: (MusicPlatform) -> PlatformMusicViewModel,
+    platformFollowNewViewModelFor: (MusicPlatform) -> PlatformFollowNewViewModel,
     podcastViewModel: PodcastHomeViewModel,
     newWorksViewModel: NewWorksViewModel,
     selectedTab: Int,
@@ -220,7 +225,8 @@ fun HomePage(
     onNewWorksSelectedChange: (Boolean) -> Unit,
     onPlaylistClick: (id: Long, title: String) -> Unit,
     onStyleClick: (id: Long, name: String) -> Unit,
-    onKugouCategoryClick: (
+    onPlatformCategoryClick: (
+        platform: MusicPlatform,
         categoryId: Int,
         categoryName: String,
         parentCategoryId: Int,
@@ -232,11 +238,19 @@ fun HomePage(
     val navigator = LocalDesktopNavigator.current
     val homeUiState by viewModel.uiState.collectAsState()
     val browsePlatform by viewModel.browsePlatform.collectAsState()
+    val capabilities = PlatformCapabilities.of(browsePlatform)
+    val isExternalPlatform = browsePlatform.usesPlatformRepository
+    val platformMusicViewModel = remember(browsePlatform) {
+        if (isExternalPlatform) platformMusicViewModelFor(browsePlatform) else null
+    }
+    val platformFollowNewViewModel = remember(browsePlatform, capabilities.supportsFollowNewWorks) {
+        if (isExternalPlatform && capabilities.supportsFollowNewWorks) platformFollowNewViewModelFor(browsePlatform) else null
+    }
     val musicState by musicViewModel.uiState.collectAsState()
-    val kugouMusicState by kugouMusicViewModel.uiState.collectAsState()
-    val kugouFollowNewState by kugouFollowNewViewModel.uiState.collectAsState()
-    val kugouFollowNewStatus by kugouFollowNewViewModel.status.collectAsState()
-    val kugouFollowNewImportState by kugouFollowNewViewModel.importState.collectAsState()
+    val platformMusicState = platformMusicViewModel?.uiState?.collectAsState()?.value ?: PlatformMusicUiState.Loading
+    val platformFollowNewState = platformFollowNewViewModel?.uiState?.collectAsState()?.value ?: PlatformFollowNewUiState.Loading
+    val platformFollowNewStatus = platformFollowNewViewModel?.status?.collectAsState()?.value ?: PlatformFollowNewStatus()
+    val platformFollowNewImportState = platformFollowNewViewModel?.importState?.collectAsState()?.value ?: PlaylistImportState()
     val podcastState by podcastViewModel.state.collectAsState()
     val newWorksState by newWorksViewModel.uiState.collectAsState()
     val newWorksCollectState by newWorksViewModel.collectState.collectAsState()
@@ -244,10 +258,10 @@ fun HomePage(
     val newWorksStatus by newWorksViewModel.releaseStatus.collectAsState()
     val allListState = rememberLazyListState()
     val musicListState = rememberLazyListState()
-    val kugouGridStates = rememberSaveable(saver = CategoryGridStatesSaver) { mutableMapOf<Int, LazyGridState>() }
-    val kugouCategoryId = (kugouMusicState as? KugouMusicUiState.Success)?.selectedCategoryId ?: 0
-    val kugouMusicGridState = kugouGridStates.getOrPut(kugouCategoryId) { LazyGridState() }
-    val kugouFollowNewGridState = rememberLazyGridState()
+    val platformGridStates = rememberSaveable(browsePlatform, saver = CategoryGridStatesSaver) { mutableMapOf<Int, LazyGridState>() }
+    val platformCategoryId = (platformMusicState as? PlatformMusicUiState.Success)?.selectedCategoryId ?: 0
+    val platformMusicGridState = platformGridStates.getOrPut(platformCategoryId) { LazyGridState() }
+    val platformFollowNewGridState = rememberSaveable(browsePlatform, saver = LazyGridState.Saver) { LazyGridState() }
     val podcastListState = rememberLazyListState()
     val newWorksGridState = rememberLazyGridState()
 
@@ -283,15 +297,15 @@ fun HomePage(
         label = "homeTopGradient"
     )
 
-    val currentScrollOffset by remember(selectedTab, newWorksSelected, browsePlatform, kugouMusicGridState) {
+    val currentScrollOffset by remember(selectedTab, newWorksSelected, browsePlatform, platformMusicGridState, platformFollowNewGridState) {
         derivedStateOf {
             when {
-                browsePlatform == MusicPlatform.KUGOU && selectedTab == HOME_TAB_MUSIC && newWorksSelected -> {
-                    if (kugouFollowNewGridState.firstVisibleItemIndex == 0) kugouFollowNewGridState.firstVisibleItemScrollOffset.toFloat()
+                isExternalPlatform && selectedTab == HOME_TAB_MUSIC && newWorksSelected && capabilities.supportsFollowNewWorks -> {
+                    if (platformFollowNewGridState.firstVisibleItemIndex == 0) platformFollowNewGridState.firstVisibleItemScrollOffset.toFloat()
                     else 10000f
                 }
-                browsePlatform == MusicPlatform.KUGOU && selectedTab == HOME_TAB_MUSIC -> {
-                    if (kugouMusicGridState.firstVisibleItemIndex == 0) kugouMusicGridState.firstVisibleItemScrollOffset.toFloat()
+                isExternalPlatform && selectedTab == HOME_TAB_MUSIC -> {
+                    if (platformMusicGridState.firstVisibleItemIndex == 0) platformMusicGridState.firstVisibleItemScrollOffset.toFloat()
                     else 10000f
                 }
                 selectedTab == HOME_TAB_MUSIC && newWorksSelected -> {
@@ -314,38 +328,41 @@ fun HomePage(
         }
     }
 
-    // 本地模式只有单页；酷狗模式只有「发现」与「音乐」
+    // 本地模式只有单页；其他平台按能力裁剪播客与关注新作品入口
     val singleFeed = browsePlatform == MusicPlatform.LOCAL
     val isNetease = browsePlatform == MusicPlatform.NETEASE
-    val isKugou = browsePlatform == MusicPlatform.KUGOU
-    LaunchedEffect(browsePlatform) {
+    LaunchedEffect(browsePlatform, capabilities.supportsPodcast, capabilities.supportsFollowNewWorks) {
         if (singleFeed && (selectedTab != HOME_TAB_ALL || newWorksSelected)) {
             onTabSelected(HOME_TAB_ALL)
             onNewWorksSelectedChange(false)
-        } else if (isKugou && selectedTab == HOME_TAB_PODCAST) {
+        } else if (!capabilities.supportsPodcast && selectedTab == HOME_TAB_PODCAST) {
             onTabSelected(HOME_TAB_ALL)
         }
+        if (isExternalPlatform && !capabilities.supportsFollowNewWorks && newWorksSelected) {
+            onNewWorksSelectedChange(false)
+        }
     }
-    LaunchedEffect(selectedTab, browsePlatform) {
-        when (browsePlatform) {
-            MusicPlatform.NETEASE -> when (selectedTab) {
+    LaunchedEffect(selectedTab, browsePlatform, platformMusicViewModel) {
+        when {
+            browsePlatform == MusicPlatform.NETEASE -> when (selectedTab) {
                 HOME_TAB_MUSIC -> musicViewModel.loadIfNeeded()
                 HOME_TAB_PODCAST -> podcastViewModel.loadIfNeeded()
             }
-            MusicPlatform.KUGOU -> if (selectedTab == HOME_TAB_MUSIC) {
-                kugouMusicViewModel.loadIfNeeded()
+            isExternalPlatform && selectedTab == HOME_TAB_MUSIC -> {
+                platformMusicViewModel?.loadIfNeeded()
             }
             else -> Unit
         }
     }
-    LaunchedEffect(kugouFollowNewViewModel) {
-        kugouFollowNewViewModel.toastEvent.collect(navigator.showMessage)
+    LaunchedEffect(platformFollowNewViewModel) {
+        platformFollowNewViewModel?.toastEvent?.collect(navigator.showMessage)
     }
 
-    LaunchedEffect(selectedTab, newWorksSelected, browsePlatform) {
+    LaunchedEffect(selectedTab, newWorksSelected, browsePlatform, platformFollowNewViewModel) {
         when {
             isNetease && selectedTab == HOME_TAB_MUSIC && newWorksSelected -> newWorksViewModel.loadIfNeeded()
-            isKugou && selectedTab == HOME_TAB_MUSIC && newWorksSelected -> kugouFollowNewViewModel.loadIfNeeded()
+            isExternalPlatform && capabilities.supportsFollowNewWorks && selectedTab == HOME_TAB_MUSIC && newWorksSelected ->
+                platformFollowNewViewModel?.loadIfNeeded()
         }
     }
 
@@ -367,43 +384,48 @@ fun HomePage(
                     .background(Brush.verticalGradient(listOf(gradientColor, DesktopColors.PageFill)))
             )
                 when {
-                    isKugou && selectedTab == HOME_TAB_MUSIC -> {
+                    isExternalPlatform && selectedTab == HOME_TAB_MUSIC -> {
+                        val effectiveNewWorks = capabilities.supportsFollowNewWorks && newWorksSelected
                         val fadeSpec = uiTween<Float>(200)
                         val slideSpec = uiTween<androidx.compose.ui.unit.IntOffset>(220)
                         AnimatedContent(
-                            targetState = newWorksSelected,
+                            targetState = effectiveNewWorks,
                             transitionSpec = {
                                 val enterOffset = { _: Int -> if (targetState) 24 else -24 }
                                 val exitOffset = { _: Int -> if (targetState) -24 else 24 }
                                 (fadeIn(fadeSpec) + slideInHorizontally(slideSpec, enterOffset))
                                     .togetherWith(fadeOut(fadeSpec) + slideOutHorizontally(slideSpec, exitOffset))
                             },
-                            label = "kugou_desktop_music_subtab"
+                            label = "platform_desktop_music_subtab"
                         ) { showFollowNew ->
-                            if (showFollowNew) {
-                                KugouFollowNewTab(
-                                    uiState = kugouFollowNewState,
-                                    status = kugouFollowNewStatus,
-                                    importState = kugouFollowNewImportState,
-                                    gridState = kugouFollowNewGridState,
-                                    onRetry = kugouFollowNewViewModel::load,
-                                    onLoadMore = kugouFollowNewViewModel::loadMore,
+                            if (showFollowNew && platformFollowNewViewModel != null) {
+                                PlatformFollowNewTab(
+                                    platform = browsePlatform,
+                                    uiState = platformFollowNewState,
+                                    status = platformFollowNewStatus,
+                                    importState = platformFollowNewImportState,
+                                    gridState = platformFollowNewGridState,
+                                    onRetry = platformFollowNewViewModel::load,
+                                    onLoadMore = platformFollowNewViewModel::loadMore,
                                     onAlbumClick = { album ->
                                         navigator.openPlaylistEntity(album.id.canonical, album.name, true)
                                     },
-                                    onTogglePlay = kugouFollowNewViewModel::togglePlayAlbum,
-                                    onAddToPlayNext = kugouFollowNewViewModel::addToPlayNext,
-                                    onPrepareImportTargets = kugouFollowNewViewModel::prepareImportTargets,
-                                    onAddToPlaylist = kugouFollowNewViewModel::addToPlaylist,
-                                    onCreatePlaylistAndAdd = kugouFollowNewViewModel::createPlaylistAndAdd
+                                    onTogglePlay = platformFollowNewViewModel::togglePlayAlbum,
+                                    onAddToPlayNext = platformFollowNewViewModel::addToPlayNext,
+                                    onPrepareImportTargets = platformFollowNewViewModel::prepareImportTargets,
+                                    onAddToPlaylist = platformFollowNewViewModel::addToPlaylist,
+                                    onCreatePlaylistAndAdd = platformFollowNewViewModel::createPlaylistAndAdd
                                 )
-                            } else {
-                                KugouMusicTab(
-                                    uiState = kugouMusicState,
-                                    gridState = kugouMusicGridState,
-                                    onSelectCategory = kugouMusicViewModel::selectCategory,
-                                    onSubCategoryClick = onKugouCategoryClick,
-                                    onRetryCategories = kugouMusicViewModel::loadCategories
+                            } else if (platformMusicViewModel != null) {
+                                PlatformMusicTab(
+                                    platform = browsePlatform,
+                                    uiState = platformMusicState,
+                                    gridState = platformMusicGridState,
+                                    onSelectCategory = platformMusicViewModel::selectCategory,
+                                    onSubCategoryClick = { id, name, parentId, parentName, colorIndex ->
+                                        onPlatformCategoryClick(browsePlatform, id, name, parentId, parentName, colorIndex)
+                                    },
+                                    onRetryCategories = platformMusicViewModel::loadCategories
                                 )
                             }
                         }
@@ -545,9 +567,9 @@ private fun HomeFeed(
     val isFmActive = playContext == PlaybackController.CONTEXT_PERSONAL_FM
     val scope = rememberCoroutineScope()
     val jumpToToplists: () -> Unit = {
-        val firstRank = data.kugouToplists.firstOrNull()
+        val firstRank = data.platformState(navigator.browsePlatform)?.toplists?.firstOrNull()
         if (firstRank != null) {
-            navigator.openPlaylistEntity(kugouRankEntityId(firstRank), firstRank.name, false)
+            navigator.openPlaylistEntity(platformRankEntityId(firstRank), firstRank.name, false)
         } else {
             val targetIndex = listState.layoutInfo.totalItemsCount - 1
             if (targetIndex >= 0) scope.launch { listState.animateScrollToItem(targetIndex) }
@@ -579,8 +601,9 @@ private fun HomeFeed(
                                 DailySpotlight(
                                     section = section,
                                     onOpen = {
-                                        if (section.platform == MusicPlatform.KUGOU) {
-                                            navigator.openPlaylistEntity(KUGOU_DAILY_RECOMMEND_ID, DAILY_RECOMMEND_NAME, false)
+                                        val dailyId = PlatformSpecialIds.dailyRecommendId(section.platform)
+                                        if (dailyId != null) {
+                                            navigator.openPlaylistEntity(dailyId, DAILY_RECOMMEND_NAME, false)
                                         } else {
                                             navigator.openDailyRecommend()
                                         }

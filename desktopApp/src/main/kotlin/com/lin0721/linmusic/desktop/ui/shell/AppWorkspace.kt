@@ -167,6 +167,7 @@ internal fun Workspace(
                     onOpenComments = { state.toggleOverlay(DockOverlay.Comments) },
                     playlistComments = state.playlistComments,
                     onOpenLyricsView = state::openLyricsView,
+                    onOpenLyricsGuide = state::openLyricsGuide,
                     onOpenLyricsFullscreen = state::openLyricsFullscreen,
                     onOpenChange = state::setDockOpen,
                     controller = deps.playbackController,
@@ -177,7 +178,9 @@ internal fun Workspace(
                     onResizeEnd = pane::endDockDrag,
                     lanLink = deps.lanLink,
                     remoteCoordinator = deps.remoteCoordinator,
-                    dlnaCastManager = deps.dlnaCastManager
+                    dlnaCastManager = deps.dlnaCastManager,
+                    aiGuideViewModel = deps.aiGuideViewModel,
+                    aiGuideConfigStore = deps.aiGuideConfigStore
                 )
             }
         }
@@ -189,7 +192,8 @@ internal fun Workspace(
             settingsPreferences = deps.settingsPreferences,
             desktopPreferences = deps.desktopPreferences,
             isFullscreen = isFullscreen,
-            onClose = state::closeLyricsView
+            onClose = state::closeLyricsView,
+            aiGuideViewModel = deps.aiGuideViewModel
         )
         // 全屏歌词盖住了右侧栏，队列、设备等面板在它之上浮出
         if (lyricsView.isOpen && dockOpen && dockOverlay != null) {

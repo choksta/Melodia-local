@@ -22,15 +22,16 @@ import com.lin0721.linmusic.core.platform.repository.PlatformCommentRouter
 import com.lin0721.linmusic.core.platform.repository.UnifiedCommentsPage
 import com.lin0721.linmusic.core.platform.repository.UnifiedFloorCommentsPage
 import com.lin0721.linmusic.core.source.MusicPlatform
-import com.lin0721.linmusic.core.source.QQCommentApi
+import com.lin0721.linmusic.core.qq.anonymousQqCommentService
+import com.lin0721.linmusic.core.qq.qqCommentListResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -429,7 +430,16 @@ class CommentsSectionControllerTest {
             override fun deleteComment(target: CommentTarget, commentId: String, tid: String?, kugouSpecialId: String?) = flowOf(Result.success(Unit))
             override fun likeComment(target: CommentTarget, commentId: String, like: Boolean) = flowOf(Result.success(Unit))
         }
-        val router = PlatformCommentRouter(netease = stubRepo, kugou = kugouCommentsRepo, qq = stubRepo)
+        val router = PlatformCommentRouter(
+            mapOf(
+                MusicPlatform.NETEASE to stubRepo,
+                MusicPlatform.KUGOU to kugouCommentsRepo,
+                MusicPlatform.QQ to stubRepo,
+                MusicPlatform.KUWO to stubRepo,
+                MusicPlatform.MIGU to stubRepo,
+                MusicPlatform.LX to stubRepo
+            )
+        )
         val controller = CommentsSectionController(
             scope = this,
             repository = FakeCommentRepository(),
@@ -451,16 +461,12 @@ class CommentsSectionControllerTest {
     @Test
     fun `QQAwareCommentRepository 解析出的 CommentUser platform 为 QQ`() = runTest {
         val server = MockWebServer()
-        server.enqueue(
-            MockResponse().setResponseCode(200).setBody(
-                """{"code": 0, "comment": {"commenttotal": 1, "commentlist": [{"commentid": "q1", "nick": "Q友", "rootcommentcontent": "真好听", "time": 1700000000, "praisenum": 3}]}}"""
-            )
-        )
+        server.enqueue(qqCommentListResponse("""{"CmId":"q1","Nick":"Q友","Content":"真好听","PubTime":1700000000}"""))
         server.start()
         try {
             val qqRepo = QQAwareCommentRepository(
                 netease = FakeCommentRepository(),
-                qqApi = QQCommentApi(baseUrl = server.url("/fcgi-bin/music_global_comment.fcg").toString())
+                commentService = anonymousQqCommentService(server)
             )
             val flow = qqRepo.getCommentsV2(qqSongThreadId(12345L), 1, 20, "", CommentSortType.LATEST)
             var result: CommentsV2Data? = null
@@ -470,5 +476,186 @@ class CommentsSectionControllerTest {
             server.shutdown()
         }
     }
-}
 
+    private class RecordingQqRepository(var readOnly: Boolean = false) : PlatformCommentRepository {
+        val cursors = mutableListOf<String>()
+        val replied = mutableListOf<String>()
+        val deleted = mutableListOf<String>()
+        val floorCursors = mutableListOf<Long>()
+        var writeResult: Result<Unit> = Result.success(Unit)
+        var floorPages: List<UnifiedFloorCommentsPage> = emptyList()
+
+        override fun getComments(target: CommentTarget, pageNo: Int, pageSize: Int, cursor: String, sortType: CommentSortType): Flow<Result<UnifiedCommentsPage>> {
+            cursors += cursor
+            val comments = if (pageNo == 1) {
+                listOf(
+                    UnifiedComment(id = "1!mine", platform = MusicPlatform.QQ, isSelf = true),
+                    UnifiedComment(id = "1!other", platform = MusicPlatform.QQ)
+                )
+            } else {
+                emptyList()
+            }
+            return flowOf(Result.success(UnifiedCommentsPage(comments, hasMore = true, cursor = "seq$pageNo", readOnly = readOnly)))
+        }
+
+        override fun getFloorComments(target: CommentTarget, parentCommentId: String, cursorOrTime: Long, pageNo: Int, limit: Int, kugouSpecialId: String?): Flow<Result<UnifiedFloorCommentsPage>> {
+            floorCursors += cursorOrTime
+            return flowOf(Result.success(floorPages.getOrElse(pageNo - 1) { UnifiedFloorCommentsPage(emptyList()) }))
+        }
+        override fun addComment(target: CommentTarget, content: String) = flowOf(Result.success<UnifiedComment?>(null))
+        override fun replyComment(target: CommentTarget, commentId: String, content: String, pid: String, replyUserName: String?, replyContent: String?, kugouSpecialId: String?): Flow<Result<UnifiedComment?>> {
+            replied += commentId
+            return flowOf(Result.success(null))
+        }
+        override fun deleteComment(target: CommentTarget, commentId: String, tid: String?, kugouSpecialId: String?): Flow<Result<Unit>> {
+            deleted += commentId
+            return flowOf(writeResult)
+        }
+        override fun likeComment(target: CommentTarget, commentId: String, like: Boolean) = flowOf(writeResult)
+    }
+
+    private fun qqController(repository: RecordingQqRepository, scope: TestScope) = CommentsSectionController(
+        scope = scope,
+        repository = FakeCommentRepository(),
+        onToast = {},
+        resourceProvider = fakeResourceProvider,
+        platformCommentRouter = PlatformCommentRouter(mapOf(MusicPlatform.QQ to repository))
+    )
+
+    private val qqTarget = CommentTarget.TrackTarget(TrackId.qq("mid"), qqSongId = 1L)
+
+    @Test
+    fun `QQ 开放点赞楼层回复删除与排序，且只能删本人评论`() = runTest {
+        val repository = RecordingQqRepository()
+        val controller = qqController(repository, this)
+        controller.loadTarget(qqTarget)
+        advanceUntilIdle()
+
+        val state = controller.commentsState.value as CommentsState.Success
+        assertFalse(state.readOnly)
+        assertTrue(state.canLike && state.supportsFloor)
+        assertTrue(state.canReply && state.canDelete && state.supportsSort)
+        val (mine, other) = state.comments
+        assertTrue(state.canDeleteComment(mine, currentUserId = null))
+        assertFalse(state.canDeleteComment(other, currentUserId = 0L))
+
+        controller.submitReply(other.commentId, "回复", testAuthor)
+        controller.deleteComment(other)
+        controller.deleteComment(mine)
+        advanceUntilIdle()
+
+        assertEquals(listOf("1!other"), repository.replied)
+        assertEquals(listOf("1!mine"), repository.deleted)
+    }
+
+    @Test
+    fun `QQ 翻页回传上一页游标而不是按页码换算`() = runTest {
+        val repository = RecordingQqRepository()
+        val controller = qqController(repository, this)
+        controller.loadTarget(qqTarget)
+        advanceUntilIdle()
+        controller.loadMore()
+        advanceUntilIdle()
+        controller.changeSort(CommentSortType.HOT)
+        advanceUntilIdle()
+
+        assertEquals(listOf("", "seq1", ""), repository.cursors)
+    }
+
+    @Test
+    fun `QQ 只读页不开放写操作但保留排序`() = runTest {
+        val controller = qqController(RecordingQqRepository(readOnly = true), this)
+        controller.loadTarget(qqTarget)
+        advanceUntilIdle()
+
+        val state = controller.commentsState.value as CommentsState.Success
+        assertTrue(state.readOnly)
+        assertFalse(state.canReply || state.canDelete || state.canLike)
+        assertTrue(state.supportsSort && state.supportsFloor)
+    }
+
+    private fun floorPage(cursor: Long, vararg ids: String, total: Int = 0) = UnifiedFloorCommentsPage(
+        comments = ids.map { UnifiedComment(id = it, platform = MusicPlatform.QQ, isSelf = true) },
+        totalCount = total,
+        hasMore = true,
+        nextCursor = cursor
+    )
+
+    @Test
+    fun `QQ 楼层用游标翻页，达到首页 Total 后停止`() = runTest {
+        val repository = RecordingQqRepository(readOnly = true).apply {
+            floorPages = listOf(floorPage(11L, "r1", "r2", total = 3), floorPage(22L, "r3"))
+        }
+        val controller = qqController(repository, this)
+        controller.loadTarget(qqTarget)
+        advanceUntilIdle()
+        controller.openFloor((controller.commentsState.value as CommentsState.Success).comments.first())
+        advanceUntilIdle()
+        controller.loadMoreFloor()
+        advanceUntilIdle()
+        controller.loadMoreFloor()
+        advanceUntilIdle()
+
+        val floor = controller.floorState.value as CommentFloorState.Success
+        assertEquals(listOf("r1", "r2", "r3"), floor.replies.map { it.commentKey })
+        assertFalse(floor.hasMore)
+        assertEquals(listOf(-1L, 11L), repository.floorCursors)
+    }
+
+    @Test
+    fun `QQ 点赞失败回滚`() = runTest {
+        val repository = RecordingQqRepository().apply { writeResult = Result.failure(AppError.NetworkError()) }
+        val controller = qqController(repository, this)
+        controller.loadTarget(qqTarget)
+        advanceUntilIdle()
+
+        controller.like((controller.commentsState.value as CommentsState.Success).comments.first())
+        advanceUntilIdle()
+
+        val comment = (controller.commentsState.value as CommentsState.Success).comments.first()
+        assertFalse(comment.liked)
+        assertEquals(0, comment.likedCount)
+    }
+
+    @Test
+    fun `QQ 删除楼层回复只改楼层，失败时放回原位`() = runTest {
+        val repository = RecordingQqRepository().apply { floorPages = listOf(floorPage(11L, "r1", "r2")) }
+        val controller = qqController(repository, this)
+        controller.loadTarget(qqTarget)
+        advanceUntilIdle()
+        controller.openFloor((controller.commentsState.value as CommentsState.Success).comments.first())
+        advanceUntilIdle()
+        fun floorKeys() = (controller.floorState.value as CommentFloorState.Success).replies.map { it.commentKey }
+        val total = (controller.commentsState.value as CommentsState.Success).total
+
+        repository.writeResult = Result.failure(AppError.NetworkError())
+        controller.deleteComment((controller.floorState.value as CommentFloorState.Success).replies.first())
+        advanceUntilIdle()
+        assertEquals(listOf("r1", "r2"), floorKeys())
+
+        repository.writeResult = Result.success(Unit)
+        controller.deleteComment((controller.floorState.value as CommentFloorState.Success).replies.first())
+        advanceUntilIdle()
+        assertEquals(listOf("r2"), floorKeys())
+        assertEquals(total, (controller.commentsState.value as CommentsState.Success).total)
+    }
+
+    @Test
+    fun `QQ 只读线程可经平台路由展开楼层`() = runTest {
+        val repository = RecordingQqRepository().apply { floorPages = listOf(floorPage(11L, "r1")) }
+        val controller = CommentsSectionController(
+            scope = this,
+            repository = FakeCommentRepository(),
+            onToast = {},
+            resourceProvider = fakeResourceProvider,
+            platformCommentRouter = PlatformCommentRouter(mapOf(MusicPlatform.QQ to repository))
+        )
+        controller.load(qqSongThreadId(1L))
+        advanceUntilIdle()
+        controller.openFloor(CommentItem(commentId = 5, commentKey = "1!root"))
+        advanceUntilIdle()
+
+        val floor = controller.floorState.value as CommentFloorState.Success
+        assertEquals(listOf("r1"), floor.replies.map { it.commentKey })
+    }
+}

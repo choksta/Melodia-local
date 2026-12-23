@@ -187,7 +187,9 @@ data class CommentItem(
     val parentCommentId: Long = 0,
     // 跨平台评论原始字符串 ID 与父评论 ID（酷狗评论需保留原始 ID 用于楼层/回复/删除）
     val commentKey: String = "",
-    val parentCommentKey: String = ""
+    val parentCommentKey: String = "",
+    // 仅 QQ 评论下发，用于判断能否删除
+    val isSelf: Boolean = false
 )
 
 @Serializable

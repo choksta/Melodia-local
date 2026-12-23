@@ -159,8 +159,12 @@ internal object PcmGainCodec {
 }
 
 // 每台 ExoPlayer 一份，输出层重建时沿用
-class TrackGainState(rampMs: Long = LoudnessPolicy.RAMP_MS) {
+class TrackGainState(
+    rampMs: Long = LoudnessPolicy.RAMP_MS,
+    equalizerState: EqualizerSharedState = EqualizerSharedState()
+) {
     internal val dsp = TrackGainDsp(rampMs)
+    internal val equalizerDsp = EqualizerDsp(equalizerState)
 
     // 新歌起播前用
     fun setGainImmediate(gain: Float) = dsp.setGainImmediate(gain)

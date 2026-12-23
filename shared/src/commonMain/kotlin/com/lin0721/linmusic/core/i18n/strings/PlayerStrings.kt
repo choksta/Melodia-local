@@ -15,6 +15,7 @@ interface PlayerStrings {
     val queue: PlayerQueueStrings
     val audio: PlayerAudioStrings
     val share: PlayerShareStrings
+    val aiGuide: PlayerAiGuideStrings
 }
 
 // 播控按钮、播放来源展示、歌曲百科/艺人卡、更多操作与播放器提示文案
@@ -119,6 +120,7 @@ interface PlayerCoreStrings {
     val listenTogether: String
     val downloadEpisode: String
     val miniPlayerLyricsToggle: String
+    val lyricsCardShowTranslation: String
     val dynamicCoverToggle: String
     val mvBackgroundToggle: String
 
@@ -369,6 +371,46 @@ interface PlayerAudioStrings {
     val usbFallbackNotSupported: String
     val usbFallbackOpenFailed: String
 
+    val eqPresetFlat: String
+    val eqPresetPop: String
+    val eqPresetRock: String
+    val eqPresetClassical: String
+    val eqPresetJazz: String
+    val eqPresetDance: String
+    val eqPresetVocal: String
+    val eqPresetBassBoost: String
+    val eqPresetTrebleBoost: String
+    val eqPresetCustom: String
+    val eqTitle: String
+    val eqEntrySubtitleOff: String
+    val eqCurrentDeviceLabel: String
+    val eqDefaultDeviceName: String
+    val eqManageDevices: String
+    val eqManageDevicesTitle: String
+    val eqManageDevicesEmpty: String
+    val eqClearDeviceProfile: String
+    val eqSaveAsPreset: String
+    val eqSavePresetTitle: String
+    val eqRenamePresetTitle: String
+    val eqDeletePresetTitle: String
+    val eqPresetNameHint: String
+    val eqRenameAction: String
+    val eqDeleteAction: String
+    val eqResetFlat: String
+    val eqUsbExclusiveHint: String
+    val eqSystemAudioEffectTitle: String
+    val eqSystemAudioEffectSubtitle: String
+    val eqSystemAudioEffectUsbHint: String
+    val eqSystemAudioEffectUnavailable: String
+    val eqSavePresetAction: String
+    val eqCancelAction: String
+    val eqCloseAction: String
+    val eqConfirmAction: String
+
+    fun eqEntrySubtitleOn(presetName: String): String
+    fun eqDeletePresetConfirm(name: String): String
+    fun eqAutoPreamp(dbText: String): String
+
     fun channelCount(count: Int): String
     fun sourceCommunityWithName(name: String): String
     fun currentQualityLabel(qualityName: String): String
@@ -452,4 +494,31 @@ interface PlayerShareStrings {
     fun lyricCardSubtitle(artist: String): String
     fun shareCardKindLabel(kind: ShareCardKind): String
     fun shareCardStyleLabel(style: ShareCardStyle): String
+}
+
+// AI 作品导听弹层与状态文案
+@Immutable
+interface PlayerAiGuideStrings {
+    val buttonTitle: String
+    val sheetTitle: String
+    val generating: String
+    val generateAction: String
+    val regenerateAction: String
+    val cardHint: String
+    val viewFullAction: String
+    val showLyricsAction: String
+    val notConfiguredTitle: String
+    val notConfiguredHint: String
+    val goToSettingsAction: String
+    val trackChangedHint: String
+    val disclaimer: String
+    val errorInvalidKey: String
+    val errorNotFound: String
+    val errorRateLimited: String
+    val errorNetwork: String
+    val errorParse: String
+    val errorNotConfigured: String
+    val errorWebSearchUnsupported: String
+    val errorIncomplete: String
+    fun errorServer(code: Int): String
 }

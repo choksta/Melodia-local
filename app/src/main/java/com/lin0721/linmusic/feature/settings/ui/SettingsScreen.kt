@@ -52,6 +52,7 @@ import org.koin.compose.koinInject
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Subtitles
+import com.lin0721.linmusic.core.ui.icons.Sparkle
 import com.lin0721.linmusic.core.ui.icons.ArrowBack
 import com.lin0721.linmusic.core.ui.icons.ChevronRight
 import com.lin0721.linmusic.core.ui.icons.HighQuality
@@ -76,6 +77,7 @@ enum class SettingsSubMenu(val icon: ImageVector) {
     NETWORK(MelodiaIcons.Wifi),
     // 本仓库不提供独立关于页（定制），因此不包含上游的 ABOUT 分组
     LYRICS(MelodiaIcons.Subtitles),
+    AI_GUIDE(MelodiaIcons.Sparkle),
     APPEARANCE(MelodiaIcons.Palette),
     SYSTEM(MelodiaIcons.Plugin);
 
@@ -87,6 +89,7 @@ enum class SettingsSubMenu(val icon: ImageVector) {
         DOWNLOAD_STORAGE -> strings.subMenuDownloadStorage
         NETWORK -> strings.subMenuNetwork
         LYRICS -> strings.subMenuLyrics
+        AI_GUIDE -> strings.subMenuAiGuide
         APPEARANCE -> strings.subMenuAppearance
         SYSTEM -> strings.subMenuSystem
     }
@@ -107,6 +110,8 @@ enum class SettingsSubMenu(val icon: ImageVector) {
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenEqualizer: () -> Unit = {},
+    onOpenAiGuideSettings: () -> Unit = {},
     viewModel: SettingsViewModel = koinViewModel()
 ) {
     val context = LocalContext.current
@@ -207,7 +212,13 @@ fun SettingsScreen(
                     if (subMenu == null) {
                         // 主设置菜单
                         MainSettingsMenu(
-                            onNavigate = { activeSubMenu = it },
+                            onNavigate = { target ->
+                                if (target == SettingsSubMenu.AI_GUIDE) {
+                                    onOpenAiGuideSettings()
+                                } else {
+                                    activeSubMenu = target
+                                }
+                            },
                             onBack = onBack,
                             viewModel = viewModel
                         )
@@ -216,7 +227,8 @@ fun SettingsScreen(
                         SubMenuContent(
                             subMenu = subMenu,
                             viewModel = viewModel,
-                            context = context
+                            context = context,
+                            onOpenEqualizer = onOpenEqualizer
                         )
                     }
                 }
@@ -378,7 +390,8 @@ private fun MainSettingsMenu(
 private fun SubMenuContent(
     subMenu: SettingsSubMenu,
     viewModel: SettingsViewModel,
-    context: Context
+    context: Context,
+    onOpenEqualizer: () -> Unit
 ) {
     val localMode by viewModel.isLocalMode.collectAsStateWithLifecycle()
     Box(
@@ -391,7 +404,7 @@ private fun SubMenuContent(
             SettingsSubMenu.LOCAL_SCAN -> LocalMusicSettingsContent(
                 contentPadding = PaddingValues(top = 8.dp, bottom = LocalBottomOverlayInset.current + 16.dp)
             )
-            SettingsSubMenu.PLAYBACK -> PlaybackSettingsView(viewModel)
+            SettingsSubMenu.PLAYBACK -> PlaybackSettingsView(viewModel, onOpenEqualizer = onOpenEqualizer)
             SettingsSubMenu.QUALITY_SOURCES -> SettingsMergedPage {
                 AudioQualitySettingsView(viewModel)
                 AudioSourcesSettingsView(viewModel)
@@ -406,6 +419,7 @@ private fun SubMenuContent(
             SettingsSubMenu.APPEARANCE -> AppearanceSettingsView(viewModel)
             SettingsSubMenu.SYSTEM -> SystemSettingsView(viewModel)
             SettingsSubMenu.LYRICS -> LyricsSettingsView(viewModel)
+            SettingsSubMenu.AI_GUIDE -> AiGuideSettingsContent()
         }
     }
 }
@@ -509,7 +523,8 @@ fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier
@@ -519,7 +534,11 @@ fun SettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = MelodiaSpacing.md)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
+            Text(
+                title,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 15.sp
+            )
             if (subtitle.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -527,7 +546,8 @@ fun SettingsSwitchRow(
         }
         MelodiaSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
         )
     }
 }

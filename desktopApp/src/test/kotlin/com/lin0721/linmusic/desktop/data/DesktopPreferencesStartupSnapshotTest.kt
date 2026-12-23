@@ -40,6 +40,7 @@ class DesktopPreferencesStartupSnapshotTest {
         assertNull(snapshot.libraryWidthDp)
         assertNull(snapshot.nowPlayingWidthDp)
         assertEquals(false, snapshot.useSystemTitleBar)
+        assertEquals(false, snapshot.forceTransparentWindows)
     }
 
     @Test
@@ -52,6 +53,7 @@ class DesktopPreferencesStartupSnapshotTest {
         preferences.saveLibraryWidth(280f)
         preferences.saveNowPlayingWidth(360f)
         preferences.saveUseSystemTitleBar(true)
+        preferences.saveForceTransparentWindows(true)
 
         val snapshot = preferences.loadStartupSnapshot()
 
@@ -63,5 +65,6 @@ class DesktopPreferencesStartupSnapshotTest {
         assertEquals(280f, snapshot.libraryWidthDp)
         assertEquals(360f, snapshot.nowPlayingWidthDp)
         assertEquals(true, snapshot.useSystemTitleBar)
+        assertEquals(true, snapshot.forceTransparentWindows)
     }
 }

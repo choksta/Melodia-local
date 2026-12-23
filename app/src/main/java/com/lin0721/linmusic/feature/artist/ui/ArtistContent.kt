@@ -46,6 +46,8 @@ import com.lin0721.linmusic.feature.playlist.ui.searchRevealBottomSpacer
 import com.lin0721.linmusic.core.model.ArtistAlbum
 import com.lin0721.linmusic.core.model.ArtistDetailInfo
 import com.lin0721.linmusic.core.model.ArtistInfo
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.playlist.ui.PlaylistSongOptionsSheet
 import com.lin0721.linmusic.core.ui.components.CollectPromptEffect
 import com.lin0721.linmusic.core.ui.components.CollectPromptEvent
@@ -100,7 +102,7 @@ fun ArtistContent(
     onToggleSelectAll: (List<Long>) -> Unit,
     onExitSelection: () -> Unit,
     onNavigateToPrivateChat: (Long) -> Unit = {},
-    isKugou: Boolean = false,
+    platform: MusicPlatform = MusicPlatform.NETEASE,
     albumEntityIds: Map<Long, String> = emptyMap(),
     similarArtistEntityIds: Map<Long, String> = emptyMap(),
     onArtistEntityClick: ((String) -> Unit)? = null,
@@ -224,7 +226,7 @@ fun ArtistContent(
                             enter = uiEnter(fadeIn() + expandVertically(expandFrom = Alignment.Top)),
                             exit = uiExit(fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top))
                         ) {
-                            ArtistNameSection(artist = artist, progress = progress, tintColor = dominantColor, isKugou = isKugou)
+                            ArtistNameSection(artist = artist, progress = progress, tintColor = dominantColor, platform = platform)
                         }
                     }
                 }
@@ -367,7 +369,7 @@ fun ArtistContent(
                 onAlbumClick = onAlbumClick,
                 onRequireLogin = onRequireLogin,
                 showArtistOption = false,
-                showAlbumOption = if (isKugou) track.al.id in albumEntityIds else true,
+                showAlbumOption = if (platform.usesPlatformRepository) track.al.id in albumEntityIds else true,
                 onShareClick = { shareTarget = it },
                 albumEntityIds = albumEntityIds,
                 onAlbumEntityClick = onAlbumEntityClick
@@ -375,7 +377,7 @@ fun ArtistContent(
         }
 
         shareTarget?.let { target ->
-            val isNetease = target.id > 0L && !isKugou
+            val isNetease = target.id > 0L && platform == MusicPlatform.NETEASE
             com.lin0721.linmusic.feature.player.share.TrackShareCardSheet(
                 track = target,
                 isNetease = isNetease,

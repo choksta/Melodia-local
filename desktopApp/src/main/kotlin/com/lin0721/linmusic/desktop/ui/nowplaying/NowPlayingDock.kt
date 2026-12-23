@@ -36,7 +36,9 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.aiguide.AiGuideConfigStore
 import com.lin0721.linmusic.core.dlna.DlnaCastManager
+import com.lin0721.linmusic.desktop.ui.lyricsview.AiGuideViewModel
 import com.lin0721.linmusic.core.lanlink.LanLinkDesktopHost
 import com.lin0721.linmusic.core.lanlink.LanLinkRemoteCoordinator
 import com.lin0721.linmusic.core.player.PlaybackController
@@ -158,7 +160,10 @@ fun NowPlayingDock(
     onResizeEnd: () -> Unit,
     lanLink: LanLinkDesktopHost? = null,
     remoteCoordinator: LanLinkRemoteCoordinator? = null,
-    dlnaCastManager: DlnaCastManager? = null
+    dlnaCastManager: DlnaCastManager? = null,
+    onOpenLyricsGuide: () -> Unit = {},
+    aiGuideViewModel: AiGuideViewModel? = null,
+    aiGuideConfigStore: AiGuideConfigStore? = null
 ) {
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
@@ -222,7 +227,11 @@ fun NowPlayingDock(
                         onClose = { onOpenChange(false) },
                         onOpenComments = onOpenComments,
                         onOpenLyricsView = onOpenLyricsView,
-                        onOpenLyricsFullscreen = onOpenLyricsFullscreen
+                        onOpenLyricsGuide = onOpenLyricsGuide,
+                        onOpenLyricsFullscreen = onOpenLyricsFullscreen,
+                        panelVisible = open && overlay == null,
+                        aiGuideViewModel = aiGuideViewModel,
+                        aiGuideConfigStore = aiGuideConfigStore
                     )
                     OverlayLayer(visible = open && overlay == DockOverlay.Comments) { modifier ->
                         CommentsPanel(host = playerCommentsHost, onClose = onCloseOverlay, modifier = modifier)

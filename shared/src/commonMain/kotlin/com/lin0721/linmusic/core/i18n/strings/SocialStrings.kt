@@ -42,6 +42,7 @@ interface ProfileStrings {
     val errorFetchFollowers: String
     val errorFetchProfile: String
     val kugouNoAccountTitle: String
+    val qqNoAccountTitle: String
     val toastFollowSuccess: String
     val toastUnfollowSuccess: String
     val toastFollowFailed: String
@@ -72,8 +73,6 @@ interface ListenDataStrings {
     val collapseAction: String
     val yearEmptyTitle: String
     val unitMinutes: String
-    val listenDaysLabel: String
-    val unitDays: String
     val totalListeningLabel: String
     val unitHours: String
     val dailyDurationTitle: String
@@ -89,6 +88,14 @@ interface ListenDataStrings {
     val friendsListeningTitle: String
     val yearlyStatsTitle: String
     val loadFailed: String
+    val periodLastWeek: String
+    val periodLastMonth: String
+    val periodEmptyTitle: String
+    val periodEmptySubtitle: String
+    val prevPeriodDesc: String
+    val nextPeriodDesc: String
+    val dailyAverageLabel: String
+    val vsPreviousPeriodLabel: String
 
     val periodEarlyMorning: String
     val periodMorning: String
@@ -103,18 +110,33 @@ interface ListenDataStrings {
     fun totalSongCount(count: Int): String
     fun playCountText(count: Int): String
     fun expandAllSongs(count: Int): String
-    fun periodListeningTitle(periodLabel: String): String
-    fun heardSongsSuffix(count: Int): String
     fun periodHighlightsTitle(periodLabel: String): String
     fun dailyDetailTrailing(fullLabel: String, minutes: Int): String
     fun shortMinutes(minutes: Int): String
-    fun periodShareTrailing(label: String, percent: Int): String
     fun podcastEpisodesCount(count: Int): String
     fun friendSongPlayCount(songName: String, count: Int): String
     fun yearStatSummary(playCount: Int, hoursText: String): String
     fun periodLabel(periodKey: String): String
     fun beyondPercentText(percent: String): String
     fun monthDayDate(month: Int, day: Int): String
+    fun periodDateRange(startMonth: Int, startDay: Int, endMonth: Int, endDay: Int): String
+    fun periodDateRangeCrossYear(
+        startYear: Int,
+        startMonth: Int,
+        startDay: Int,
+        endYear: Int,
+        endMonth: Int,
+        endDay: Int
+    ): String
+    fun yearHeroTitle(year: Int): String
+    fun vsPreviousYear(year: Int): String
+    fun peakMoment(day: String, dayPart: String): String
+    fun heroPeakSentence(moment: String): String
+    fun heroAchievementSentence(title: String): String
+    fun dailyStatement(listenDays: Int, peakDay: String, peakMinutes: Int): String
+    fun dayPartStatement(dayPart: String, percent: Int): String
+    fun todayLatestSong(songName: String): String
+    fun yearBestStatement(year: Int, hoursText: String): String
 }
 
 // 消息中心、私信聊天与分享给好友文案

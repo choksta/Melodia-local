@@ -434,6 +434,15 @@ class DesktopAppStateTest {
     }
 
     @Test
+    fun listenRankLibraryItemOpensPlaylistRoute() {
+        val state = create()
+
+        state.openLibraryItem(LibraryItem("-2", "听歌排行的歌单", "", "", LibraryItemType.PLAYLIST, entityId = "-2"))
+
+        assertEquals(DesktopRoute.Playlist(-2L, "听歌排行的歌单"), state.backStack.current)
+    }
+
+    @Test
     fun libraryItemWithInvalidIdDoesNotNavigate() {
         val state = create()
 

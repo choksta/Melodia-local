@@ -29,9 +29,21 @@ interface CloudStrings {
     val actionLike: String
     val actionUnlike: String
     val actionDownload: String
+    val actionSongInfo: String
     val actionMatch: String
     val actionDelete: String
     val batchDownloadTitle: String
+
+    val detailArtistLabel: String
+    val detailAlbumLabel: String
+    val detailDurationLabel: String
+    val detailBitrateLabel: String
+    val detailSizeLabel: String
+    val detailUploadedAtLabel: String
+    val detailMatchStatusLabel: String
+    val matchStatusMatched: String
+    val matchStatusUnmatched: String
+    val unknownValue: String
 
     val deleteDialogTitle: String
     val deleteConfirmYes: String

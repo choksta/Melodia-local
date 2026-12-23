@@ -6,4 +6,5 @@ Icon=APPLICATION_ICON
 Terminal=false
 Type=Application
 Categories=DEPLOY_BUNDLE_CATEGORY
+StartupWMClass=APPLICATION_NAME
 DESKTOP_MIMES

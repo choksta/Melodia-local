@@ -27,6 +27,7 @@ class ArtistRepositoryImpl(
         request = { apiService.getArtistAlbums(id = artistId, body = ArtistAlbumRequest(limit = limit, offset = offset)) },
         isSuccess = { it.isSuccess },
         code = { it.code },
+        msg = { it.message },
         transform = { ArtistAlbumPage(albums = it.hotAlbums, hasMore = it.more) }
     )
 

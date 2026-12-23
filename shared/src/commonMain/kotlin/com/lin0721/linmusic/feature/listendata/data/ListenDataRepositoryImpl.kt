@@ -4,8 +4,9 @@ import com.lin0721.linmusic.core.network.apiFlow
 import com.lin0721.linmusic.feature.listendata.domain.ListenReport
 import com.lin0721.linmusic.feature.listendata.domain.SongRank
 import com.lin0721.linmusic.feature.listendata.domain.TodaySong
-import com.lin0721.linmusic.feature.listendata.domain.YearStat
+import com.lin0721.linmusic.feature.listendata.domain.YearReport
 import com.lin0721.linmusic.feature.listendata.domain.toDomain
+import com.lin0721.linmusic.feature.listendata.domain.toYearReport
 import kotlinx.coroutines.flow.Flow
 
 const val PERIOD_WEEK = "week"
@@ -30,25 +31,25 @@ class ListenDataRepositoryImpl(
         transform = { it.data?.toDomain().orEmpty() }
     )
 
-    override fun getSongRank(period: String): Flow<Result<SongRank>> = apiFlow(
-        request = { apiService.getSongPlayRank(ListenPeriodRequest(period)) },
+    override fun getSongRank(period: String, endTime: Long?): Flow<Result<SongRank>> = apiFlow(
+        request = { apiService.getSongPlayRank(ListenPeriodRequest(period, endTime)) },
         isSuccess = { it.isSuccess && it.data != null },
         code = { it.code },
         transform = { it.data!!.toDomain() }
     )
 
-    override fun getReport(period: String): Flow<Result<ListenReport>> = apiFlow(
-        request = { apiService.getReport(ListenPeriodRequest(period)) },
+    override fun getReport(period: String, endTime: Long?): Flow<Result<ListenReport>> = apiFlow(
+        request = { apiService.getReport(ListenPeriodRequest(period, endTime)) },
         isSuccess = { it.isSuccess && it.data != null },
         code = { it.code },
         transform = { it.data!!.toDomain(isWeek = period == PERIOD_WEEK) }
     )
 
-    override fun getYearStats(): Flow<Result<List<YearStat>>> = apiFlow(
+    override fun getYearReport(): Flow<Result<YearReport>> = apiFlow(
         request = { apiService.getYearReport() },
         isSuccess = { it.isSuccess && it.data != null },
         code = { it.code },
         // 服务端按年份倒序返回，保持原序展示
-        transform = { it.data!!.toDomain() }
+        transform = { it.data!!.toYearReport() }
     )
 }

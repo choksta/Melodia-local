@@ -192,7 +192,9 @@ class CloudLibrary(
                                 coverUrl = target.al.picUrl.ifBlank { null },
                                 durationMs = if (target.dt > 0) target.dt else it.durationMs,
                                 isUnmatched = false,
-                                playSongId = target.id
+                                playSongId = target.id,
+                                artistIds = target.ar.map { artist -> artist.id },
+                                albumId = target.al.id
                             )
                         }
                     })

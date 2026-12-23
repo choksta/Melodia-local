@@ -6,12 +6,24 @@ import com.lin0721.linmusic.core.model.Album
 import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.platform.toDisplayTrack
+import com.lin0721.linmusic.core.platform.toUnified
+import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.TrackId
+import com.lin0721.linmusic.core.platform.UnifiedPlaylist
+import com.lin0721.linmusic.core.platform.UnifiedTrack
+import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRepository
+import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRouter
 import com.lin0721.linmusic.core.playlistexternal.PlaylistExternalTrackStore
 import com.lin0721.linmusic.core.playlistmutation.PlaylistMutationBus
+import com.lin0721.linmusic.core.preferences.SettingsPreferences
+import com.lin0721.linmusic.core.source.ExternalTrack
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.userplaylist.UserPlaylist
 import com.lin0721.linmusic.feature.podcast.ui.FakePlaybackController
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import com.lin0721.linmusic.feature.podcast.ui.testResourceProvider
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -205,5 +217,79 @@ class TrackBatchActionsDelegateTest {
 
         assertNotNull(result)
         assertEquals(listOf(11L), result!!.map { it.id })
+    }
+
+    @Test
+    fun qqDisabledAddToPlaylistKeepsLegacyExternalStorePath() = runBlocking {
+        val settings = SettingsPreferences(InMemoryPreferencesStore())
+        settings.saveQqPlatformEnabled(false)
+        val extStore = PlaylistExternalTrackStore(InMemoryPreferencesStore())
+        var routerAddCalls = 0
+        val stubRepo = object : PlatformPlaylistRepository {
+            override fun getPlaylistDetail(playlistId: PlaylistId) =
+                flowOf(Result.failure<UnifiedPlaylist>(UnsupportedOperationException()))
+            override fun loadMoreTracks(trackIds: List<TrackId>) =
+                flowOf(Result.failure<List<UnifiedTrack>>(UnsupportedOperationException()))
+            override fun loadAllTracks(detail: UnifiedPlaylist) =
+                flowOf(Result.failure<List<UnifiedTrack>>(UnsupportedOperationException()))
+            override fun createPlaylist(platform: MusicPlatform, name: String, isPrivate: Boolean) =
+                flowOf(Result.failure<UnifiedPlaylist>(UnsupportedOperationException()))
+            override fun subscribePlaylist(playlistId: PlaylistId, subscribe: Boolean) =
+                flowOf(Result.success(Unit))
+            override fun addTracksToPlaylist(playlistId: PlaylistId, tracks: List<UnifiedTrack>) =
+                flowOf(Result.success(Unit)).also { routerAddCalls++ }
+            override fun removeTracksFromPlaylist(playlistId: PlaylistId, tracks: List<UnifiedTrack>) =
+                flowOf(Result.success(Unit))
+            override fun renamePlaylist(playlistId: PlaylistId, name: String) =
+                flowOf(Result.success(Unit))
+            override fun updateDescription(playlistId: PlaylistId, description: String) =
+                flowOf(Result.success(Unit))
+            override fun deletePlaylist(playlistId: PlaylistId) =
+                flowOf(Result.success(Unit))
+            override fun updatePlaylistCover(playlistId: PlaylistId, imageBytes: ByteArray) =
+                flowOf(Result.failure<String>(UnsupportedOperationException()))
+            override fun sortPlaylistTracks(playlistId: PlaylistId, orderedTracks: List<UnifiedTrack>, listVer: Long) =
+                flowOf(Result.success(Unit))
+        }
+        val d = TrackBatchActionsDelegate(
+            playlistRepository = playlistRepository,
+            playerManager = player,
+            songDownloadManager = downloader,
+            songLikeRepository = likeRepository,
+            createPlaylistAndAddSongUseCase = CreatePlaylistAndAddSongUseCase(
+                createRepository, playlistRepository, PlaylistMutationBus()
+            ),
+            userPlaylistRepository = FakeUserPlaylistRepository(userPlaylists),
+            userPreferences = userPreferences,
+            resourceProvider = testResourceProvider,
+            externalStore = extStore,
+            platformPlaylistRouter = PlatformPlaylistRouter(
+                repositories = mapOf(MusicPlatform.NETEASE to stubRepo, MusicPlatform.QQ to stubRepo),
+                externalStore = extStore
+            ),
+            settingsPreferences = settings
+        )
+        val qqExternal = ExternalTrack(
+            id = "0039MnYb0qxYhV",
+            name = "晴天",
+            artists = "周杰伦",
+            artistList = listOf("周杰伦"),
+            albumName = "叶惠美",
+            durationMs = 269_000L,
+            platform = MusicPlatform.QQ
+        )
+        val qqUnified = qqExternal.toUnified()
+        val displayTrack = track(qqExternal.queueSongId)
+        val ok = d.addToPlaylist(
+            targetPlaylistId = 10L,
+            tracks = listOf(displayTrack),
+            externals = mapOf(displayTrack.id to qqExternal),
+            unifiedTracks = mapOf(displayTrack.id to qqUnified),
+            onToast = onToast
+        )
+
+        assertTrue(ok)
+        assertEquals(0, routerAddCalls)
+        assertEquals(1, extStore.entriesOf(10L).first().size)
     }
 }

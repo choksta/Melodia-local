@@ -39,7 +39,7 @@ import com.lin0721.linmusic.feature.podcast.ui.PodcastToplistTab
 import com.lin0721.linmusic.feature.profile.ui.FollowListMode
 import com.lin0721.linmusic.feature.recent.ui.RecentTab
 import com.lin0721.linmusic.feature.search.domain.SearchType
-import com.lin0721.linmusic.feature.search.ui.KugouSearchType
+import com.lin0721.linmusic.feature.search.ui.PlatformSearchType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -348,8 +348,8 @@ class AppI18nTest {
             SearchType.entries.forEach { type ->
                 assertTrue(s.search.searchTypeLabel(type).isNotBlank())
             }
-            KugouSearchType.entries.forEach { type ->
-                assertTrue(s.search.kugouSearchTypeLabel(type).isNotBlank())
+            PlatformSearchType.entries.forEach { type ->
+                assertTrue(s.search.platformSearchTypeLabel(type).isNotBlank())
             }
             MusicPlatform.entries.forEach { platform ->
                 assertTrue(s.search.platformDisplayName(platform).isNotBlank())
@@ -476,18 +476,26 @@ class AppI18nTest {
             assertTrue(s.social.listenData.totalSongCount(20).contains("20"))
             assertTrue(s.social.listenData.playCountText(6).contains("6"))
             assertTrue(s.social.listenData.expandAllSongs(15).contains("15"))
-            assertTrue(s.social.listenData.periodListeningTitle("Week").contains("Week"))
-            assertTrue(s.social.listenData.heardSongsSuffix(9).contains("9"))
             assertTrue(s.social.listenData.periodHighlightsTitle("Week").contains("Week"))
             assertTrue(s.social.listenData.dailyDetailTrailing("Mon", 25).contains("25"))
             assertTrue(s.social.listenData.shortMinutes(15).contains("15"))
-            assertTrue(s.social.listenData.periodShareTrailing("Morning", 40).contains("40"))
             assertTrue(s.social.listenData.podcastEpisodesCount(4).contains("4"))
             assertTrue(s.social.listenData.friendSongPlayCount("SongA", 3).contains("SongA"))
             assertTrue(s.social.listenData.yearStatSummary(50, "12.5").contains("12.5"))
             sortedPeriodKeys().forEach { key -> assertTrue(s.social.listenData.periodLabel(key).isNotBlank()) }
             assertTrue(s.social.listenData.beyondPercentText("88").contains("88"))
             assertTrue(s.social.listenData.monthDayDate(12, 7).contains("12"))
+            assertTrue(s.social.listenData.periodDateRange(12, 6, 12, 12).contains("12"))
+            assertTrue(s.social.listenData.periodDateRangeCrossYear(2025, 12, 28, 2026, 1, 3).contains("2026"))
+            assertTrue(s.social.listenData.yearHeroTitle(2025).contains("2025"))
+            assertTrue(s.social.listenData.vsPreviousYear(2024).contains("2024"))
+            assertTrue(s.social.listenData.peakMoment("D", "P").let { it.contains("D") && it.contains("P", ignoreCase = true) })
+            assertTrue(s.social.listenData.heroPeakSentence("M").contains("M"))
+            assertTrue(s.social.listenData.heroAchievementSentence("T").contains("T"))
+            assertTrue(s.social.listenData.dailyStatement(5, "D", 188).contains("188"))
+            assertTrue(s.social.listenData.dayPartStatement("P", 34).contains("34"))
+            assertTrue(s.social.listenData.todayLatestSong("SongA").contains("SongA"))
+            assertTrue(s.social.listenData.yearBestStatement(2023, "810.6").contains("810.6"))
 
             MessageTab.entries.forEach { tab ->
                 assertTrue(s.social.message.tabLabel(tab).isNotBlank())
@@ -667,7 +675,7 @@ class AppI18nTest {
             add(EnStrings.home.dailyCalendarMonthTitle(2026, 12))
             add(EnStrings.library.deletePlaylistConfirmMessage("Mix"))
             SearchType.entries.forEach { add(EnStrings.search.searchTypeLabel(it)) }
-            KugouSearchType.entries.forEach { add(EnStrings.search.kugouSearchTypeLabel(it)) }
+            PlatformSearchType.entries.forEach { add(EnStrings.search.platformSearchTypeLabel(it)) }
             MusicPlatform.entries.forEach {
                 add(EnStrings.search.platformDisplayName(it))
                 add(EnStrings.search.platformShortName(it))
@@ -774,13 +782,9 @@ class AppI18nTest {
             add(EnStrings.social.listenData.playCountText(1))
             add(EnStrings.social.listenData.playCountText(6))
             add(EnStrings.social.listenData.expandAllSongs(15))
-            add(EnStrings.social.listenData.periodListeningTitle("Week"))
-            add(EnStrings.social.listenData.heardSongsSuffix(1))
-            add(EnStrings.social.listenData.heardSongsSuffix(9))
             add(EnStrings.social.listenData.periodHighlightsTitle("Week"))
             add(EnStrings.social.listenData.dailyDetailTrailing("Mon", 25))
             add(EnStrings.social.listenData.shortMinutes(15))
-            add(EnStrings.social.listenData.periodShareTrailing("Morning", 40))
             add(EnStrings.social.listenData.podcastEpisodesCount(1))
             add(EnStrings.social.listenData.podcastEpisodesCount(4))
             add(EnStrings.social.listenData.friendSongPlayCount("SongA", 1))
@@ -790,6 +794,18 @@ class AppI18nTest {
             sortedPeriodKeys().forEach { add(EnStrings.social.listenData.periodLabel(it)) }
             add(EnStrings.social.listenData.beyondPercentText("88"))
             add(EnStrings.social.listenData.monthDayDate(12, 7))
+            add(EnStrings.social.listenData.periodDateRange(12, 6, 12, 12))
+            add(EnStrings.social.listenData.periodDateRangeCrossYear(2025, 12, 28, 2026, 1, 3))
+            add(EnStrings.social.listenData.yearHeroTitle(2025))
+            add(EnStrings.social.listenData.vsPreviousYear(2024))
+            add(EnStrings.social.listenData.peakMoment("Thursday", "Night"))
+            add(EnStrings.social.listenData.heroPeakSentence("Thursday night"))
+            add(EnStrings.social.listenData.heroAchievementSentence("Superfan"))
+            add(EnStrings.social.listenData.dailyStatement(1, "Thursday", 188))
+            add(EnStrings.social.listenData.dailyStatement(5, "Thursday", 188))
+            add(EnStrings.social.listenData.dayPartStatement("Night", 34))
+            add(EnStrings.social.listenData.todayLatestSong("SongA"))
+            add(EnStrings.social.listenData.yearBestStatement(2023, "810.6"))
 
             MessageTab.entries.forEach { add(EnStrings.social.message.tabLabel(it)) }
             PrivateCardKind.entries.forEach { add(EnStrings.social.message.cardKindLabel(it)) }

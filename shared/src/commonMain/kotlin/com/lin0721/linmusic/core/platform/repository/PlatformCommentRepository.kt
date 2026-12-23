@@ -2,28 +2,35 @@ package com.lin0721.linmusic.core.platform.repository
 
 import com.lin0721.linmusic.core.comment.data.CommentRepository
 import com.lin0721.linmusic.core.comment.data.CommentSortType
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.kugou.KugouCommentResourceType
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.kugou.KugouCommentService
 import com.lin0721.linmusic.core.kugou.KugouPlaybackService
+import com.lin0721.linmusic.core.kugou.runCatchingCancellable
+import com.lin0721.linmusic.core.qq.QqAddCommentResultDto
+import com.lin0721.linmusic.core.qq.QqCommentDto
+import com.lin0721.linmusic.core.qq.QqCommentService
+import com.lin0721.linmusic.core.platform.hasPublicFallback
 import com.lin0721.linmusic.core.platform.AlbumId
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedComment
 import com.lin0721.linmusic.core.platform.UnifiedCreator
 import com.lin0721.linmusic.core.platform.toUnified
+import com.lin0721.linmusic.core.qq.QqAlbumService
+import com.lin0721.linmusic.core.qq.QqPlaybackService
 import com.lin0721.linmusic.core.source.MusicPlatform
-import com.lin0721.linmusic.core.source.QQComment
-import com.lin0721.linmusic.core.source.QQCommentApi
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 
 private const val KUGOU_COMMENT_TAG = "PlatformComment"
 
@@ -67,13 +74,16 @@ data class UnifiedCommentsPage(
     val hasMore: Boolean = false,
     val cursor: String = "0",
     val kugouSpecialId: String? = null,
-    val kugouSpecialName: String? = null
+    val kugouSpecialName: String? = null,
+    val readOnly: Boolean = false
 )
 
 data class UnifiedFloorCommentsPage(
     val comments: List<UnifiedComment>,
     val totalCount: Int = comments.size,
-    val hasMore: Boolean = false
+    val hasMore: Boolean = false,
+    // 只有按游标翻页的平台下发，其余沿用末条回复时间
+    val nextCursor: Long? = null
 )
 
 interface PlatformCommentRepository {
@@ -489,10 +499,15 @@ class KugouPlatformCommentRepository(
     )
 }
 
-class QQPlatformCommentRepository(
-    private val qqApi: QQCommentApi,
-    private val zone: ZoneId = ZoneId.systemDefault()
+class QqPlatformCommentRepository(
+    private val commentService: QqCommentService,
+    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val albumService: QqAlbumService? = null,
+    private val playbackService: QqPlaybackService? = null,
+    private val isEnabled: suspend () -> Boolean = { true }
 ) : PlatformCommentRepository {
+
+    private val numericIds = ConcurrentHashMap<String, Long>()
 
     override fun getComments(
         target: CommentTarget,
@@ -500,48 +515,35 @@ class QQPlatformCommentRepository(
         pageSize: Int,
         cursor: String,
         sortType: CommentSortType
-    ): Flow<Result<UnifiedCommentsPage>> {
-        val topId = (target as? CommentTarget.TrackTarget)?.qqSongId ?: 0L
-        if (topId <= 0L) {
-            return flowOf(Result.failure(IllegalStateException("未在 QQ 音乐找到这首歌的评论")))
+    ): Flow<Result<UnifiedCommentsPage>> = flow {
+        val (bizType, bizId) = resolveBizTarget(target).getOrElse {
+            val strings = AppI18n.current.social.comment
+            val message = if (it is IllegalArgumentException) strings.qqCommentNotFound else strings.qqCommentLoadFailed
+            emit(Result.failure(IllegalStateException(message, it)))
+            return@flow
         }
-        return flow {
-            val result = try {
-                val page = (pageNo - 1).coerceAtLeast(0)
-                val response = qqApi.fetch(topId, page, pageSize, lastCommentId = "")
-                val today = LocalDate.now(zone)
-                if (sortType == CommentSortType.HOT) {
-                    val hot = response.hotComment
-                    val items = hot?.commentlist.orEmpty().map { it.toUnifiedComment(today) }
-                    Result.success(
-                        UnifiedCommentsPage(
-                            comments = items,
-                            hotComments = items,
-                            totalCount = hot?.commenttotal ?: 0,
-                            hasMore = false
-                        )
-                    )
-                } else {
-                    val latest = response.comment
-                    val rawComments = latest?.commentlist.orEmpty()
-                    val total = latest?.commenttotal ?: 0
-                    Result.success(
-                        UnifiedCommentsPage(
-                            comments = rawComments.map { it.toUnifiedComment(today) },
-                            hotComments = response.hotComment?.commentlist.orEmpty().map { it.toUnifiedComment(today) },
-                            totalCount = total,
-                            hasMore = rawComments.isNotEmpty() && pageNo * pageSize < total,
-                            cursor = pageNo.toString()
-                        )
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(IllegalStateException("QQ 音乐评论加载失败", e))
+        suspend fun fetch(hot: Boolean) =
+            commentService.getComments(bizId, hot, pageNo, pageSize, cursor, bizType)
+        val readOnly = !isEnabled()
+        // 推荐页首屏在最新评论上方附热评，热评失败不影响主列表
+        val (result, hotComments) = coroutineScope {
+            val hot = if (sortType == CommentSortType.RECOMMEND && pageNo <= 1) async { fetch(hot = true) } else null
+            fetch(hot = sortType == CommentSortType.HOT) to hot?.await()?.getOrNull()?.comments.orEmpty()
+        }
+        emit(
+            result.map { page ->
+                UnifiedCommentsPage(
+                    comments = page.comments.map { it.toUnifiedComment() },
+                    hotComments = hotComments.map { it.toUnifiedComment() },
+                    totalCount = page.total,
+                    hasMore = page.hasMore,
+                    cursor = page.cursor,
+                    readOnly = readOnly
+                )
+            }.recoverCatching {
+                throw IllegalStateException(AppI18n.current.social.comment.qqCommentLoadFailed, it)
             }
-            emit(result)
-        }
+        )
     }
 
     override fun getFloorComments(
@@ -551,9 +553,51 @@ class QQPlatformCommentRepository(
         pageNo: Int,
         limit: Int,
         kugouSpecialId: String?
-    ): Flow<Result<UnifiedFloorCommentsPage>> = unsupported()
+    ): Flow<Result<UnifiedFloorCommentsPage>> = flow {
+        // SeqNo 是 19 位整数，Long 可无损承载
+        val cursor = cursorOrTime.takeIf { it > 0L }?.toString().orEmpty()
+        emit(
+            commentService.getReplies(parentCommentId, pageNo, limit, cursor).map { page ->
+                UnifiedFloorCommentsPage(
+                    comments = page.comments.map { it.toUnifiedComment() },
+                    totalCount = page.total,
+                    hasMore = page.hasMore,
+                    nextCursor = page.cursor.toLongOrNull()
+                )
+            }.recoverCatching {
+                throw IllegalStateException(AppI18n.current.social.comment.qqCommentLoadFailed, it)
+            }
+        )
+    }
 
-    override fun addComment(target: CommentTarget, content: String): Flow<Result<UnifiedComment?>> = unsupported()
+    override fun addComment(target: CommentTarget, content: String): Flow<Result<UnifiedComment?>> = flow {
+        if (target.platform != MusicPlatform.QQ) {
+            emit(Result.failure(UnsupportedOperationException("仅 QQ 音乐资源支持发送评论")))
+            return@flow
+        }
+        if (!isEnabled()) {
+            emit(Result.failure(IllegalStateException("QQ 音乐平台已关闭")))
+            return@flow
+        }
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) {
+            emit(Result.failure(IllegalArgumentException("评论内容不能为空")))
+            return@flow
+        }
+        val biz = resolveBizTarget(target).getOrElse {
+            emit(Result.failure(it))
+            return@flow
+        }
+        emit(
+            commentService.addComment(
+                bizId = biz.second,
+                content = trimmed,
+                bizType = biz.first
+            ).map { added ->
+                added.toOwnComment(trimmed)
+            }
+        )
+    }
 
     override fun replyComment(
         target: CommentTarget,
@@ -563,55 +607,130 @@ class QQPlatformCommentRepository(
         replyUserName: String?,
         replyContent: String?,
         kugouSpecialId: String?
-    ): Flow<Result<UnifiedComment?>> = unsupported()
+    ): Flow<Result<UnifiedComment?>> = flow {
+        if (target.platform != MusicPlatform.QQ) {
+            emit(Result.failure(UnsupportedOperationException("仅 QQ 音乐资源支持回复评论")))
+            return@flow
+        }
+        if (!isEnabled()) {
+            emit(Result.failure(IllegalStateException("QQ 音乐平台已关闭")))
+            return@flow
+        }
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) {
+            emit(Result.failure(IllegalArgumentException("评论内容不能为空")))
+            return@flow
+        }
+        val biz = resolveBizTarget(target).getOrElse {
+            emit(Result.failure(it))
+            return@flow
+        }
+        emit(
+            commentService.addComment(
+                bizId = biz.second,
+                content = trimmed,
+                bizType = biz.first,
+                // 回复楼中回复时要指向那一条，而不是楼主评论
+                replyCommentId = pid.takeIf { it.isNotBlank() && it != "0" } ?: commentId
+            ).map { added ->
+                added.toOwnComment(trimmed)
+            }
+        )
+    }
 
     override fun deleteComment(
         target: CommentTarget,
         commentId: String,
         tid: String?,
         kugouSpecialId: String?
-    ): Flow<Result<Unit>> = unsupported()
+    ): Flow<Result<Unit>> = flow {
+        if (target.platform != MusicPlatform.QQ) {
+            emit(Result.failure(UnsupportedOperationException("仅 QQ 音乐资源支持删除评论")))
+            return@flow
+        }
+        if (!isEnabled()) {
+            emit(Result.failure(IllegalStateException("QQ 音乐平台已关闭")))
+            return@flow
+        }
+        emit(commentService.deleteComment(commentId))
+    }
 
     override fun likeComment(
         target: CommentTarget,
         commentId: String,
         like: Boolean
-    ): Flow<Result<Unit>> = unsupported()
+    ): Flow<Result<Unit>> = flow {
+        if (target.platform != MusicPlatform.QQ) {
+            emit(Result.failure(UnsupportedOperationException("仅 QQ 音乐资源支持点赞评论")))
+            return@flow
+        }
+        if (!isEnabled()) {
+            emit(Result.failure(IllegalStateException("QQ 音乐平台已关闭")))
+            return@flow
+        }
+        emit(commentService.likeComment(commentId, like))
+    }
 
-    private fun QQComment.toUnifiedComment(today: LocalDate): UnifiedComment = UnifiedComment(
-        id = commentid.ifBlank { hashCode().toString() },
+    private suspend fun resolveBizTarget(target: CommentTarget): Result<Pair<Int, String>> = runCatchingCancellable {
+        val (bizType, id) = when (target) {
+            is CommentTarget.TrackTarget -> QqCommentService.BIZ_TYPE_SONG to (
+                target.qqSongId?.takeIf { it > 0L }
+                    ?: target.trackId.takeIf { it.platform == MusicPlatform.QQ }?.let { track ->
+                        resolveNumericId(QqCommentService.BIZ_TYPE_SONG, track.rawId) {
+                            playbackService?.getSongDetail(track.rawId)?.getOrThrow()?.songId
+                        }
+                    }
+                )
+            is CommentTarget.AlbumTarget -> QqCommentService.BIZ_TYPE_ALBUM to
+                target.albumId.takeIf { it.platform == MusicPlatform.QQ }?.let { album ->
+                    resolveNumericId(QqCommentService.BIZ_TYPE_ALBUM, album.rawId) {
+                        albumService?.getAlbumDetail(album.rawId)?.getOrThrow()?.id
+                    }
+                }
+            is CommentTarget.PlaylistTarget -> QqCommentService.BIZ_TYPE_PLAYLIST to
+                target.playlistId.takeIf { it.platform == MusicPlatform.QQ }?.rawId?.toLongOrNull()
+            is CommentTarget.RawNeteaseThread -> QqCommentService.BIZ_TYPE_SONG to null
+        }
+        requireNotNull(id?.takeIf { it > 0L }) { "缺少 QQ 评论资源数字 ID" }.let { bizType to it.toString() }
+    }
+
+    // 评论只认数字 ID，页面与队列可能只持有 mid
+    private suspend fun resolveNumericId(bizType: Int, mid: String, fetch: suspend () -> Long?): Long? {
+        mid.toLongOrNull()?.let { return it }
+        val key = "$bizType:$mid"
+        numericIds[key]?.let { return it }
+        return fetch()?.takeIf { it > 0L }?.also { numericIds[key] = it }
+    }
+
+    private fun QqCommentDto.toUnifiedComment(): UnifiedComment = UnifiedComment(
+        id = commentId,
         platform = MusicPlatform.QQ,
-        author = UnifiedCreator(nickname = nick, avatarUrl = avatarurl),
-        content = rootcommentcontent.replace(QQ_EMOJI_CODE, "").trim(),
-        timeMs = time * 1000L,
-        timeText = formatDate(time, today),
-        likedCount = praisenum
+        author = UnifiedCreator(nickname = nickname, avatarUrl = avatarUrl),
+        content = content,
+        timeMs = pubTime * 1000L,
+        timeText = formatDate(zone),
+        likedCount = likedCount,
+        liked = liked,
+        replyCount = replyCount,
+        isSelf = isSelf
     )
 
-    private fun formatDate(epochSeconds: Long, today: LocalDate): String {
-        if (epochSeconds <= 0L) return ""
-        val date = Instant.ofEpochSecond(epochSeconds).atZone(zone).toLocalDate()
-        return when {
-            date == today -> "今天"
-            date.year == today.year -> "${date.monthValue}月${date.dayOfMonth}日"
-            else -> "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
-        }
-    }
-
-    private fun <T> unsupported(): Flow<Result<T>> =
-        flowOf(Result.failure(UnsupportedOperationException("QQ 音乐评论只支持浏览")))
-
-    private companion object {
-        private val QQ_EMOJI_CODE = Regex("""\[em]e\d+\[/em]""")
-    }
+    private fun QqAddCommentResultDto.toOwnComment(content: String): UnifiedComment = UnifiedComment(
+        id = commentId,
+        platform = MusicPlatform.QQ,
+        author = UnifiedCreator(nickname = authorNickname, avatarUrl = authorAvatarUrl),
+        content = content,
+        timeMs = System.currentTimeMillis(),
+        timeText = AppI18n.current.social.comment.timeJustNow,
+        likedCount = 0,
+        isSelf = true
+    )
 }
 
 // 跨平台评论路由：网易走原生评论、酷狗原生通道、QQ 与外部匹配曲目保留 QQ 只读兜底
 class PlatformCommentRouter(
-    private val netease: PlatformCommentRepository,
-    private val kugou: PlatformCommentRepository,
-    private val qq: PlatformCommentRepository,
-    private val isKugouEnabled: suspend () -> Boolean = { true }
+    private val repositories: Map<MusicPlatform, PlatformCommentRepository>,
+    private val enablement: PlatformEnablement = PlatformEnablement.AlwaysEnabled
 ) : PlatformCommentRepository {
 
     override fun getComments(
@@ -620,7 +739,7 @@ class PlatformCommentRouter(
         pageSize: Int,
         cursor: String,
         sortType: CommentSortType
-    ): Flow<Result<UnifiedCommentsPage>> = route(target) {
+    ): Flow<Result<UnifiedCommentsPage>> = route(target, allowWhenDisabled = target.platform.hasPublicFallback) {
         it.getComments(target, pageNo, pageSize, cursor, sortType)
     }
 
@@ -631,7 +750,7 @@ class PlatformCommentRouter(
         pageNo: Int,
         limit: Int,
         kugouSpecialId: String?
-    ): Flow<Result<UnifiedFloorCommentsPage>> = route(target) {
+    ): Flow<Result<UnifiedFloorCommentsPage>> = route(target, allowWhenDisabled = target.platform.hasPublicFallback) {
         it.getFloorComments(target, parentCommentId, cursorOrTime, pageNo, limit, kugouSpecialId)
     }
 
@@ -664,20 +783,32 @@ class PlatformCommentRouter(
 
     private fun <T> route(
         target: CommentTarget,
+        allowWhenDisabled: Boolean = false,
         call: (PlatformCommentRepository) -> Flow<Result<T>>
-    ): Flow<Result<T>> = when (target.platform) {
-        MusicPlatform.NETEASE -> call(netease)
-        MusicPlatform.KUGOU -> flow {
-            if (!isKugouEnabled()) {
-                emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
-            } else {
-                emit(call(kugou).first())
+    ): Flow<Result<T>> {
+        val platform = target.platform
+        val repo = repositories[platform]
+            ?: return flowOf(
+                Result.failure(
+                    UnsupportedOperationException(
+                        if (platform == MusicPlatform.LOCAL) {
+                            "本地曲目不支持评论"
+                        } else {
+                            "暂不支持该平台评论: ${platform.key}"
+                        }
+                    )
+                )
+            )
+        return if (platform == MusicPlatform.NETEASE || allowWhenDisabled) {
+            call(repo)
+        } else {
+            flow {
+                if (!enablement.isEnabled(platform)) {
+                    emit(Result.failure(IllegalStateException("${platform.displayName}平台已关闭")))
+                } else {
+                    emitAll(call(repo))
+                }
             }
         }
-        MusicPlatform.QQ,
-        MusicPlatform.KUWO,
-        MusicPlatform.MIGU,
-        MusicPlatform.LX -> call(qq)
-        MusicPlatform.LOCAL -> flowOf(Result.failure(UnsupportedOperationException("本地曲目不支持评论")))
     }
 }

@@ -2,6 +2,7 @@ package com.lin0721.linmusic.desktop.di
 
 import androidx.lifecycle.ViewModel
 import com.lin0721.linmusic.core.onboarding.OnboardingCoverSource
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.app.DesktopPaths
 import com.lin0721.linmusic.desktop.data.download.DesktopDownloadPreferences
 import com.lin0721.linmusic.desktop.ui.shell.DesktopAppDependencies
@@ -13,6 +14,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import org.koin.core.Koin
+import org.koin.core.parameter.parametersOf
+import org.koin.core.qualifier.named
 import java.io.File
 import kotlin.reflect.KClass
 
@@ -22,13 +25,15 @@ fun Koin.desktopAppDependencies(): DesktopAppDependencies {
     return DesktopAppDependencies(
         homeViewModel = get(),
         musicViewModelLazy = lazy { get() },
-        kugouMusicViewModelLazy = lazy { get() },
-        kugouFollowNewViewModelLazy = lazy { get() },
+        platformMusicViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
+        platformFollowNewViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
+        platformCategoryPlaylistsViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
         podcastViewModelLazy = lazy { get() },
         newWorksViewModelLazy = lazy { get() },
         libraryViewModel = get(),
         loginViewModelLazy = lazy { get() },
-        kugouLoginViewModelLazy = lazy { get() },
+        platformLoginViewModelFactory = { platform -> koin.get { parametersOf(platform) } },
+        platformProfileViewModelFactory = { platform -> koin.get { parametersOf(platform) } },
         kugouConfig = get(),
         playerViewModel = get(),
         searchViewModelLazy = lazy { get() },
@@ -73,6 +78,11 @@ fun Koin.desktopAppDependencies(): DesktopAppDependencies {
         dlnaCastManagerLazy = lazy { get() },
         pageViewModels = object : PageViewModelFactory {
             override fun <T : ViewModel> create(modelClass: KClass<T>): T = koin.get(modelClass)
-        }
+        },
+        equalizerViewModelLazy = lazy { get() },
+        aiGuideConfigStoreLazy = lazy { get() },
+        aiGuideClientLazy = lazy { get() },
+        aiGuideRepositoryLazy = lazy { get() },
+        aiGuideViewModelLazy = lazy { get() }
     )
 }

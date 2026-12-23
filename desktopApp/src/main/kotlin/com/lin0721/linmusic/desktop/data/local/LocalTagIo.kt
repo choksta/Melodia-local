@@ -50,10 +50,21 @@ internal fun resolveDesktopAudioCodec(header: AudioHeader?): String? {
     return when {
         "alac" in combined || "apple lossless" in combined -> "alac"
         "flac" in combined -> "flac"
+        "dsf" in combined || "dff" in combined || "dsd" in combined -> "dsd"
         runCatching { header.isLossless }.getOrDefault(false) -> "flac"
         "aac" in combined -> "aac"
         else -> null
     }
+}
+
+// jaudiotagger 3.0.1 的 DSF/DFF 把 bitRate 存成 bps，其余格式为 kbps
+internal fun resolveDesktopBitrateKbps(
+    header: AudioHeader?,
+    codec: String? = resolveDesktopAudioCodec(header)
+): Int {
+    val raw = header?.let { runCatching { it.bitRateAsNumber }.getOrNull() }?.takeIf { it > 0L } ?: return 0
+    val kbps = if (codec == "dsd" && raw > 1_000_000L) raw / 1000L else raw
+    return kbps.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 
 internal fun inferDesktopAudioQuality(
@@ -89,7 +100,8 @@ object LocalTagIo {
             runCatching { (it.preciseTrackLength * 1000).toLong() }.getOrNull()
                 ?: (it.trackLength * 1000L)
         }?.coerceAtLeast(0L) ?: 0L
-        val bitrateKbps = header?.let { runCatching { it.bitRateAsNumber.toInt() }.getOrNull() }?.takeIf { it > 0 } ?: 0
+        val codec = resolveDesktopAudioCodec(header)
+        val bitrateKbps = resolveDesktopBitrateKbps(header, codec)
         val sampleRateHz = header?.let { runCatching { it.sampleRateAsNumber }.getOrNull() }?.takeIf { it > 0 } ?: 0
         val bitDepth = header?.let { runCatching { it.bitsPerSample }.getOrNull() }?.takeIf { it > 0 } ?: 0
         val quality = inferDesktopAudioQuality(
@@ -99,7 +111,7 @@ object LocalTagIo {
             bitDepth = bitDepth,
             sizeBytes = file.length(),
             durationMs = durationMs,
-            codec = resolveDesktopAudioCodec(header)
+            codec = codec
         )
         return LocalTagData(
             title = tag.field(FieldKey.TITLE).ifBlank { fallbackTitle },

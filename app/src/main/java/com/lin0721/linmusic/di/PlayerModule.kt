@@ -5,6 +5,8 @@ import com.lin0721.linmusic.core.dlna.AndroidDlnaStreamOpener
 import com.lin0721.linmusic.core.dlna.DlnaCastManager
 import com.lin0721.linmusic.core.lanlink.LanLinkSyncState
 import com.lin0721.linmusic.core.lanlink.PlaybackTarget
+import com.lin0721.linmusic.core.platform.PlatformEnablement
+import com.lin0721.linmusic.core.source.MusicPlatform
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
@@ -22,6 +24,10 @@ import com.lin0721.linmusic.core.player.PlayerPageRequests
 import com.lin0721.linmusic.core.player.CurrentTrackLike
 import com.lin0721.linmusic.core.player.SleepTimerRequests
 import com.lin0721.linmusic.core.player.ExternalInterruptionResumeController
+import com.lin0721.linmusic.core.decrypt.EncryptedAudioDecryptor
+import com.lin0721.linmusic.core.player.decrypt.AndroidEncryptedAudioDecryptor
+import com.lin0721.linmusic.core.player.decrypt.DecryptComponentManager
+import com.lin0721.linmusic.core.player.decrypt.EncryptedStreamRegistry
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentManager
 import com.lin0721.linmusic.core.player.data.AmllLyricsClient
 import com.lin0721.linmusic.core.player.data.LyricsCache
@@ -48,6 +54,10 @@ import org.koin.dsl.module
 
 val playerModule = module {
     single { FfmpegComponentManager(androidContext()) }
+    single { DecryptComponentManager(androidContext()) }
+    single { EncryptedStreamRegistry() }
+    // 覆盖 qqModule 的 UnavailableAudioDecryptor，playerModule 须排在 qqModule 之后
+    single<EncryptedAudioDecryptor> { AndroidEncryptedAudioDecryptor(get()) }
     single { ExternalInterruptionResumeController(androidContext(), get()) }
     single {
         PlayerManager(
@@ -66,7 +76,9 @@ val playerModule = module {
             getOrNull(),
             getOrNull(),
             getOrNull(),
-            getOrNull()
+            getOrNull(),
+            get(),
+            get()
         ).also { manager ->
             // 随播放器一同创建，进程内常驻记录播客收听进度
             PodcastProgressTracker(manager, get()).start(CoroutineScope(SupervisorJob() + Dispatchers.Default))
@@ -159,7 +171,7 @@ val playerModule = module {
                 )?.getOrNull().orEmpty()
             },
             kugouMetaOf = { songId -> playbackController.queue.value.firstOrNull { it.songId == songId }?.kugouMeta },
-            isKugouEnabled = { settingsPreferences.kugouPlatformEnabled.first() }
+            isKugouEnabled = { getOrNull<PlatformEnablement>()?.isEnabled(MusicPlatform.KUGOU) ?: true }
         )
     }
     single { ExternalLyricCoordinator(androidContext(), get(), get(), get()) }

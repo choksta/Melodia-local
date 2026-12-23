@@ -59,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,9 +85,15 @@ import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.model.isLikedSongsPlaylist
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserPlaylist
 import com.lin0721.linmusic.core.player.PlaybackController
+import com.lin0721.linmusic.core.platform.ExternalBrowsablePlatforms
+import com.lin0721.linmusic.core.platform.ownsPlaylistOf
+import com.lin0721.linmusic.core.platform.supportsAlbumSubscribe
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.theme.paneBackdrop
+import com.lin0721.linmusic.core.ui.theme.themedShadow
 import com.lin0721.linmusic.core.userplaylist.UserPlaylist
+import com.lin0721.linmusic.desktop.ui.components.TabBar
 import com.lin0721.linmusic.desktop.ui.comments.asCommentsHost
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
@@ -155,6 +162,7 @@ import com.lin0721.linmusic.core.ui.icons.Delete
 import com.lin0721.linmusic.core.ui.icons.Download
 import com.lin0721.linmusic.core.ui.icons.Edit
 import com.lin0721.linmusic.core.ui.icons.Link
+import com.lin0721.linmusic.core.ui.icons.Locate
 import com.lin0721.linmusic.core.ui.icons.MoreHoriz
 import com.lin0721.linmusic.core.ui.icons.Share
 import com.lin0721.linmusic.core.ui.icons.PlaylistAdd
@@ -173,6 +181,14 @@ private const val PRIVATE_PLAYLIST = 10
 internal const val DAILY_RECOMMEND_ID = -1L
 internal val DAILY_RECOMMEND_NAME: String get() = AppI18n.current.playlist.dailyRecommendTitle
 
+// PlaylistViewModel 约定的特殊歌单 id：听歌排行
+internal const val LISTEN_RANK_ID = -2L
+
+// 听歌排行时间范围，取值即 loadUserRecord 的 type
+private const val LISTEN_RANK_WEEKLY = 1
+private const val LISTEN_RANK_ALL_TIME = 0
+private val LISTEN_RANK_RANGES = listOf(LISTEN_RANK_WEEKLY, LISTEN_RANK_ALL_TIME)
+
 // 表头项与吸顶列头占用的列表下标
 private const val LEADING_LIST_ITEMS = 2
 
@@ -184,6 +200,8 @@ private val ActionBarVerticalPadding = 16.dp
 private val PlayButtonSize = 56.dp
 private val StickyBarHeight = 64.dp
 private val StickyPlayButtonSize = 48.dp
+private val LocateButtonSize = 48.dp
+private val LocateButtonMargin = 24.dp
 private val ControlHeight = 36.dp
 private val SearchWidth = 240.dp
 private val SortMenuWidth = 200.dp
@@ -443,8 +461,8 @@ private fun PlaylistContent(
     val navigator = LocalDesktopNavigator.current
     val playlist = state.playlist
     val profile by viewModel.userProfile.collectAsState()
-    val kugouAccount by viewModel.kugouAccount.collectAsState()
-    val isKugouEnabled by viewModel.isKugouEnabled.collectAsState()
+    val platformAccounts by viewModel.platformAccounts.collectAsState()
+    val enabledPlatforms by viewModel.enabledPlatforms.collectAsState()
     val nowPlaying by controller.nowPlaying.collectAsState()
     val likedSongIds by viewModel.likedSongIds.collectAsState()
     val unplayableIds by viewModel.unplayableIds.collectAsState()
@@ -453,29 +471,36 @@ private fun PlaylistContent(
     val selection by viewModel.selection.collectAsState()
     val externalTracks by viewModel.externalTracks.collectAsState()
     val unifiedTracks by viewModel.unifiedTracks.collectAsState()
+    val historyState by viewModel.historyRecommendState.collectAsState()
 
-    val isKugou = state.platform == MusicPlatform.KUGOU
-    val activeKugou = kugouAccount?.takeIf { isKugouEnabled }
-    val hasCloudAccount = profile != null || activeKugou != null
-    val availableCreatePlatforms = remember(profile, activeKugou) {
+    val isExternalRepo = state.platform.usesPlatformRepository
+    val isKugou = isExternalRepo
+    val activePlatformAccount = platformAccounts[state.platform]?.takeIf { state.platform in enabledPlatforms }
+    val hasCloudAccount = profile != null ||
+        ExternalBrowsablePlatforms.any { it in enabledPlatforms && platformAccounts[it] != null }
+    val availableCreatePlatforms = remember(profile, platformAccounts, enabledPlatforms) {
         buildList {
             if (profile != null) add(MusicPlatform.NETEASE)
-            if (activeKugou != null) add(MusicPlatform.KUGOU)
+            ExternalBrowsablePlatforms.forEach { platform ->
+                if (platform in enabledPlatforms && platformAccounts[platform] != null) {
+                    add(platform)
+                }
+            }
         }
     }
 
     val uid = profile?.uid
-    val isLikedView = !isKugou && uid != null && !isAlbum && isLikedSongsPlaylist(playlist.name, playlist.id, uid)
-    val isOwned = if (isKugou) {
-        !state.isReadOnlyKugou && !isAlbum && activeKugou != null &&
-            (state.creatorEntityId == activeKugou.accountId.canonical || playlist.creator?.userId == activeKugou.uid)
+    val isLikedView = !isExternalRepo && uid != null && !isAlbum && isLikedSongsPlaylist(playlist.name, playlist.id, uid)
+    val isOwned = if (isExternalRepo) {
+        !state.isReadOnlyKugou && !isAlbum && activePlatformAccount != null &&
+            activePlatformAccount.ownsPlaylistOf(state.creatorEntityId, playlist.creator?.userId)
     } else {
         uid != null && !isAlbum && playlist.id > 0 && playlist.creator?.userId == uid && !isLikedView
     }
     val canSubscribe = !state.isReadOnlyKugou && !isOwned && !isLikedView &&
-        (if (isKugou) !isAlbum else playlist.id > 0 && !isPluginCollectionId(playlist.id))
-    val showComments = !state.isReadOnlyKugou && (isKugou || playlist.id > 0)
-    val canCopyLink = !isKugou && playlist.id > 0
+        (if (isExternalRepo) !isAlbum || supportsAlbumSubscribe(state.platform) else playlist.id > 0 && !isPluginCollectionId(playlist.id))
+    val showComments = !state.isReadOnlyKugou && (isExternalRepo || playlist.id > 0)
+    val canCopyLink = !isExternalRepo && playlist.id > 0
     val canDownload = !isPluginCollectionId(playlist.id)
     val shareInfo = remember(state, isAlbum) { playlistShareInfo(state, isAlbum) }
 
@@ -604,6 +629,55 @@ private fun PlaylistContent(
         if (shouldLoadMore) viewModel.loadMoreTracks()
     }
 
+    var columnHeaderHeightPx by remember { mutableIntStateOf(0) }
+    var trackRowHeightPx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? String)?.startsWith("track_") == true }?.size ?: 0
+        }.collect { if (it > 0) trackRowHeightPx = it }
+    }
+
+    val targetTrackId = nowPlaying?.songId
+    // 混排的外部歌曲不在 trackIds 里，插入点未加载时也不在 tracks 里
+    val belongsToPlaylist = remember(playlist.trackIds, playlist.tracks, externalTracks, targetTrackId) {
+        targetTrackId != null && (
+            playlist.trackIds.any { it.id == targetTrackId } ||
+                playlist.tracks.any { it.id == targetTrackId } ||
+                externalTracks.containsKey(targetTrackId)
+            )
+    }
+    val isTargetVisible by remember(shown, targetTrackId, barHeightPx) {
+        derivedStateOf {
+            val index = shown.indexOfFirst { it.id == targetTrackId }
+            if (index < 0) return@derivedStateOf false
+            val info = listState.layoutInfo
+            val visibleTop = barHeightPx + columnHeaderHeightPx
+            info.visibleItemsInfo.any {
+                it.index == LEADING_LIST_ITEMS + index && it.offset + it.size > visibleTop && it.offset < info.viewportEndOffset
+            }
+        }
+    }
+    val showLocateButton = belongsToPlaylist && !isTargetVisible && !selection.active && !reorder.isDragging
+
+    val motion = LocalUiMotion.current
+    var pendingLocateId by remember(pageKey, targetTrackId) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(pendingLocateId, shown, state.isLoadingMoreTracks, state.hasMoreTracks) {
+        val id = pendingLocateId ?: return@LaunchedEffect
+        val index = shown.indexOfFirst { it.id == id }
+        if (index < 0) {
+            // 补载的加载态要到下一次重组才回流，只在确认无可补载时放弃
+            if (!state.isLoadingMoreTracks && !state.hasMoreTracks) pendingLocateId = null
+            return@LaunchedEffect
+        }
+        // 目标行中心对齐可视区（扣除标题横栏与吸顶列头）中心，行高取已测量值，一次滚动到位
+        val visibleTop = barHeightPx + columnHeaderHeightPx
+        val rowHeight = trackRowHeightPx
+        val visibleCenter = (visibleTop + listState.layoutInfo.viewportSize.height) / 2
+        val scrollOffset = if (rowHeight > 0) rowHeight / 2 - visibleCenter else -visibleTop
+        motion.scrollToItem(listState, LEADING_LIST_ITEMS + index, scrollOffset)
+        pendingLocateId = null
+    }
+
     HoverScrollbarBox(listState, horizontalState = columnState.scrollState) {
         LazyColumn(
             state = listState,
@@ -616,7 +690,7 @@ private fun PlaylistContent(
                         .background(Brush.verticalGradient(listOf(heroColor, DesktopColors.PageFill)))
                 ) {
                     Box(Modifier.onSizeChanged { heroHeightPx = it.height }) {
-                        PlaylistHero(playlist, isAlbum, isKugou, state.isKugouDiscover, count, totalMs, state.overlayLikedHeart)
+                        PlaylistHero(playlist, isAlbum, isKugou, state.isKugouDiscover, count, totalMs, state.overlayLikedHeart, platform = state.platform)
                     }
                     PlaylistActionBar(
                         isAlbum = isAlbum,
@@ -669,6 +743,17 @@ private fun PlaylistContent(
                             PlaylistPill(MelodiaIcons.Edit, S.desktop.playlistNameAndDetailsTitle) { dialogState.showEdit = true }
                         }
                     }
+                    if (playlist.id == LISTEN_RANK_ID) {
+                        val selectedRange = if (historyState.selectedDate == "所有时间") LISTEN_RANK_ALL_TIME else LISTEN_RANK_WEEKLY
+                        TabBar(
+                            tabs = LISTEN_RANK_RANGES,
+                            selected = selectedRange,
+                            label = { if (it == LISTEN_RANK_WEEKLY) AppI18n.current.playlist.recordRecentWeek else AppI18n.current.playlist.recordAllTime },
+                            onSelect = { if (it != selectedRange) viewModel.loadUserRecord(it) },
+                            modifier = Modifier.padding(start = HeaderPadding, end = HeaderPadding, bottom = 12.dp),
+                            small = true
+                        )
+                    }
                 }
             }
             stickyHeader(key = "columns") {
@@ -681,7 +766,7 @@ private fun PlaylistContent(
                         }
                     }
                 ) {
-                    Column(Modifier.paneBackdrop(DesktopColors.Pane)) {
+                    Column(Modifier.paneBackdrop(DesktopColors.Pane).onSizeChanged { columnHeaderHeightPx = it.height }) {
                         if (selection.active) {
                             val shownIds = shown.map { it.id }
                             TrackSelectionBar(
@@ -708,8 +793,8 @@ private fun PlaylistContent(
             itemsIndexed(shown, key = { index, _ -> rowKeys[index] }) { index, track ->
                 val dragging = reorder.draggedIndex == index
                 val settling = reorder.settlingIndex == index
-                val isNativeReorderable = if (isKugou) {
-                    unifiedTracks[track.id]?.platform == MusicPlatform.KUGOU
+                val isNativeReorderable = if (isExternalRepo) {
+                    unifiedTracks[track.id]?.platform == state.platform
                 } else {
                     track.id > 0L
                 }
@@ -817,6 +902,16 @@ private fun PlaylistContent(
                 PlaylistStickyBar(playlist.name, heroColor, showPlayButton, playbackState.isCurrentlyPlayingThis, listState, playbackState.onPlayClick)
             }
         }
+        if (showLocateButton) {
+            Box(Modifier.fillMaxSize().padding(LocateButtonMargin), contentAlignment = Alignment.BottomEnd) {
+                LocateButton(loading = pendingLocateId != null && state.isLoadingMoreTracks) {
+                    val id = targetTrackId ?: return@LocateButton
+                    if (query.isNotEmpty()) query = ""
+                    pendingLocateId = id
+                    if (shown.none { it.id == id }) viewModel.ensureTrackLoaded(id)
+                }
+            }
+        }
     }
 
     PlaylistDialogsHost(
@@ -836,10 +931,11 @@ private fun PlaylistHero(
     isKugouDiscover: Boolean,
     count: Int,
     totalMs: Long?,
-    overlayLikedHeart: Boolean = false
+    overlayLikedHeart: Boolean = false,
+    platform: MusicPlatform = if (isKugou) MusicPlatform.KUGOU else MusicPlatform.NETEASE
 ) {
     val typeLabel = when {
-        isKugouDiscover -> platformScopedLabel(MusicPlatform.KUGOU, S.home.discoverTitle)
+        isKugouDiscover -> platformScopedLabel(platform, S.home.discoverTitle)
         playlist.id == DAILY_RECOMMEND_ID -> S.desktop.playlistRecommendedForYouLabel
         isAlbum -> S.playlist.typeAlbum
         isKugou -> if (playlist.privacy == PRIVATE_PLAYLIST) S.desktop.playlistPrivateLabel else S.desktop.playlistPublicLabel
@@ -863,12 +959,13 @@ private fun PlaylistHero(
             onClick = playlist.coverImgUrl.takeIf { it.isNotBlank() }?.let { url ->
                 { bounds -> navigator.openCoverPreview(sizedCoverUrl(url, 400) ?: url, playlist.name, bounds) }
             },
-            overlayLikedHeart = overlayLikedHeart
+            overlayLikedHeart = overlayLikedHeart,
+            overlayRankIcon = playlist.id == LISTEN_RANK_ID
         )
         Column(Modifier.weight(1f).padding(start = HeaderPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(typeLabel, color = DesktopColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                PlatformBadge(if (isKugou) MusicPlatform.KUGOU else MusicPlatform.NETEASE, Modifier.padding(start = 8.dp))
+                PlatformBadge(platform, Modifier.padding(start = 8.dp))
             }
             Text(
                 playlist.name,
@@ -977,6 +1074,23 @@ internal fun PlayCircleButton(
                 tint = DesktopColors.OnAccent,
                 modifier = Modifier.size(iconSize)
             )
+        }
+    }
+}
+
+@Composable
+private fun LocateButton(loading: Boolean, onClick: () -> Unit) {
+    DesktopTooltip(S.playlist.locatePlayingDesc) {
+        Box(
+            Modifier.size(LocateButtonSize).themedShadow(8.dp, CircleShape).clip(CircleShape).background(DesktopColors.Accent)
+                .pointerHoverIcon(PointerIcon.Hand).clickable(enabled = !loading, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            if (loading) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = DesktopColors.OnAccent, strokeWidth = 2.dp)
+            } else {
+                Icon(MelodiaIcons.Locate, S.playlist.locatePlayingDesc, tint = DesktopColors.OnAccent, modifier = Modifier.size(24.dp))
+            }
         }
     }
 }

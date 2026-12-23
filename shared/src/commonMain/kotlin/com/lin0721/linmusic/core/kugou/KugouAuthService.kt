@@ -96,7 +96,8 @@ class KugouAuthService(
                 params = mapOf("part" to 1, "platid" to 1, "p" to p),
                 data = aesEncrypt.str,
                 encryptType = KugouEncryptType.ANDROID,
-                binaryResponse = true
+                binaryResponse = true,
+                skipRiskVerify = true
             )
         )
         KugouRiskException.fromResponse(response)?.let { throw it }
@@ -145,7 +146,8 @@ class KugouAuthService(
                     "srcappid" to KugouConfig.SRC_APPID
                 ),
                 encryptType = KugouEncryptType.WEB,
-                skipActiveAccountCookies = true
+                skipActiveAccountCookies = true,
+                skipRiskVerify = true
             )
         )
         ensureBizSuccess(response, "获取酷狗登录二维码失败")
@@ -179,7 +181,8 @@ class KugouAuthService(
                     "dev" to device.dev
                 ),
                 encryptType = KugouEncryptType.WEB,
-                skipActiveAccountCookies = true
+                skipActiveAccountCookies = true,
+                skipRiskVerify = true
             )
         )
         ensureBizSuccess(response, "查询酷狗二维码状态失败")
@@ -226,7 +229,8 @@ class KugouAuthService(
                 data = body,
                 encryptType = KugouEncryptType.ANDROID,
                 cookieOverrides = mapOf("mid" to device.mid),
-                skipActiveAccountCookies = true
+                skipActiveAccountCookies = true,
+                skipRiskVerify = true
             )
         )
         ensureBizSuccess(response, "发送酷狗短信验证码失败")
@@ -309,7 +313,8 @@ class KugouAuthService(
                     "User-Agent" to "Android16-1070-11440-130-0-LOGIN-wifi"
                 ),
                 cookieOverrides = mapOf("dfid" to effectiveDfid),
-                skipActiveAccountCookies = true
+                skipActiveAccountCookies = true,
+                skipRiskVerify = true
             )
         )
         ensureBizSuccess(response, "酷狗手机验证码登录失败")
@@ -389,7 +394,8 @@ class KugouAuthService(
                 cookieOverrides = mapOf(
                     "token" to effectiveToken,
                     "userid" to effectiveUserId
-                )
+                ),
+                skipRiskVerify = true
             )
         )
         ensureBizSuccess(response, "刷新酷狗登录态失败")
@@ -536,14 +542,78 @@ class KugouAuthService(
                 method = "POST",
                 url = "/verifyservice/v3/get_verify_info",
                 data = dataObj,
-                encryptType = KugouEncryptType.ANDROID
+                encryptType = KugouEncryptType.ANDROID,
+                skipRiskVerify = true
             )
         )
-        ensureBizSuccess(response, "获取酷狗验证信息失败")
+        ensureBizSuccess(response, "获取酷狗验证信息失败", notifyUnauthorized = false)
+        val bodyObj = response.bodyJson
+        val dataNode = bodyObj?.get("data")?.jsonObjectOrNull() ?: bodyObj
+        val vType = dataNode?.int("v_type", 0)?.takeIf { it > 0 }
+            ?: bodyObj?.int("v_type", 0)
+            ?: 0
+        val txAppId = dataNode?.firstNonBlank("txappid", "tx_app_id")
+            ?.ifBlank { bodyObj?.firstNonBlank("txappid", "tx_app_id").orEmpty() }
+            .orEmpty()
+        val sessionId = dataNode?.firstNonBlank("sessionid", "session_id")
+            ?.ifBlank { bodyObj?.firstNonBlank("sessionid", "session_id").orEmpty() }
+            .orEmpty()
         KugouVerifyInfoDto(
             eventId = eventId,
+            vType = vType,
+            txAppId = txAppId,
+            sessionId = sessionId,
             rawJson = response.bodyText
         )
+    }
+
+    // 对照 module/verify_user_info.js
+    suspend fun verifyUserInfo(
+        eventId: String,
+        vType: Int = KUGOU_VERIFY_TYPE_TENCENT,
+        verifyCode: String,
+        sid: String = "",
+        edt: String = "",
+        platId: Int = 2,
+        userid: String? = null
+    ): Result<Unit> = runCatchingCancellable {
+        if (vType != KUGOU_VERIFY_TYPE_TENCENT) {
+            throw UnsupportedOperationException("暂不支持酷狗验证类型: $vType")
+        }
+        config.ensureModeSynced()
+        val activeAccount = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
+        val uidLong = (userid ?: activeAccount?.effectivePlatformUid ?: "0").toLongOrNull() ?: 0L
+        val encrypt = KugouCrypto.cryptoAesEncrypt("{}")
+        val pkPayload = buildJsonObject {
+            put("key", encrypt.key)
+        }.toString()
+        val pk = KugouCrypto.cryptoRSAEncrypt(pkPayload, config.effectivePublicKeyPem())
+
+        val dataObj = buildJsonObject {
+            put("eventid", eventId)
+            put("userid", uidLong)
+            put("platid", platId)
+            put("v_type", vType)
+            put("wasm", 1)
+            put("i", "")
+            put("sid", sid)
+            put("edt", edt)
+            put("verifycode", verifyCode)
+            put("pk", pk)
+            put("params", encrypt.str)
+        }
+        val response = gatewayClient.executeRequest(
+            KugouRequestOptions(
+                method = "POST",
+                baseUrl = "https://verifyservice.kugou.com",
+                url = "/v4/verify_user_info",
+                params = mapOf("clientver" to 11510),
+                data = dataObj,
+                encryptType = KugouEncryptType.ANDROID,
+                skipRiskVerify = true
+            )
+        )
+        ensureBizSuccess(response, "提交酷狗安全验证失败", notifyUnauthorized = false)
     }
 
     private fun extractCredentialsFromSecuParams(respData: JsonObject, aesTempKey: String): KugouAuthCredentials {

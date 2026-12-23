@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.player.LyricsSource
+import com.lin0721.linmusic.feature.player.presentation.hasDisplayableLyrics
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlayMode
 import com.lin0721.linmusic.core.player.PlaybackController
@@ -81,6 +82,7 @@ class FullPlayerLayoutParts(
     val duration: Long,
     val playMode: PlayMode,
     val animateLyricsMesh: Boolean,
+    val showLyricsCardTranslation: Boolean = true,
     val connectedDevice: AudioDeviceInfo?,
     val remoteDeviceName: String? = null,
     val qualityLabel: String?,
@@ -118,6 +120,12 @@ class FullPlayerLayoutParts(
     val personalFmMode: PersonalFmMode = PersonalFmMode.DEFAULT,
     val onPersonalFmModeClick: (() -> Unit)? = null,
     val onTrashFm: () -> Unit = {},
+    val aiGuideAvailable: Boolean = false,
+    val aiGuideViewModel: AiGuideViewModel? = null,
+    val showAiGuideInCard: Boolean = false,
+    val onToggleAiGuideInCard: (() -> Unit)? = null,
+    val onOpenFullScreenAiGuide: () -> Unit = onOpenFullScreenLyrics,
+    val onOpenAiGuideSettings: () -> Unit = {},
     val onCoverLongClick: ((CoverPreviewBounds?) -> Unit)? = null,
     val playerButtonLayout: com.lin0721.linmusic.core.preferences.PlayerButtonLayoutConfig = com.lin0721.linmusic.core.preferences.PlayerButtonLayout.DEFAULT,
     val isIntelligencePreferred: Boolean = false,
@@ -334,17 +342,34 @@ class FullPlayerLayoutParts(
             )
             // 歌词卡在浅色页面里保持有色底白字
             LayoutNodeType.LYRICS_CARD -> ImmersiveTheme(colors.base) {
+                val hasLyrics = hasDisplayableLyrics(songState.lyrics)
                 Box(modifier) {
-                    LyricsCard(
-                        lyrics = songState.lyrics,
-                        currentIndex = currentLyricIndex,
-                        isLoading = false,
-                        base = colors.base,
-                        animateMesh = animateLyricsMesh,
-                        isAmll = songState.lyricsSource == LyricsSource.AMLL,
-                        isQrc = (songState.lyricsSource == LyricsSource.QQ || songState.lyricsSource == LyricsSource.KUGOU) && songState.lyrics.any { it.words.isNotEmpty() },
-                        onOpenFullScreen = onOpenFullScreenLyrics
-                    )
+                    if (!hasLyrics && !songState.isMiniLyricLoading && aiGuideAvailable && aiGuideViewModel != null) {
+                        AiGuideCard(
+                            base = colors.base,
+                            animateMesh = animateLyricsMesh,
+                            viewModel = aiGuideViewModel,
+                            onViewFull = onOpenFullScreenAiGuide,
+                            onOpenSettings = onOpenAiGuideSettings
+                        )
+                    } else {
+                        LyricsCard(
+                            lyrics = songState.lyrics,
+                            currentIndex = currentLyricIndex,
+                            isLoading = false,
+                            base = colors.base,
+                            animateMesh = animateLyricsMesh,
+                            isAmll = songState.lyricsSource == LyricsSource.AMLL,
+                            isQrc = (songState.lyricsSource == LyricsSource.QQ || songState.lyricsSource == LyricsSource.KUGOU) && songState.lyrics.any { it.words.isNotEmpty() },
+                            showTranslation = showLyricsCardTranslation,
+                            onOpenFullScreen = onOpenFullScreenLyrics,
+                            aiGuideViewModel = if (aiGuideAvailable) aiGuideViewModel else null,
+                            showAiGuide = aiGuideAvailable && showAiGuideInCard,
+                            onToggleAiGuide = if (aiGuideAvailable && hasLyrics) onToggleAiGuideInCard else null,
+                            onOpenFullScreenAiGuide = onOpenFullScreenAiGuide,
+                            onOpenAiGuideSettings = onOpenAiGuideSettings
+                        )
+                    }
                 }
             }
             LayoutNodeType.TIME -> LayoutTimeText(node, currentPositionProvider, displayDuration, modifier)

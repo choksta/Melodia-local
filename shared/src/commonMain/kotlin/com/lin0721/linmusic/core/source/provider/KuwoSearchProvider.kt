@@ -5,16 +5,21 @@ import com.lin0721.linmusic.core.source.ExternalTrack
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.source.PlatformSearchProvider
 import com.lin0721.linmusic.core.source.SourceHttpClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URLEncoder
 
 private const val TAG = "KuwoSearchProvider"
 
 // 酷我音乐搜索，基于公开搜索端点
-class KuwoSearchProvider : PlatformSearchProvider {
+class KuwoSearchProvider(
+    private val httpGet: suspend (String, Map<String, String>) -> String = { url, headers ->
+        SourceHttpClient.get(url, headers)
+    }
+) : PlatformSearchProvider {
 
     override val platform: MusicPlatform = MusicPlatform.KUWO
 
@@ -25,23 +30,29 @@ class KuwoSearchProvider : PlatformSearchProvider {
     ): List<ExternalTrack> {
         return try {
             val encoded = URLEncoder.encode(keyword, "UTF-8")
-            val pn = (offset / limit) + 1
-            val url = "http://search.kuwo.cn/r.s?&correct=1&vipver=1&stype=comprehensive&encoding=utf8&rformat=json&mobi=1&show_copyright_off=1&searchapi=6&all=$encoded&pn=$pn&rn=$limit"
-            val resp = SourceHttpClient.getOrNull(url) ?: return emptyList()
+            val safeLimit = limit.coerceAtLeast(1)
+            val pn = (offset.coerceAtLeast(0) / safeLimit) + 1
+            // 酷我公开搜索端点仅支持 HTTP
+            val url = "http://search.kuwo.cn/r.s?&correct=1&vipver=1&stype=comprehensive&encoding=utf8&rformat=json&mobi=1&show_copyright_off=1&searchapi=6&all=$encoded&pn=$pn&rn=$safeLimit"
+            val resp = httpGet(url, emptyMap())
+            if (resp.isBlank()) throw IllegalStateException("酷我搜索返回空响应")
 
-            val root = SourceHttpClient.json.parseToJsonElement(resp).jsonObject
-            val content = root["content"]?.jsonArray ?: return emptyList()
+            val root = SourceHttpClient.json.parseToJsonElement(resp) as? JsonObject
+                ?: throw IllegalStateException("酷我搜索响应格式无效")
+            val content = root["content"] as? JsonArray
+                ?: throw IllegalStateException("酷我搜索响应缺少 content 字段")
+            if (content.isEmpty()) return emptyList()
 
             var abslist = content.firstNotNullOfOrNull { elem ->
-                elem.jsonObject["musicpage"]?.jsonObject?.get("abslist")?.jsonArray
+                ((elem as? JsonObject)?.get("musicpage") as? JsonObject)?.get("abslist") as? JsonArray
             }
             if (abslist == null && content.size > 1) {
-                abslist = content[1].jsonObject["musicpage"]?.jsonObject?.get("abslist")?.jsonArray
+                abslist = ((content[1] as? JsonObject)?.get("musicpage") as? JsonObject)?.get("abslist") as? JsonArray
             }
             if (abslist == null) return emptyList()
 
             abslist.mapNotNull { itemElem ->
-                val obj = itemElem.jsonObject
+                val obj = itemElem as? JsonObject ?: return@mapNotNull null
                 val ridRaw = obj["MUSICRID"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 val id = ridRaw.removePrefix("MUSIC_")
                 val songName = obj["SONGNAME"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
@@ -67,9 +78,11 @@ class KuwoSearchProvider : PlatformSearchProvider {
                     platform = platform
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLogger.w(TAG, "酷我搜索异常 [keyword=$keyword]: ${e.message}")
-            emptyList()
+            throw e
         }
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
+import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.plugin.LocalPluginCommands
 import com.lin0721.linmusic.core.plugin.PluginMenuLocation
@@ -65,6 +66,7 @@ fun PlaylistSongOptionsSheet(
     showArtistOption: Boolean = true,
     // 外部平台搜索结果不在任何歌单与队列里，无法记住红心，也没有网易云专辑
     showLikeOption: Boolean = true,
+    showCollectOption: Boolean = true,
     requireLoginForLike: Boolean = true,
     showAlbumOption: Boolean = true,
     // 仅当前歌单创建者可从歌单中移除歌曲，由调用方按登录态与创建者身份算好传入
@@ -80,7 +82,9 @@ fun PlaylistSongOptionsSheet(
     artistEntityIds: Map<Long, String> = emptyMap(),
     albumEntityIds: Map<Long, String> = emptyMap(),
     onArtistEntityClick: ((String) -> Unit)? = null,
-    onAlbumEntityClick: ((String) -> Unit)? = null
+    onAlbumEntityClick: ((String) -> Unit)? = null,
+    // 非空时多歌手合并为一行，点击交给调用方弹歌手选择面板
+    onPickArtists: ((List<Artist>) -> Unit)? = null
 ) {
     val p = S.playlist
     val common = S.common
@@ -194,18 +198,20 @@ fun PlaylistSongOptionsSheet(
                     )
                 }
 
-                OptionRow(
-                    icon = MelodiaIcons.PlaylistAdd,
-                    text = p.collectToPlaylist,
-                    onClick = {
-                        onDismiss()
-                        if (!isLoggedIn) {
-                            onRequireLogin()
-                        } else {
-                            onCollectClick(track.id)
+                if (showCollectOption) {
+                    OptionRow(
+                        icon = MelodiaIcons.PlaylistAdd,
+                        text = p.collectToPlaylist,
+                        onClick = {
+                            onDismiss()
+                            if (!isLoggedIn) {
+                                onRequireLogin()
+                            } else {
+                                onCollectClick(track.id)
+                            }
                         }
-                    }
-                )
+                    )
+                }
 
                 if (onShareClick != null) {
                     OptionRow(
@@ -242,7 +248,7 @@ fun PlaylistSongOptionsSheet(
 
                 if (showArtistOption) {
                     val linkedArtists = track.ar.filter { it.id > 0 || it.id in artistEntityIds }.distinctBy { it.id }
-                    if (linkedArtists.size > 1) {
+                    if (linkedArtists.size > 1 && onPickArtists == null) {
                         // 多歌手逐个列出，避免只能进入第一位歌手主页
                         linkedArtists.forEach { artist ->
                             OptionRow(
@@ -268,7 +274,9 @@ fun PlaylistSongOptionsSheet(
                                 onDismiss()
                                 val artist = linkedArtists.firstOrNull()
                                 val eid = artist?.let { artistEntityIds[it.id] }
-                                if (eid != null && onArtistEntityClick != null) {
+                                if (linkedArtists.size > 1 && onPickArtists != null) {
+                                    onPickArtists(linkedArtists)
+                                } else if (eid != null && onArtistEntityClick != null) {
                                     onArtistEntityClick(eid)
                                 } else if (artist != null && artist.id > 0) {
                                     onArtistClick(artist.id)

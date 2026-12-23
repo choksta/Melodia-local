@@ -61,11 +61,15 @@ import com.lin0721.linmusic.core.lanlink.LanLinkConnectionState
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackMode
 import com.lin0721.linmusic.core.lanlink.LanLinkSyncState
 import com.lin0721.linmusic.core.lanlink.PairedLanDevice
+import com.lin0721.linmusic.core.player.decrypt.DecryptCatalogInfo
+import com.lin0721.linmusic.core.player.decrypt.DecryptComponentManager
+import com.lin0721.linmusic.core.player.decrypt.DecryptComponentState
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegCatalogInfo
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentManager
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentState
 import kotlinx.coroutines.Job
 import java.io.File
+import com.lin0721.linmusic.core.aiguide.AiGuideRepository
 
 private const val TAG = "SettingsViewModel"
 
@@ -83,8 +87,10 @@ class SettingsViewModel(
     val fonts: FontRepository,
     val fontStore: FontStore,
     private val ffmpegComponentManager: FfmpegComponentManager,
+    private val decryptComponentManager: DecryptComponentManager,
     private val lanLinkClient: LanLinkAndroidClient,
     private val syncProfileAfterLoginUseCase: SyncProfileAfterLoginUseCase,
+    private val aiGuideRepository: AiGuideRepository,
     private val kugouConfig: KugouConfig? = null
 ) : ViewModel() {
 
@@ -329,8 +335,12 @@ class SettingsViewModel(
     private val _otherCacheSize = MutableStateFlow(0L)
     val otherCacheSize = _otherCacheSize.asStateFlow()
 
+    private val _aiGuideCacheSize = MutableStateFlow(0L)
+    val aiGuideCacheSize = _aiGuideCacheSize.asStateFlow()
+
     val totalCacheSize = combine(
-        _audioCacheSize, _videoCacheSize, _imageCacheSize, _logCacheSize, _updatePackageSize, _otherCacheSize
+        _audioCacheSize, _videoCacheSize, _imageCacheSize, _logCacheSize, _updatePackageSize, _otherCacheSize,
+        _aiGuideCacheSize
     ) { values -> values.sum() }
         .asState(0L)
 
@@ -776,7 +786,7 @@ class SettingsViewModel(
     // 退出当前账户：停播清队列、注销远端会话、移除本地账户并切换到最近剩余账户
     fun executeLogout(onFinished: () -> Unit) {
         viewModelScope.launch {
-            accountSwitcher.logoutCurrent()
+            accountSwitcher.logoutCurrentAccount()
             _toastEvent.emit(AppI18n.current.settingsDetail.accountAbout.toastLoggedOutCurrent)
             onFinished()
         }
@@ -818,6 +828,9 @@ class SettingsViewModel(
                 context.getExternalFilesDir(null)?.let { dir ->
                     File(dir, "updates").listFiles()?.forEach { it.deleteRecursively() }
                 }
+
+                // 5. 清理 AI 导听
+                aiGuideRepository.clearCache()
             }.onFailure { AppLogger.e(TAG, "清理应用缓存失败", it) } }
             _audioCacheSize.value = 0L
             _videoCacheSize.value = 0L
@@ -825,6 +838,7 @@ class SettingsViewModel(
             _logCacheSize.value = 0L
             _updatePackageSize.value = 0L
             _otherCacheSize.value = 0L
+            _aiGuideCacheSize.value = 0L
             _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastAllTempAndImageCleared)
             _isLoading.value = false
         }
@@ -839,6 +853,7 @@ class SettingsViewModel(
             _logCacheSize.value = AppLogger.getLogsSize()
             _updatePackageSize.value = context.getExternalFilesDir(null)?.let { dirSize(File(it, "updates")) } ?: 0L
             _otherCacheSize.value = otherTempFilesSize(context)
+            _aiGuideCacheSize.value = aiGuideRepository.cacheSizeBytes()
         }
     }
 
@@ -884,6 +899,14 @@ class SettingsViewModel(
             }.onFailure { AppLogger.e(TAG, "清理图片缓存失败", it) }
             _imageCacheSize.value = 0L
             _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastImageCacheCleared)
+        }
+    }
+
+    fun clearAiGuideCacheOnly() {
+        viewModelScope.launch {
+            aiGuideRepository.clearCache()
+            _aiGuideCacheSize.value = aiGuideRepository.cacheSizeBytes()
+            _toastEvent.emit(AppI18n.current.settingsDetail.networkStorage.toastAiGuideCacheCleared)
         }
     }
 
@@ -964,6 +987,57 @@ class SettingsViewModel(
         }
     }
 
+    // ─── 加密音频解码组件管理 ───
+
+    val decryptComponentState: StateFlow<DecryptComponentState> = decryptComponentManager.state
+    val decryptCatalogInfo: StateFlow<DecryptCatalogInfo> = decryptComponentManager.catalogInfo
+    val decryptLoadFailureReason: StateFlow<String?> = decryptComponentManager.loadFailureReason
+    private var decryptInstallJob: Job? = null
+
+    fun hasDecryptUpdate(state: DecryptComponentState, catalog: DecryptCatalogInfo): Boolean =
+        decryptComponentManager.hasUpdate(state, catalog)
+
+    fun refreshDecryptCatalog() {
+        viewModelScope.launch {
+            decryptComponentManager.refreshCatalog()
+        }
+    }
+
+    fun installOrUpdateDecryptComponent() {
+        if (decryptInstallJob?.isActive == true) return
+        val hadInstalled = decryptComponentManager.isInstalled
+        decryptInstallJob = viewModelScope.launch {
+            try {
+                if (decryptComponentManager.installOrUpdate()) {
+                    val pd = AppI18n.current.settingsDetail.playbackDownload
+                    val message = when {
+                        decryptComponentManager.restartRequired.value -> pd.decryptRestartRequiredToast
+                        hadInstalled -> pd.decryptUpdatedToast
+                        else -> pd.decryptInstalledToast
+                    }
+                    _toastEvent.emit(message)
+                }
+            } finally {
+                decryptInstallJob = null
+            }
+        }
+    }
+
+    fun cancelDecryptInstallOrRestore() {
+        decryptInstallJob?.cancel()
+        decryptInstallJob = null
+        decryptComponentManager.restoreLocalStateIfIdle()
+    }
+
+    fun deleteDecryptComponent() {
+        decryptInstallJob?.cancel()
+        decryptInstallJob = null
+        viewModelScope.launch {
+            decryptComponentManager.deleteComponent()
+            _toastEvent.emit(AppI18n.current.settingsDetail.playbackDownload.decryptDeletedToast)
+        }
+    }
+
     // ─── 局域网联动 ───
 
     val lanLinkEnabled = settingsPreferences.lanLinkEnabled.asState(false)
@@ -1030,9 +1104,14 @@ class SettingsViewModel(
     val activeNeteaseAccount = userPreferences.activeAccountOf(MusicPlatform.NETEASE).asState(null)
     val kugouPlatformEnabled = settingsPreferences.kugouPlatformEnabled.asState(true)
     val kugouClientMode = settingsPreferences.kugouClientMode.asState(KugouClientMode.LITE)
+    val qqPlatformEnabled = settingsPreferences.qqPlatformEnabled.asState(true)
 
     fun updateKugouPlatformEnabled(enabled: Boolean) = launchSave {
         settingsPreferences.saveKugouPlatformEnabled(enabled)
+    }
+
+    fun updateQqPlatformEnabled(enabled: Boolean) = launchSave {
+        settingsPreferences.saveQqPlatformEnabled(enabled)
     }
 
     fun updateKugouClientMode(mode: KugouClientMode) {

@@ -240,7 +240,8 @@ fun CommentItem.toUnified(platform: MusicPlatform = MusicPlatform.NETEASE): Unif
         liked = liked,
         replyCount = replyCount,
         parentCommentId = parentCommentId.takeIf { it > 0L }?.toString(),
-        repliedTo = beReplied.orEmpty().map { it.toUnified(platform) }
+        repliedTo = beReplied.orEmpty().map { it.toUnified(platform) },
+        isSelf = isSelf
     )
 
 private fun BeRepliedComment.toUnified(platform: MusicPlatform): UnifiedRepliedComment =

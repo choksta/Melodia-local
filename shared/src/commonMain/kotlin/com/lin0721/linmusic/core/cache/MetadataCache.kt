@@ -14,7 +14,10 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 private const val TAG = "MetadataCache"
+private const val FILE_SUFFIX = ".json"
 private val UNSAFE_NAME_CHARS = Regex("[^A-Za-z0-9_.-]")
+
+data class CacheFileInfo(val key: String, val modifiedAtMs: Long)
 
 // 歌单、专辑等元数据的离线缓存，按账号（或平台+账号命名空间）分目录，一个 key 对应一个 JSON 文件
 class MetadataCache private constructor(
@@ -44,22 +47,57 @@ class MetadataCache private constructor(
         }
     }
 
-    suspend fun <T> write(key: String, serializer: KSerializer<T>, value: T) {
+    suspend fun <T> write(key: String, serializer: KSerializer<T>, value: T, modifiedAtMs: Long? = null) {
+        withContext(Dispatchers.IO) {
+            writeLock.withLock { writeLocked(key, serializer, value, modifiedAtMs) }
+        }
+    }
+
+    // 仅当本地没有或早于给定时间时写入；按秒比较，兼容低精度文件系统
+    suspend fun <T> writeIfNewer(key: String, serializer: KSerializer<T>, value: T, modifiedAtMs: Long): Boolean =
         withContext(Dispatchers.IO) {
             writeLock.withLock {
-                try {
-                    val target = fileFor(key)
-                    target.parentFile?.mkdirs()
-                    val temp = File(target.parentFile, "${target.name}.tmp")
-                    temp.writeText(json.encodeToString(serializer, value))
-                    replace(temp, target)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    AppLogger.w(TAG, "写入缓存失败 key=$key", e)
-                }
+                val file = fileFor(key)
+                if (file.isFile && file.lastModified() / 1000 >= modifiedAtMs / 1000) return@withLock false
+                writeLocked(key, serializer, value, modifiedAtMs)
             }
         }
+
+    suspend fun modifiedAt(key: String): Long? = withContext(Dispatchers.IO) {
+        fileFor(key).takeIf { it.isFile }?.lastModified()
+    }
+
+    // 当前作用域内的条目；key 中被替换过的字符无法还原
+    suspend fun list(): List<CacheFileInfo> = withContext(Dispatchers.IO) {
+        scopeDir().listFiles()
+            ?.filter { it.isFile && it.name.endsWith(FILE_SUFFIX) }
+            ?.map { CacheFileInfo(it.name.removeSuffix(FILE_SUFFIX), it.lastModified()) }
+            .orEmpty()
+    }
+
+    private suspend fun <T> writeLocked(key: String, serializer: KSerializer<T>, value: T, modifiedAtMs: Long?): Boolean {
+        var temp: File? = null
+        return try {
+            val target = fileFor(key)
+            target.parentFile?.mkdirs()
+            val pending = File(target.parentFile, "${target.name}.tmp").also { temp = it }
+            pending.writeText(json.encodeToString(serializer, value))
+            if (modifiedAtMs != null && !pending.setLastModified(modifiedAtMs)) {
+                AppLogger.w(TAG, "设置缓存修改时间失败 key=$key")
+            }
+            replace(pending, target)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "写入缓存失败 key=$key", e)
+            temp?.delete()
+            false
+        }
+    }
+
+    suspend fun sizeBytes(): Long = withContext(Dispatchers.IO) {
+        rootDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
     // 清空指定命名空间的缓存（如单独退出某一平台账号时调用）
@@ -89,12 +127,13 @@ class MetadataCache private constructor(
         }
     }
 
-    private suspend fun fileFor(key: String): File {
+    private suspend fun fileFor(key: String): File =
+        File(scopeDir(), UNSAFE_NAME_CHARS.replace(key, "_") + FILE_SUFFIX)
+
+    private suspend fun scopeDir(): File {
         val rawScope = accountScopeKey?.invoke()?.trim()?.takeIf { it.isNotEmpty() }
             ?: (currentUid?.invoke() ?: 0L).toString()
-        val safeScope = UNSAFE_NAME_CHARS.replace(rawScope, "_")
-        val scopeDir = File(rootDir, safeScope)
-        return File(scopeDir, UNSAFE_NAME_CHARS.replace(key, "_") + ".json")
+        return File(rootDir, UNSAFE_NAME_CHARS.replace(rawScope, "_"))
     }
 
     // 优先原子替换，文件系统不支持时退化为覆盖式移动

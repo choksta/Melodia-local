@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.player.domain.LyricLine
 import com.lin0721.linmusic.core.ui.font.LocalMelodiaFonts
+import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
+import com.lin0721.linmusic.core.ui.icons.Sparkle
 import com.lin0721.linmusic.desktop.ui.components.DesktopTooltip
 import com.lin0721.linmusic.desktop.ui.components.HoverReveal
 import com.lin0721.linmusic.desktop.ui.icons.LyricCardIcons
@@ -93,56 +96,10 @@ fun LyricsCard(
     onOpenLyricsView: () -> Unit,
     modifier: Modifier = Modifier,
     showTranslation: Boolean = true,
-    sourceLabel: String? = null
+    sourceLabel: String? = null,
+    aiGuideAvailable: Boolean = false,
+    onShowAiGuide: () -> Unit = {}
 ) {
-    // 与全屏歌词同配方；配色在切换到沉浸主题之前按外层主题深浅算好
-    val immersive = rememberImmersiveColors(base)
-    ImmersiveTheme {
-        LyricsCardContent(
-            lines = lines,
-            currentIndex = currentIndex,
-            immersive = immersive,
-            isPlaying = isPlaying,
-            onSeek = onSeek,
-            onOpenFullscreen = onOpenFullscreen,
-            onOpenLyricsView = onOpenLyricsView,
-            modifier = modifier,
-            showTranslation = showTranslation,
-            sourceLabel = sourceLabel
-        )
-    }
-}
-
-@Composable
-private fun LyricsCardContent(
-    lines: List<LyricLine>,
-    currentIndex: Int,
-    immersive: ImmersiveColors,
-    isPlaying: Boolean,
-    onSeek: (Long) -> Unit,
-    onOpenFullscreen: () -> Unit,
-    onOpenLyricsView: () -> Unit,
-    modifier: Modifier,
-    showTranslation: Boolean,
-    sourceLabel: String?
-) {
-    // 漂移进度只在播放时推进，暂停即停在原处；仅在绘制阶段读取，不触发重组
-    var meshPhaseNanos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
-        var last = System.nanoTime()
-        while (true) {
-            delay(MESH_TICK_MS)
-            val now = System.nanoTime()
-            meshPhaseNanos += now - last
-            last = now
-        }
-    }
-    val fillColor = immersive.fill
-    val darkBlob = immersive.blob
-    val inactiveColor = immersive.inactive
-    val contentColor = immersive.content
-
     var expanded by remember { mutableStateOf(false) }
     // 当前行实际折行数，由当前行文字回报，用来撑高视口
     var currentWrapLines by remember { mutableIntStateOf(1) }
@@ -156,34 +113,30 @@ private fun LyricsCardContent(
     )
     val viewportHeight by animateDpAsState(targetHeight, tween(VIEWPORT_ANIM_MS, easing = FastOutSlowInEasing), label = "lyricViewport")
 
-    InfoCard(
+    ImmersiveMeshCard(
         title = if (expanded) S.search.typeLyric else S.player.lyrics.lyricsPreviewTitle,
+        base = base,
+        isPlaying = isPlaying,
         modifier = modifier.hoverable(hoverSource),
-        backdrop = {
-            Box(
-                Modifier.matchParentSize().blur(MeshBlurRadius).drawBehind {
-                    val phaseMs = meshPhaseNanos / NANOS_PER_MS
-                    val darkCenterX = pingPong(phaseMs, 15000L, 1.20f, 1.35f)
-                    val darkCenterY = pingPong(phaseMs, 13000L, 1.20f, 1.35f)
-                    val darkRadiusScale = pingPong(phaseMs, 10000L, 0.40f, 0.50f)
-                    drawSingleHueMesh(
-                        fill = fillColor,
-                        darkBlob = darkBlob,
-                        darkCenter = Offset(size.width * darkCenterX, size.height * darkCenterY),
-                        darkRadius = size.minDimension * darkRadiusScale
+        headerTrailing = if (aiGuideAvailable || expanded) {
+            {
+                if (aiGuideAvailable) {
+                    CardHeaderIconButton(
+                        icon = MelodiaIcons.Sparkle,
+                        description = S.player.aiGuide.buttonTitle,
+                        revealed = hovered,
+                        onClick = onShowAiGuide
                     )
                 }
-            )
-        },
-        headerTrailing = if (expanded) {
-            {
-                HeaderIconButton(LyricCardIcons.Fullscreen, S.desktop.lyricsViewFullscreenDesc, hovered, onOpenFullscreen)
-                HeaderIconButton(LyricCardIcons.ExpandLyrics, S.player.core.fullscreenLyricsDesc, hovered, onOpenLyricsView)
+                if (expanded) {
+                    CardHeaderIconButton(LyricCardIcons.Fullscreen, S.desktop.lyricsViewFullscreenDesc, hovered, onOpenFullscreen)
+                    CardHeaderIconButton(LyricCardIcons.ExpandLyrics, S.player.core.fullscreenLyricsDesc, hovered, onOpenLyricsView)
+                }
             }
         } else {
             null
         }
-    ) {
+    ) { immersive ->
         sourceLabel?.let {
             Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
@@ -191,8 +144,8 @@ private fun LyricsCardContent(
             LyricList(
                 lines = lines,
                 currentIndex = currentIndex,
-                inactiveColor = inactiveColor,
-                contentColor = contentColor,
+                inactiveColor = immersive.inactive,
+                contentColor = immersive.content,
                 expanded = expanded,
                 showTranslation = showTranslation,
                 viewportHeight = viewportHeight,
@@ -215,12 +168,71 @@ private fun LyricsCardContent(
     }
 }
 
+// 歌词卡与导听卡共用的动态光斑底卡片外壳
 @Composable
-private fun HeaderIconButton(icon: ImageVector, description: String, revealed: Boolean, onClick: () -> Unit) {
+internal fun ImmersiveMeshCard(
+    title: String,
+    base: Color,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    headerTrailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.(ImmersiveColors) -> Unit
+) {
+    // 与全屏歌词同配方；配色在切换到沉浸主题之前按外层主题深浅算好
+    val immersive = rememberImmersiveColors(base)
+    ImmersiveTheme {
+        // 漂移进度只在播放时推进，暂停即停在原处；仅在绘制阶段读取，不触发重组
+        var meshPhaseNanos by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(isPlaying) {
+            if (!isPlaying) return@LaunchedEffect
+            var last = System.nanoTime()
+            while (true) {
+                delay(MESH_TICK_MS)
+                val now = System.nanoTime()
+                meshPhaseNanos += now - last
+                last = now
+            }
+        }
+        val fillColor = immersive.fill
+        val darkBlob = immersive.blob
+        InfoCard(
+            title = title,
+            modifier = modifier,
+            backdrop = {
+                Box(
+                    Modifier.matchParentSize().blur(MeshBlurRadius).drawBehind {
+                        val phaseMs = meshPhaseNanos / NANOS_PER_MS
+                        val darkCenterX = pingPong(phaseMs, 15000L, 1.20f, 1.35f)
+                        val darkCenterY = pingPong(phaseMs, 13000L, 1.20f, 1.35f)
+                        val darkRadiusScale = pingPong(phaseMs, 10000L, 0.40f, 0.50f)
+                        drawSingleHueMesh(
+                            fill = fillColor,
+                            darkBlob = darkBlob,
+                            darkCenter = Offset(size.width * darkCenterX, size.height * darkCenterY),
+                            darkRadius = size.minDimension * darkRadiusScale
+                        )
+                    }
+                )
+            },
+            headerTrailing = headerTrailing?.let { trailing -> { trailing() } }
+        ) {
+            content(immersive)
+        }
+    }
+}
+
+@Composable
+internal fun CardHeaderIconButton(
+    icon: ImageVector,
+    description: String,
+    revealed: Boolean,
+    onClick: () -> Unit,
+    tint: Color = DesktopColors.TextPrimary.copy(alpha = 0.8f)
+) {
     HoverReveal(revealed = revealed) {
         DesktopTooltip(description) {
             IconButton(onClick = onClick, enabled = revealed, modifier = Modifier.size(HeaderButtonSize)) {
-                Icon(icon, description, tint = DesktopColors.TextPrimary.copy(alpha = 0.8f), modifier = Modifier.size(HeaderIconSize))
+                Icon(icon, description, tint = tint, modifier = Modifier.size(HeaderIconSize))
             }
         }
     }

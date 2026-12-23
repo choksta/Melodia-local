@@ -1,11 +1,15 @@
 package com.lin0721.linmusic.core.comment.data
 
 import com.lin0721.linmusic.core.model.CommentItem
-import com.lin0721.linmusic.core.source.QQCommentApi
+import com.lin0721.linmusic.core.qq.anonymousQqCommentService
+import com.lin0721.linmusic.core.qq.qqCommentListResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -32,46 +36,54 @@ class QQAwareCommentRepositoryTest {
     }
 
     private val body = """
-        {"code":0,
-         "comment":{"commenttotal":45,"commentlist":[
-           {"commentid":"c1","rootcommentid":"c1","nick":"甲","avatarurl":"http://a","rootcommentcontent":"好听[em]e400822[/em]","praisenum":3,"time":1700000000}
-         ]},
-         "hot_comment":{"commenttotal":2,"commentlist":[
-           {"commentid":"h1","rootcommentid":"h1","nick":"乙","rootcommentcontent":"热评","praisenum":99,"time":1600000000},
-           {"commentid":"h2","rootcommentid":"h2","nick":"丙","rootcommentcontent":"热评二","praisenum":9,"time":1600000001}
-         ]}}
+        {"CmId":"1!abc","SeqNo":"901","Nick":"甲","Avatar":"http://a","Content":"好听[em]e400822[/em]","PraiseNum":3,"PubTime":1700000000,"ReplyCnt":2,"IsSelf":0}
     """.trimIndent()
 
+    private fun MockWebServer.takeReq0() =
+        Json.parseToJsonElement(takeRequest().body.readUtf8()).jsonObject["req_0"]!!.jsonObject
+
     @Test
-    fun latestCommentsArePagedAndEmojiCodesStripped() = runBlocking {
+    fun latestCommentsArePagedBySeqNoAndEmojiCodesStripped() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody(body))
-            val repo = QQAwareCommentRepository(FakeNetease(), QQCommentApi(server.url("/c").toString()), ZoneId.of("Asia/Shanghai"))
+            server.enqueue(qqCommentListResponse(body, total = 45, hasMore = true))
+            server.enqueue(qqCommentListResponse(body, total = 45))
+            val repo = QQAwareCommentRepository(FakeNetease(), anonymousQqCommentService(server), ZoneId.of("Asia/Shanghai"))
 
-            val data = repo.getCommentsV2(qqSongThreadId(97773), 1, 20, "0", CommentSortType.LATEST).first().getOrThrow()
+            val data = repo.getCommentsV2(qqSongThreadId(97773), 1, 20, "", CommentSortType.LATEST).first().getOrThrow()
 
-            assertEquals(1, data.comments.size)
-            assertEquals("好听", data.comments[0].content)
-            assertEquals(1_700_000_000_000L, data.comments[0].time)
+            val comment = data.comments.single()
+            assertEquals("好听", comment.content)
+            assertEquals("1!abc", comment.commentKey)
+            assertEquals(1_700_000_000_000L, comment.time)
             assertEquals(45, data.totalCount)
+            assertEquals("901", data.cursor)
             assertTrue(data.hasMore)
-            val url = server.takeRequest().requestUrl!!
-            assertEquals("97773", url.queryParameter("topid"))
-            assertEquals("0", url.queryParameter("pagenum"))
-            assertEquals("utf-8", url.queryParameter("outCharset"))
+
+            val first = server.takeReq0()
+            assertEquals("music.globalComment.CommentRead", first["module"]!!.jsonPrimitive.content)
+            assertEquals("GetNewCommentList", first["method"]!!.jsonPrimitive.content)
+            val param = first["param"]!!.jsonObject
+            assertEquals("97773", param["BizId"]!!.jsonPrimitive.content)
+            assertEquals("0", param["PageNum"]!!.jsonPrimitive.content)
+            assertEquals("", param["LastCommentSeqNo"]!!.jsonPrimitive.content)
+
+            repo.getCommentsV2(qqSongThreadId(97773), 2, 20, data.cursor, CommentSortType.LATEST).first().getOrThrow()
+            val next = server.takeReq0()["param"]!!.jsonObject
+            assertEquals("1", next["PageNum"]!!.jsonPrimitive.content)
+            assertEquals("901", next["LastCommentSeqNo"]!!.jsonPrimitive.content)
         }
     }
 
     @Test
-    fun hotSortReturnsHotListWithoutPaging() = runBlocking {
+    fun hotSortRequestsHotList() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody(body))
-            val repo = QQAwareCommentRepository(FakeNetease(), QQCommentApi(server.url("/c").toString()))
+            server.enqueue(qqCommentListResponse(body))
+            val repo = QQAwareCommentRepository(FakeNetease(), anonymousQqCommentService(server))
 
-            val data = repo.getCommentsV2(qqSongThreadId(1), 1, 20, "0", CommentSortType.HOT).first().getOrThrow()
+            val data = repo.getCommentsV2(qqSongThreadId(1), 1, 20, "", CommentSortType.HOT).first().getOrThrow()
 
-            assertEquals(listOf("热评", "热评二"), data.comments.map { it.content })
             assertFalse(data.hasMore)
+            assertEquals("GetHotCommentList", server.takeReq0()["method"]!!.jsonPrimitive.content)
         }
     }
 
@@ -79,7 +91,7 @@ class QQAwareCommentRepositoryTest {
     fun unmatchedSongAndWriteOperationsFailWithoutNetwork() = runBlocking {
         MockWebServer().use { server ->
             val netease = FakeNetease()
-            val repo = QQAwareCommentRepository(netease, QQCommentApi(server.url("/c").toString()))
+            val repo = QQAwareCommentRepository(netease, anonymousQqCommentService(server))
 
             val unmatched = repo.getCommentsV2(qqSongThreadId(0), 1, 20, "0", CommentSortType.LATEST).first()
             assertEquals("未在 QQ 音乐找到这首歌的评论", unmatched.exceptionOrNull()?.message)
@@ -93,7 +105,7 @@ class QQAwareCommentRepositoryTest {
     @Test
     fun neteaseThreadsAreDelegated() = runBlocking {
         val netease = FakeNetease()
-        val repo = QQAwareCommentRepository(netease, QQCommentApi("http://127.0.0.1:1/unused"))
+        val repo = QQAwareCommentRepository(netease, anonymousQqCommentService(MockWebServer()))
 
         val data = repo.getCommentsV2("R_SO_4_1", 1, 20, "0", CommentSortType.RECOMMEND).first().getOrThrow()
 
@@ -105,7 +117,7 @@ class QQAwareCommentRepositoryTest {
     fun nonZeroCodeIsFailure() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"code":-1}"""))
-            val repo = QQAwareCommentRepository(FakeNetease(), QQCommentApi(server.url("/c").toString()))
+            val repo = QQAwareCommentRepository(FakeNetease(), anonymousQqCommentService(server))
 
             assertTrue(repo.getCommentsV2(qqSongThreadId(1), 1, 20, "0", CommentSortType.LATEST).first().isFailure)
         }

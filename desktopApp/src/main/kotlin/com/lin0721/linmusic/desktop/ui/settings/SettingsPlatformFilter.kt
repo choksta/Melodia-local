@@ -6,7 +6,7 @@ internal object SettingsPlatformFilter {
     private val onlineOnlyCategories = setOf(SettingsCategory.Source)
 
     private val onlineOnlyKeys = setOf(
-        "kugouPlatformEnabled", "kugouClientMode",
+        "kugouPlatformEnabled", "kugouClientMode", "qqPlatformEnabled",
         "autoPlayNext",
         "quality", "playbackQuality", "songMaxQuality",
         "downloadDir", "recognizeDownloads", "downloadLyrics", "downloadFallbackHighestQuality",

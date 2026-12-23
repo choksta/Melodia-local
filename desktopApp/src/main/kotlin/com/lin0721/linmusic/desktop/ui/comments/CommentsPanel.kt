@@ -36,6 +36,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.comment.presentation.commentViewerId
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.comment.data.CommentSortType
@@ -43,8 +44,10 @@ import com.lin0721.linmusic.core.comment.domain.CommentFloorState
 import com.lin0721.linmusic.core.comment.presentation.allComments
 import com.lin0721.linmusic.core.comment.ui.CommentsState
 import com.lin0721.linmusic.core.model.CommentItem
+import com.lin0721.linmusic.core.platform.PlatformMessages
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.theme.paneBackdrop
-import com.lin0721.linmusic.desktop.ui.artist.TabBar
+import com.lin0721.linmusic.desktop.ui.components.TabBar
 import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
 import com.lin0721.linmusic.desktop.ui.components.DialogButton
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
@@ -78,16 +81,16 @@ fun CommentsPanel(
     val composerState by host.composerState.collectAsState()
     val floorState by host.floorState.collectAsState()
     val userProfile by host.userProfile.collectAsState()
-    val kugouAccount by host.kugouAccount.collectAsState()
+    val platformAccounts by host.platformAccounts.collectAsState()
     var floorOwner by remember { mutableStateOf<CommentItem?>(null) }
     val successState = state as? CommentsState.Success
-    val isKugou = successState?.platform == com.lin0721.linmusic.core.source.MusicPlatform.KUGOU
-    val currentUserId = if (isKugou) kugouAccount?.uid else userProfile?.uid
+    val commentPlatform = successState?.platform ?: MusicPlatform.NETEASE
+    val currentUserId = commentViewerId(commentPlatform, userProfile?.uid, platformAccounts)
     val total = state.totalCount ?: 0
     var replyTarget by remember { mutableStateOf<CommentItem?>(null) }
     var deleteTarget by remember { mutableStateOf<CommentItem?>(null) }
     val focusRequester = remember { FocusRequester() }
-    val requireLogin = { navigator.showMessage(if (isKugou) AppI18n.current.playlist.toastLoginKugouFirst else AppI18n.current.playlist.toastLoginRequired) }
+    val requireLogin = { navigator.showMessage(PlatformMessages.loginPlatformFirstPlaylistToast(commentPlatform)) }
     // 面板撤掉时一并收起楼层，下次打开回到评论列表
     DisposableEffect(Unit) { onDispose { host.closeFloor() } }
     val startReply: (CommentItem) -> Unit = { comment ->
@@ -180,8 +183,7 @@ fun CommentsPanel(
                 currentUserId = currentUserId,
                 host = host,
                 onRequestDelete = { comment -> deleteTarget = comment },
-                canLike = successState?.canLike ?: true,
-                isKugou = isKugou,
+                commentsState = successState,
                 modifier = Modifier.paneBackdrop(DesktopColors.Pane).clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -256,8 +258,8 @@ private fun CommentList(
                     canLike = state.canLike,
                     onLike = { host.like(comment) },
                     onReply = if (state.readOnly || !state.canReply) null else ({ onReply(comment) }),
-                    onExpandFloor = if (state.readOnly || !state.supportsFloor) null else ({ onExpandFloor(comment) }),
-                    onDelete = if (state.canDelete && currentUserId != null && currentUserId > 0L && comment.user.userId == currentUserId) {
+                    onExpandFloor = if (!state.supportsFloor) null else ({ onExpandFloor(comment) }),
+                    onDelete = if (state.canDeleteComment(comment, currentUserId)) {
                         { onDelete(comment) }
                     } else null
                 )

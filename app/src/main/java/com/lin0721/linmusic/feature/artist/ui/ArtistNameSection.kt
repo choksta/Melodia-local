@@ -23,7 +23,7 @@ import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 
 // 顶占位透明高，用于显示出大图 Header，底部叠加歌手名与译名
 @Composable
-fun ArtistNameSection(artist: ArtistDetailInfo, progress: Float, tintColor: Color, isKugou: Boolean = false) {
+fun ArtistNameSection(artist: ArtistDetailInfo, progress: Float, tintColor: Color, platform: MusicPlatform = MusicPlatform.NETEASE) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -64,11 +64,11 @@ fun ArtistNameSection(artist: ArtistDetailInfo, progress: Float, tintColor: Colo
 
             Spacer(Modifier.height(6.dp))
 
-            // 显示歌手的译名与酷狗角标
+            // 显示歌手的译名与平台角标
             val chineseName = (artist.trans?.takeIf { it.isNotBlank() }
                 ?: artist.alias?.firstOrNull { it.isNotBlank() })?.takeIf { it != artist.name }
 
-            if (!chineseName.isNullOrBlank() || isKugou) {
+            if (!chineseName.isNullOrBlank() || platform != MusicPlatform.NETEASE) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!chineseName.isNullOrBlank()) {
                         Text(
@@ -78,7 +78,7 @@ fun ArtistNameSection(artist: ArtistDetailInfo, progress: Float, tintColor: Colo
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    if (isKugou) PlatformBadge(MusicPlatform.KUGOU, style = PlatformBadgeStyle.PILL)
+                    if (platform != MusicPlatform.NETEASE) PlatformBadge(platform, style = PlatformBadgeStyle.PILL)
                 }
             } else {
                 Spacer(Modifier.height(18.dp))

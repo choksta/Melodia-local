@@ -73,8 +73,8 @@ fun ProfileSidebar(
     onSelectGuest: () -> Unit,
     onDismiss: () -> Unit,
     onNavigateToProfile: (uid: Long) -> Unit,
-    canOpenKugouProfile: Boolean = false,
-    onNavigateToKugouProfile: () -> Unit = {},
+    canOpenPlatformProfile: Boolean = false,
+    onNavigateToPlatformProfile: (MusicPlatform) -> Unit = {},
     onNavigateToRecentPlay: () -> Unit,
     onNavigateToListenData: () -> Unit,
     onNavigateToCloud: () -> Unit,
@@ -135,8 +135,8 @@ fun ProfileSidebar(
             onSelectAccount = onSelectAccount,
             onSelectGuest = onSelectGuest,
             onNavigateToProfile = onNavigateToProfile,
-            canOpenKugouProfile = canOpenKugouProfile,
-            onNavigateToKugouProfile = onNavigateToKugouProfile
+            canOpenPlatformProfile = canOpenPlatformProfile,
+            onNavigateToPlatformProfile = onNavigateToPlatformProfile
         )
 
         Spacer(modifier = Modifier.height(MelodiaSpacing.sm))
@@ -218,8 +218,8 @@ private fun AccountCard(
     onSelectAccount: (StoredAccount) -> Unit,
     onSelectGuest: () -> Unit,
     onNavigateToProfile: (uid: Long) -> Unit,
-    canOpenKugouProfile: Boolean = false,
-    onNavigateToKugouProfile: () -> Unit = {}
+    canOpenPlatformProfile: Boolean = false,
+    onNavigateToPlatformProfile: (MusicPlatform) -> Unit = {}
 ) {
     var expanded by rememberSaveable(currentAccountId?.canonical, isLocalMode) { mutableStateOf(false) }
     val arrowRotation by animateFloatAsState(
@@ -242,7 +242,7 @@ private fun AccountCard(
     val subtitle = when {
         isLocalMode -> navStrings.sidebarTapToSwitchAccount
         current?.platform == MusicPlatform.NETEASE -> navStrings.sidebarViewProfile
-        current?.platform == MusicPlatform.KUGOU && canOpenKugouProfile -> navStrings.sidebarViewProfile
+        current?.platform != null && current.platform != MusicPlatform.NETEASE && canOpenPlatformProfile -> navStrings.sidebarViewProfile
         current != null -> PlatformBrand.fullName(current.platform, commonStrings)
         hasAccounts -> navStrings.sidebarTapToSwitchAccount
         else -> navStrings.sidebarTapToLogin
@@ -261,7 +261,7 @@ private fun AccountCard(
                 .pressable(MelodiaPress.Row) {
                     when {
                         current?.platform == MusicPlatform.NETEASE -> onNavigateToProfile(current.uid)
-                        current?.platform == MusicPlatform.KUGOU && canOpenKugouProfile -> onNavigateToKugouProfile()
+                        current?.platform != null && current.platform != MusicPlatform.NETEASE && canOpenPlatformProfile -> onNavigateToPlatformProfile(current.platform)
                         hasAccounts || isLocalMode -> expanded = !expanded
                         else -> onLogin()
                     }

@@ -76,6 +76,7 @@ class DesktopSettingsViewModel(
     val mediaKeysEnabled = desktopPreferences.mediaKeysEnabled.asState(true)
     val hotkeyMap = desktopPreferences.hotkeys.asState(HotkeyCombo.defaults)
     val renderBackend = desktopPreferences.renderBackend.asState(RenderBackend.AUTO)
+    val forceTransparentWindows = desktopPreferences.forceTransparentWindows.asState(false)
     val desktopLyricStyle = desktopPreferences.desktopLyricStyle.asState(DesktopPreferences.DEFAULT_DESKTOP_LYRIC_STYLE)
     val desktopLyricLocked = desktopPreferences.desktopLyricLocked.asState(false)
     val miniPlayerStyle = desktopPreferences.miniPlayerStyle.asState(MiniPlayerStyle.DEFAULT)
@@ -89,6 +90,7 @@ class DesktopSettingsViewModel(
         get() = hotkeys.usesSystemConfiguration
     val failedHotkeys: StateFlow<Set<HotkeyAction>> = hotkeys.failed
     val mediaSessionAvailable: StateFlow<Boolean> = mediaSession.available
+    val mediaSessionRequiresToggle: Boolean = mediaSession.requiresStandaloneMediaKeyToggle
 
     val autoStartUnavailableReason: String?
         get() = autoStart.unavailableReason
@@ -97,7 +99,7 @@ class DesktopSettingsViewModel(
     private val _autoStartEnabled = MutableStateFlow<Boolean?>(null)
     val autoStartEnabled: StateFlow<Boolean?> = _autoStartEnabled.asStateFlow()
 
-    private val _cacheUsage = MutableStateFlow(CacheUsage(0L, 0L, 0L, 0L))
+    private val _cacheUsage = MutableStateFlow(CacheUsage(0L, 0L, 0L, 0L, 0L))
     val cacheUsage: StateFlow<CacheUsage> = _cacheUsage.asStateFlow()
 
     val cacheDir: StateFlow<CacheDirState> = relocator.state.asState(relocator.stateFor(null))
@@ -143,6 +145,10 @@ class DesktopSettingsViewModel(
             desktopPreferences.saveRenderBackend(backend)
             _messages.tryEmit(AppI18n.current.desktop.renderBackendChangedToast)
         }
+    }
+
+    fun updateForceTransparentWindows(enabled: Boolean) {
+        viewModelScope.launch { desktopPreferences.saveForceTransparentWindows(enabled) }
     }
 
     fun updateDesktopLyricStyle(transform: (FloatingLyricStyle) -> FloatingLyricStyle) {

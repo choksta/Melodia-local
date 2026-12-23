@@ -1,9 +1,8 @@
 ﻿package com.lin0721.linmusic.core.kugou
 
-import com.lin0721.linmusic.core.AppEnvironment
 import com.lin0721.linmusic.core.auth.UserPreferences
-import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.network.AppError
+import com.lin0721.linmusic.core.network.platformHttpLoggingInterceptor
 import com.lin0721.linmusic.core.source.MusicPlatform
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -26,7 +25,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import okhttp3.logging.HttpLoggingInterceptor
 import java.io.IOException
 import java.net.Proxy
 import java.net.URLEncoder
@@ -59,7 +57,8 @@ data class KugouRequestOptions(
     val notSignature: Boolean = false,
     val binaryResponse: Boolean = false,
     val overrideAppId: Int? = null,
-    val overrideClientVer: Int? = null
+    val overrideClientVer: Int? = null,
+    val skipRiskVerify: Boolean = false
 )
 
 data class KugouRawResponse(
@@ -98,7 +97,8 @@ class KugouGatewayClient(
     private val deviceStore: KugouDeviceStore,
     private val userPreferences: UserPreferences,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
-    okHttpClient: OkHttpClient? = null
+    okHttpClient: OkHttpClient? = null,
+    private val riskVerifier: (suspend (KugouSsaChallenge) -> Boolean)? = null
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -109,17 +109,7 @@ class KugouGatewayClient(
 
     private val client: OkHttpClient = okHttpClient ?: OkHttpClient.Builder()
         .proxy(Proxy.NO_PROXY)
-        .addInterceptor(
-            HttpLoggingInterceptor { message -> AppLogger.d("KugouHttp", message) }.apply {
-                level = if (AppEnvironment.isDebug) {
-                    HttpLoggingInterceptor.Level.BASIC
-                } else {
-                    HttpLoggingInterceptor.Level.NONE
-                }
-                redactHeader("Cookie")
-                redactHeader("Set-Cookie")
-            }
-        )
+        .addInterceptor(platformHttpLoggingInterceptor("KugouHttp"))
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -127,6 +117,20 @@ class KugouGatewayClient(
 
     // 对照 KuGouMusicApi/util/request.js#createRequest
     suspend fun executeRequest(options: KugouRequestOptions): KugouRawResponse {
+        val response = executeRequestOnce(options)
+        val challenge = response.ssaChallenge
+        if (options.skipRiskVerify || challenge == null || riskVerifier == null) {
+            return response
+        }
+        val verified = runCatchingCancellable { riskVerifier.invoke(challenge) }.getOrDefault(false)
+        if (!verified) {
+            return response
+        }
+        // 验证通过后仅重放一次，重放结果再带 ssa-code 直接交由上层抛 KugouRiskException
+        return executeRequestOnce(options)
+    }
+
+    private suspend fun executeRequestOnce(options: KugouRequestOptions): KugouRawResponse {
         config.ensureModeSynced()
         val mode = config.mode
         val effectiveAppId = options.overrideAppId ?: mode.appid

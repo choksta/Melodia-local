@@ -164,4 +164,32 @@ class RenderSessionTest {
         assertTrue(RenderBackend.OPENGL in availableRenderBackends("Linux"))
         assertTrue(RenderBackend.SOFTWARE in availableRenderBackends("Linux"))
     }
+
+    @Test
+    fun synchronousLiveResizeEnablesPlatformPropertyWhenUnset() {
+        val macProps = mutableMapOf<String, String>()
+        applySynchronousLiveResize("Mac OS X", macProps::get, macProps::put)
+        assertEquals("true", macProps["skiko.rendering.macos.metalSynchronousLiveResize"])
+        assertNull(macProps["skiko.rendering.windows.direct3DSynchronousLiveResize"])
+
+        val winProps = mutableMapOf<String, String>()
+        applySynchronousLiveResize("Windows 11", winProps::get, winProps::put)
+        assertEquals("true", winProps["skiko.rendering.windows.direct3DSynchronousLiveResize"])
+        assertNull(winProps["skiko.rendering.macos.metalSynchronousLiveResize"])
+
+        val linuxProps = mutableMapOf<String, String>()
+        applySynchronousLiveResize("Linux", linuxProps::get, linuxProps::put)
+        assertTrue(linuxProps.isEmpty())
+    }
+
+    @Test
+    fun synchronousLiveResizeRespectsExplicitSystemProperty() {
+        val macProps = mutableMapOf("skiko.rendering.macos.metalSynchronousLiveResize" to "false")
+        applySynchronousLiveResize("Mac OS X", macProps::get, macProps::put)
+        assertEquals("false", macProps["skiko.rendering.macos.metalSynchronousLiveResize"])
+
+        val winProps = mutableMapOf("skiko.rendering.windows.direct3DSynchronousLiveResize" to "false")
+        applySynchronousLiveResize("Windows 10", winProps::get, winProps::put)
+        assertEquals("false", winProps["skiko.rendering.windows.direct3DSynchronousLiveResize"])
+    }
 }

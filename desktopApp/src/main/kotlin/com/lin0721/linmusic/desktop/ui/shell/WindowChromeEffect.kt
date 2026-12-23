@@ -5,10 +5,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowScope
+import androidx.compose.ui.window.WindowState
 import com.lin0721.linmusic.core.ui.theme.MelodiaPalette
 import com.lin0721.linmusic.desktop.platform.WindowEffects
 import com.lin0721.linmusic.desktop.ui.theme.WindowBorder
@@ -18,6 +21,37 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 
 private const val DISPLAYABLE_POLL_MS = 50L
+
+@Composable
+private fun rememberWindowStateRevision(window: java.awt.Window, effects: WindowEffects): Int {
+    var revision by remember(window, effects) { mutableIntStateOf(0) }
+    DisposableEffect(window, effects) {
+        val unregister = effects.observeWindowState(window) { revision++ }
+        onDispose { unregister() }
+    }
+    return revision
+}
+
+// 原生侧接管最大化/最小化时以平台真实状态为准，未接管时回退到 Compose WindowState
+@Composable
+internal fun WindowScope.rememberEffectiveMaximized(
+    windowState: WindowState,
+    effects: WindowEffects
+): Boolean {
+    val revision = rememberWindowStateRevision(window, effects)
+    val nativeMaximized = remember(window, effects, revision) { effects.isWindowMaximized(window) }
+    return nativeMaximized ?: (windowState.placement == WindowPlacement.Maximized)
+}
+
+@Composable
+internal fun WindowScope.rememberEffectiveMinimized(
+    windowState: WindowState,
+    effects: WindowEffects
+): Boolean {
+    val revision = rememberWindowStateRevision(window, effects)
+    val nativeMinimized = remember(window, effects, revision) { effects.isWindowMinimized(window) }
+    return nativeMinimized ?: windowState.isMinimized
+}
 
 // 主窗口的系统圆角与边框线；窗口未获焦点时强调色退为中性线
 @Composable

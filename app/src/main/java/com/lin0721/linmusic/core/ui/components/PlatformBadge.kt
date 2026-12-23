@@ -31,6 +31,7 @@ val LocalCurrentAccountPlatform = compositionLocalOf { MusicPlatform.NETEASE }
 internal fun MusicPlatform.localizedBadgeName(common: CommonStrings): String = when (this) {
     MusicPlatform.NETEASE -> common.platformNetease
     MusicPlatform.KUGOU -> common.platformKugou
+    MusicPlatform.QQ -> common.platformQq
     else -> badgeName
 }
 

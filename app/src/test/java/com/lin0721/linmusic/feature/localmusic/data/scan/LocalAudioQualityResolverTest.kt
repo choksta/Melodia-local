@@ -7,6 +7,7 @@ import com.lin0721.linmusic.feature.localmusic.domain.LocalTrackSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalAudioQualityResolverTest {
@@ -224,5 +225,50 @@ class LocalAudioQualityResolverTest {
             qualityLevel = null
         )
         assertEquals("lossless", fallbackLocalQualityLevel(entity.path, entity.location, entity.sizeBytes, entity.durationMs))
+    }
+
+    @Test
+    fun resolveLocalQualityLevelHandlesDsdMimeTypesWithoutExtension() {
+        assertEquals("dsf", resolveAudioExtension(null, "audio/x-dsf", "unknown_no_ext"))
+        assertEquals("dff", resolveAudioExtension(null, "audio/x-dff", null))
+        assertEquals("dsf", resolveAudioExtension(null, "audio/x-dsd", null))
+
+        var tagLibCalled = false
+        val xDsfHires = resolveLocalQualityLevel(
+            extension = "",
+            mimeType = "audio/x-dsf",
+            sizeBytes = 0L,
+            durationMs = 0L,
+            initialBitrateKbps = 5_644,
+            supportsRetrieverBitDepth = false,
+            probeTagLib = {
+                tagLibCalled = true
+                null
+            }
+        )
+        assertEquals("hires", xDsfHires)
+        assertTrue(tagLibCalled)
+
+        assertEquals(
+            "lossless",
+            resolveLocalQualityLevel(
+                extension = "",
+                mimeType = "audio/x-dff",
+                sizeBytes = 0L,
+                durationMs = 0L,
+                supportsRetrieverBitDepth = false
+            )
+        )
+        assertEquals(
+            "hires",
+            resolveLocalQualityLevel(
+                extension = "",
+                mimeType = "audio/x-dsd",
+                sizeBytes = 0L,
+                durationMs = 0L,
+                initialSampleRateHz = 2_822_400,
+                supportsRetrieverBitDepth = false
+            )
+        )
     }
 }

@@ -4,8 +4,9 @@ import com.lin0721.linmusic.core.dlna.DlnaCastTrack
 import com.lin0721.linmusic.core.dlna.DlnaMediaSource
 import com.lin0721.linmusic.core.dlna.DlnaQualityLadder
 import com.lin0721.linmusic.core.platform.UnifiedAudioQuality
+import com.lin0721.linmusic.core.platform.hasPublicFallback
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.player.QueueItem
-import com.lin0721.linmusic.core.source.MusicPlatform
 import java.io.File
 import java.net.URI
 
@@ -66,9 +67,12 @@ internal object DlnaQualityFallback {
         )
     }
 
-    fun isLocalOnlyTrack(item: QueueItem): Boolean {
+    fun isLocalOnlyTrack(
+        item: QueueItem,
+        routedToRepository: Boolean = item.effectivePlatform.let { it.usesPlatformRepository && !it.hasPublicFallback }
+    ): Boolean {
         if (!item.localUri.isNullOrBlank()) return true
-        if (item.effectivePlatform == MusicPlatform.KUGOU) return false
+        if (routedToRepository) return false
         return item.songId <= 0L && item.external == null
     }
 }

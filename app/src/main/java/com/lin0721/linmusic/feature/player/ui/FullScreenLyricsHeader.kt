@@ -29,6 +29,7 @@ import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.FullscreenExit
 import com.lin0721.linmusic.core.ui.icons.ChevronDown
 import com.lin0721.linmusic.core.ui.icons.MoreVert
+import com.lin0721.linmusic.core.ui.icons.Sparkle
 
 // 全屏歌词页顶部栏：折叠入口、歌曲标题与歌手、更多菜单，整行承载下拉关闭手势
 @Composable
@@ -39,7 +40,9 @@ fun FullScreenLyricsHeader(
     onMoreClick: () -> Unit,
     onDragDelta: (Float) -> Unit,
     onDragStart: () -> Unit,
-    onDragRelease: (Float) -> Unit
+    onDragRelease: (Float) -> Unit,
+    showAiGuide: Boolean = false,
+    onToggleAiGuide: (() -> Unit)? = null
 ) {
     val configuration = LocalConfiguration.current
     val isLandscapeOrWide = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE || configuration.screenWidthDp >= 600
@@ -94,6 +97,21 @@ fun FullScreenLyricsHeader(
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
+        if (onToggleAiGuide != null) {
+            MelodiaIconButton(onClick = onToggleAiGuide) {
+                Icon(
+                    imageVector = MelodiaIcons.Sparkle,
+                    contentDescription = S.player.aiGuide.buttonTitle,
+                    tint = if (showAiGuide) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+        }
         MelodiaIconButton(onClick = onMoreClick) {
             Icon(
                 imageVector = MelodiaIcons.MoreVert,

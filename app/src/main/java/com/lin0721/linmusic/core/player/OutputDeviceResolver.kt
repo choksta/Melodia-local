@@ -55,18 +55,18 @@ private fun fallbackOutputDeviceTypeName(type: Int): String? {
     }
 }
 
-// 解析当前媒体输出设备名称；拿不到时返回 null
-internal fun resolveCurrentMediaOutputDeviceName(
+// 解析当前媒体输出设备；拿不到时返回 null
+internal fun resolveCurrentMediaOutputDevice(
     audioManager: AudioManager?,
     preferredDeviceId: Int?
-): String? {
+): AudioDeviceInfo? {
     if (audioManager == null) return null
     return runCatching {
         val allOutputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val explicit = preferredDeviceId?.takeIf { it != -1 }?.let { id ->
             allOutputs.firstOrNull { it.id == id }
         }
-        val activeDevice = explicit ?: run {
+        explicit ?: run {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val attrs = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -80,9 +80,16 @@ internal fun resolveCurrentMediaOutputDeviceName(
             val relevant = allOutputs.filter { it.type in RELEVANT_OUTPUT_DEVICE_TYPES }
             val effectiveId = resolveEffectiveDeviceId(relevant, preferredDeviceId)
             relevant.firstOrNull { it.id == effectiveId }
-        } ?: return@runCatching null
-
-        activeDevice.productName?.toString()?.takeIf { it.isNotBlank() && it != "?" }
-            ?: fallbackOutputDeviceTypeName(activeDevice.type)
+        }
     }.getOrNull()
+}
+
+// 解析当前媒体输出设备名称；拿不到时返回 null
+internal fun resolveCurrentMediaOutputDeviceName(
+    audioManager: AudioManager?,
+    preferredDeviceId: Int?
+): String? {
+    val activeDevice = resolveCurrentMediaOutputDevice(audioManager, preferredDeviceId) ?: return null
+    return activeDevice.productName?.toString()?.takeIf { it.isNotBlank() && it != "?" }
+        ?: fallbackOutputDeviceTypeName(activeDevice.type)
 }

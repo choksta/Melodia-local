@@ -44,6 +44,8 @@ import com.lin0721.linmusic.feature.localmusic.ui.playlist.LocalPlaylistsScreen
 import com.lin0721.linmusic.feature.localmusic.ui.songs.LocalSongsScreen
 import com.lin0721.linmusic.feature.localmusic.ui.tageditor.LocalTagEditorScreen
 import com.lin0721.linmusic.feature.profile.ui.FollowListMode
+import com.lin0721.linmusic.feature.profile.ui.PlatformProfileScreen
+import com.lin0721.linmusic.feature.profile.ui.ProfileScreen
 
 // ────────────────────────────────────────────────────────────────────────────
 // 六个主屏幕之间的切换动画与路由分发
@@ -66,7 +68,7 @@ fun MelodiaNavHost(
     onNavigateToArtistEntity: (entityId: String) -> Unit = {},
     onNavigateToRadio: (Long) -> Unit,
     onNavigateToPlaylistCategory: (String) -> Unit,
-    onNavigateToKugouCategory: (Int, String, Int, String, Int) -> Unit = { _, _, _, _, _ -> },
+    onNavigateToPlatformCategory: (MusicPlatform, Int, String, Int, String, Int) -> Unit = { _, _, _, _, _, _ -> },
     onNavigateToProfile: (Long) -> Unit,
     onNavigateToFollowList: (Long, FollowListMode) -> Unit,
     onNavigateToPrivateChat: (Long) -> Unit,
@@ -101,7 +103,7 @@ fun MelodiaNavHost(
     }
     val userProfile by homeViewModel.userProfile.collectAsStateWithLifecycle()
     val browsePlatform by homeViewModel.browsePlatform.collectAsStateWithLifecycle()
-    val isKugouEnabled by homeViewModel.isKugouEnabled.collectAsStateWithLifecycle()
+    val enabledPlatforms by homeViewModel.enabledPlatforms.collectAsStateWithLifecycle()
     val saveableStateHolder = rememberSaveableStateHolder()
     val frameStores = viewModel<NavFrameStores>()
     val scope = rememberCoroutineScope()
@@ -177,7 +179,7 @@ fun MelodiaNavHost(
                             onPodcastToplistClick = { onNavigateToScreen(Screen.PodcastToplist) },
                             onPodcastCategoryClick = { id, name -> onNavigateToScreen(Screen.PodcastCategory(id, name)) },
                             onStyleClick = { id, name -> onNavigateToScreen(Screen.Style(id, name)) },
-                            onKugouCategoryClick = onNavigateToKugouCategory,
+                            onPlatformCategoryClick = onNavigateToPlatformCategory,
                             onDailyRecommendClick = { onNavigateToScreen(Screen.DailyRecommend) },
                             onSearchClick = onNavigateToSearch,
                             onCloudClick = { onNavigateToScreen(Screen.Cloud) },
@@ -215,7 +217,9 @@ fun MelodiaNavHost(
                         onOpenRecognition = onOpenRecognition,
                         onNavigateToPrivateChat = onNavigateToPrivateChat,
                         onPlaylistEntityClick = onNavigateToPlaylistEntity,
-                        onArtistEntityClick = onNavigateToArtistEntity
+                        onArtistEntityClick = onNavigateToArtistEntity,
+                        onLocalAlbumClick = localMusicNavigation.openAlbum,
+                        onLocalArtistClick = localMusicNavigation.openArtist
                     )
                 }
                 is Screen.Library -> {
@@ -246,6 +250,18 @@ fun MelodiaNavHost(
                 is Screen.LocalTagEditor -> LocalTagEditorScreen(trackUri = screen.uri, navigation = localMusicNavigation)
                 is Screen.Settings -> {
                     com.lin0721.linmusic.feature.settings.ui.SettingsScreen(
+                        onBack = onBack,
+                        onOpenEqualizer = { onNavigateToScreen(Screen.Equalizer) },
+                        onOpenAiGuideSettings = { onNavigateToScreen(Screen.AiGuideSettings) }
+                    )
+                }
+                is Screen.Equalizer -> {
+                    com.lin0721.linmusic.feature.settings.ui.EqualizerScreen(
+                        onBack = onBack
+                    )
+                }
+                is Screen.AiGuideSettings -> {
+                    com.lin0721.linmusic.feature.settings.ui.AiGuideSettingsScreen(
                         onBack = onBack
                     )
                 }
@@ -323,7 +339,12 @@ fun MelodiaNavHost(
                     )
                 }
                 is Screen.Cloud -> {
-                    com.lin0721.linmusic.feature.cloud.ui.CloudScreen(onBack = onBack)
+                    com.lin0721.linmusic.feature.cloud.ui.CloudScreen(
+                        onBack = onBack,
+                        onArtistClick = onNavigateToArtist,
+                        onAlbumClick = { id -> onNavigateToPlaylist(id, true) },
+                        onNavigateToPrivateChat = onNavigateToPrivateChat
+                    )
                 }
                 is Screen.Downloads -> {
                     val browsePlatform by homeViewModel.browsePlatform.collectAsStateWithLifecycle()
@@ -353,15 +374,18 @@ fun MelodiaNavHost(
                     )
                 }
                 is Screen.MyProfile -> {
-                    if (browsePlatform == com.lin0721.linmusic.core.source.MusicPlatform.KUGOU && isKugouEnabled) {
-                        com.lin0721.linmusic.feature.profile.ui.KugouProfileScreen(
+                    if (browsePlatform != MusicPlatform.NETEASE && browsePlatform != MusicPlatform.LOCAL &&
+                        browsePlatform in enabledPlatforms
+                    ) {
+                        PlatformProfileScreen(
+                            platform = browsePlatform,
                             onBack = onBack,
                             onPlaylistEntityClick = { entityId -> onNavigateToPlaylistEntity(entityId, false) }
                         )
                     } else {
                         val profile = userProfile
                         if (profile != null) {
-                            com.lin0721.linmusic.feature.profile.ui.ProfileScreen(
+                            ProfileScreen(
                                 uid = profile.uid,
                                 onBack = onBack,
                                 onNavigateToFollowList = onNavigateToFollowList,
@@ -376,8 +400,17 @@ fun MelodiaNavHost(
                         }
                     }
                 }
+                is Screen.PlatformProfile -> {
+                    val targetPlatform = MusicPlatform.fromKey(screen.platformKey) ?: MusicPlatform.KUGOU
+                    PlatformProfileScreen(
+                        platform = targetPlatform,
+                        onBack = onBack,
+                        onPlaylistEntityClick = { entityId -> onNavigateToPlaylistEntity(entityId, false) }
+                    )
+                }
                 is Screen.KugouProfile -> {
-                    com.lin0721.linmusic.feature.profile.ui.KugouProfileScreen(
+                    PlatformProfileScreen(
+                        platform = MusicPlatform.KUGOU,
                         onBack = onBack,
                         onPlaylistEntityClick = { entityId -> onNavigateToPlaylistEntity(entityId, false) }
                     )
@@ -389,8 +422,9 @@ fun MelodiaNavHost(
                         onPlaylistClick = { id -> onNavigateToPlaylist(id, false) }
                     )
                 }
-                is Screen.KugouCategory -> {
-                    com.lin0721.linmusic.feature.music.ui.KugouCategoryScreen(
+                is Screen.PlatformCategory -> {
+                    com.lin0721.linmusic.feature.music.ui.PlatformCategoryScreen(
+                        platform = screen.platform,
                         parentCategoryId = screen.parentCategoryId,
                         parentCategoryName = screen.parentCategoryName,
                         initialCategoryId = screen.categoryId,

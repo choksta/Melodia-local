@@ -75,8 +75,13 @@ fun HomeTabPills(
     browsePlatform: MusicPlatform = MusicPlatform.NETEASE
 ) {
     val capabilities = PlatformCapabilities.of(browsePlatform)
-    val isKugouMode = browsePlatform == MusicPlatform.KUGOU
-    val secondaryTarget = browsePlatform != MusicPlatform.LOCAL && selectedTab == HOME_TAB_MUSIC
+    val isExternalPlatform = browsePlatform != MusicPlatform.NETEASE && browsePlatform != MusicPlatform.LOCAL
+    val showSecondaryPill = when {
+        browsePlatform == MusicPlatform.LOCAL -> false
+        isExternalPlatform -> capabilities.supportsFollowNewWorks
+        else -> true
+    }
+    val secondaryTarget = showSecondaryPill && selectedTab == HOME_TAB_MUSIC
     var secondaryMounted by remember { mutableStateOf(secondaryTarget) }
     var secondaryVisible by remember { mutableStateOf(secondaryTarget) }
 
@@ -96,7 +101,7 @@ fun HomeTabPills(
     Row(modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (browsePlatform != MusicPlatform.LOCAL) {
             val labels = when {
-                isKugouMode -> listOf(S.home.discoverTitle, S.home.filterMusic)
+                isExternalPlatform -> listOf(S.home.discoverTitle, S.home.filterMusic)
                 capabilities.supportsPodcast -> HomeTabLabels
                 else -> HomeTabLabels.take(2)
             }
@@ -122,7 +127,7 @@ fun HomeTabPills(
                         modifier = Modifier.overlapStart(PillRadius)
                     ) {
                         HomePill(
-                            text = if (isKugouMode) S.home.filterFollowNew else S.home.filterLatest,
+                            text = if (isExternalPlatform) S.home.filterFollowNew else S.home.filterLatest,
                             selected = newWorksSelected,
                             onClick = onNewWorksSelect,
                             shape = JoinEndShape,

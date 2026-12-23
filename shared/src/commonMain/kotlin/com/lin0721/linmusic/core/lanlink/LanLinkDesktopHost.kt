@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.core.lanlink
 
+import com.lin0721.linmusic.core.aiguide.AiGuideRepository
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.strings.ConnectivityStrings
@@ -49,6 +50,7 @@ class LanLinkDesktopHost(
     private val playlistExternalTrackStore: PlaylistExternalTrackStore,
     private val userPreferences: UserPreferences,
     private val deviceNameProvider: () -> String,
+    private val aiGuideRepository: AiGuideRepository? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : LanLinkTransport {
     private val pairingManager = PairingSessionManager()
@@ -605,6 +607,7 @@ class LanLinkDesktopHost(
         store = playlistExternalTrackStore,
         userPreferences = userPreferences,
         peerProtocolVersion = peerProtocolVersion,
+        aiGuideRepository = aiGuideRepository,
         onUnpairedByPeer = {
             lanLinkPreferences.removePairedDevice(peerDeviceId)
             _messages.tryEmit(AppI18n.current.connectivity.lanLinkPeerUnpaired(peerDeviceName))

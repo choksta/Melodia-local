@@ -50,7 +50,8 @@ data class DownloadTaskMeta(
     val isPodcast: Boolean = false,
     val radioId: Long = 0L,
     // P2 酷狗补充元数据
-    val kugouMeta: KugouTrackMeta? = null
+    val kugouMeta: KugouTrackMeta? = null,
+    val cloudFileId: Long? = null
 ) {
     // 排队顺序，越小越先下载
     val queueOrder: Long get() = if (sortOrder != 0L) sortOrder else createdAt
@@ -68,7 +69,8 @@ data class DownloadTaskMeta(
         trackId = trackId,
         kugouMeta = kugouMeta,
         isPodcast = isPodcast,
-        radioId = radioId
+        radioId = radioId,
+        cloudFileId = cloudFileId
     )
 }
 

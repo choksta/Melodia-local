@@ -20,8 +20,19 @@ data class SongPlaybackInfo(
     val loudness: TrackLoudness? = null,
     // 播放来源类别与社区音源插件名，来源未知时为空
     val source: PlaybackSourceKind? = null,
-    val sourceName: String? = null
-)
+    val sourceName: String? = null,
+    // 直链指向加密文件时须用 ekey 解密；ekey 不得写日志或持久化
+    val encrypted: Boolean = false,
+    val ekey: String? = null,
+    // 仅加密结果有值：文件总大小与去掉尾部附加数据后的音频长度
+    val encryptedFileSize: Long? = null,
+    val audioLength: Long? = null
+) {
+    override fun toString(): String =
+        "SongPlaybackInfo(url=$url, isFreeTrial=$isFreeTrial, level=$level, trialFallback=$trialFallback, " +
+            "loudness=$loudness, source=$source, sourceName=$sourceName, encrypted=$encrypted, " +
+            "ekey=${ekey?.let { "***" }}, encryptedFileSize=$encryptedFileSize, audioLength=$audioLength)"
+}
 
 // 播放引擎数据仓储（core 共享能力，服务于 PlayerManager/FloatingLyricService 及多个域的推荐入口）
 interface PlaybackRepository {

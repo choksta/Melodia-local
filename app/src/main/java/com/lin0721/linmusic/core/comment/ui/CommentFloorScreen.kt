@@ -50,6 +50,7 @@ import com.lin0721.linmusic.core.ui.icons.ArrowBack
 @Composable
 fun CommentFloorScreen(
     floorState: CommentFloorState,
+    commentsState: CommentsState.Success?,
     currentUserId: Long?,
     composerState: CommentComposerState,
     onBack: () -> Unit,
@@ -66,6 +67,11 @@ fun CommentFloorScreen(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val c = S.social.comment
+    val allowReply = commentsState?.canReply != false
+    fun deleteAction(comment: CommentItem): (() -> Unit)? =
+        if (commentsState?.canDeleteComment(comment, currentUserId) == true) {
+            { onDeleteClick(comment) }
+        } else null
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -141,6 +147,7 @@ fun CommentFloorScreen(
                         CommentRowItem(
                             comment = floorState.ownerComment,
                             isLikeClickable = isLikeClickable,
+                            allowReply = allowReply,
                             onLikeClick = { onLikeClick(floorState.ownerComment) },
                             onUserClick = onUserClick,
                             onReplyClick = {
@@ -152,9 +159,7 @@ fun CommentFloorScreen(
                                     focusRequester.requestFocus()
                                 }
                             },
-                            onDeleteClick = if (currentUserId != null && currentUserId > 0L && floorState.ownerComment.user.userId == currentUserId) {
-                                { onDeleteClick(floorState.ownerComment) }
-                            } else null
+                            onDeleteClick = deleteAction(floorState.ownerComment)
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = MelodiaSpacing.sm),
@@ -171,6 +176,7 @@ fun CommentFloorScreen(
                         CommentRowItem(
                             comment = reply,
                             isLikeClickable = isLikeClickable,
+                            allowReply = allowReply,
                             onLikeClick = { onLikeClick(reply) },
                             onUserClick = onUserClick,
                             onReplyClick = {
@@ -182,9 +188,7 @@ fun CommentFloorScreen(
                                     focusRequester.requestFocus()
                                 }
                             },
-                            onDeleteClick = if (currentUserId != null && currentUserId > 0L && reply.user.userId == currentUserId) {
-                                { onDeleteClick(reply) }
-                            } else null
+                            onDeleteClick = deleteAction(reply)
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = MelodiaSpacing.sm),
@@ -212,7 +216,7 @@ fun CommentFloorScreen(
                     }
                 }
 
-                CommentInputBar(
+                if (commentsState?.readOnly != true) CommentInputBar(
                     replyTarget = replyTarget,
                     composerState = composerState,
                     focusRequester = focusRequester,

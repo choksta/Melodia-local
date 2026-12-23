@@ -8,7 +8,9 @@ fun resolveCurrentPlatformAvatarUrl(
     neteaseAvatarUrl: String?,
     kugouAvatarUrl: String?,
     isKugouEnabled: Boolean = true,
-    neteaseSizeParam: String? = null
+    neteaseSizeParam: String? = null,
+    qqAvatarUrl: String? = null,
+    isQqEnabled: Boolean = false
 ): String? = when (currentPlatform) {
     MusicPlatform.NETEASE -> neteaseAvatarUrl
         ?.trim()
@@ -19,6 +21,11 @@ fun resolveCurrentPlatformAvatarUrl(
         }
     MusicPlatform.KUGOU -> if (isKugouEnabled) {
         kugouAvatarUrl?.trim()?.takeIf { it.isNotEmpty() }
+    } else {
+        null
+    }
+    MusicPlatform.QQ -> if (isQqEnabled) {
+        qqAvatarUrl?.trim()?.takeIf { it.isNotEmpty() }
     } else {
         null
     }

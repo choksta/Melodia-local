@@ -250,7 +250,7 @@ fun CommentRowItem(
     modifier: Modifier = Modifier,
     contentMaxLines: Int = Int.MAX_VALUE,
     isLikeClickable: Boolean = true,
-    // 只读评论（QQ 音乐）不能回复，也没有楼层
+    // 只读评论不能回复，楼层入口另看 supportsFloor
     allowReply: Boolean = true,
     supportsFloor: Boolean = allowReply,
     onLikeClick: () -> Unit = {},

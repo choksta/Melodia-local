@@ -29,6 +29,7 @@ import com.lin0721.linmusic.core.ui.theme.LocalUiMotion
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.theme.PlayerBackdropPalette
 import com.lin0721.linmusic.core.ui.theme.uiTween
+import com.lin0721.linmusic.feature.player.presentation.hasDisplayableLyrics
 
 private const val EDIT_CARDS_KEY = "edit_cards"
 
@@ -39,14 +40,17 @@ internal data class VisibleInfoCards(val cards: List<FullPlayerCard>, val allSet
 internal fun visibleInfoCards(
     songState: PlayerSongDetailState,
     commentsState: CommentsState,
-    cardLayout: List<FullPlayerCardSetting>
+    cardLayout: List<FullPlayerCardSetting>,
+    aiGuideAvailable: Boolean = false
 ): VisibleInfoCards {
-    val lyrics = songState.lyrics
-    val isPureMusic = lyrics.size == 1 && lyrics[0].text == "纯音乐"
-
     // 每格 (是否已出结论, 结论是否要展示)
     fun slotState(card: FullPlayerCard): Pair<Boolean, Boolean> = when (card) {
-        FullPlayerCard.LYRICS -> Pair(!songState.isLyricsLoading, lyrics.isNotEmpty() && !isPureMusic)
+        FullPlayerCard.LYRICS -> {
+            val hasLyrics = hasDisplayableLyrics(songState.lyrics)
+            // 导听要等全部歌词来源结束才顶替歌词卡，避免歌词晚到时先闪出导听
+            val settled = !songState.isLyricsLoading && (hasLyrics || !aiGuideAvailable || !songState.isMiniLyricLoading)
+            Pair(settled, hasLyrics || aiGuideAvailable)
+        }
         FullPlayerCard.COMMENTS_PREVIEW -> Pair(commentsState !is CommentsState.Loading, true)
         FullPlayerCard.SONG_DETAIL -> Pair(!songState.isSongWikiLoading, songState.songWiki != null)
         FullPlayerCard.MUSIC_MEMORY -> Pair(!songState.isSongWikiLoading, songState.songWiki?.musicMemory != null)
@@ -77,6 +81,7 @@ fun LazyListScope.fullPlayerInfoSection(
     commentsState: CommentsState,
     currentLyricIndex: Int,
     animateLyricsMesh: Boolean,
+    showLyricsCardTranslation: Boolean = true,
     cardLayout: List<FullPlayerCardSetting>,
     // 含插件卡片的完整顺序
     cardEntries: List<PlayerCardEntry>,
@@ -87,9 +92,15 @@ fun LazyListScope.fullPlayerInfoSection(
     onArtistClick: (Long) -> Unit,
     onEditCardsClick: () -> Unit,
     onAlbumClick: (Long) -> Unit = {},
-    onSelectArtist: (Int) -> Unit = {}
+    onSelectArtist: (Int) -> Unit = {},
+    aiGuideAvailable: Boolean = false,
+    aiGuideViewModel: AiGuideViewModel? = null,
+    showAiGuideInCard: Boolean = false,
+    onToggleAiGuideInCard: (() -> Unit)? = null,
+    onOpenFullScreenAiGuide: () -> Unit = onOpenFullScreenLyrics,
+    onOpenAiGuideSettings: () -> Unit = {}
 ) {
-    val visible = visibleInfoCards(songState, commentsState, cardLayout)
+    val visible = visibleInfoCards(songState, commentsState, cardLayout, aiGuideAvailable = aiGuideAvailable)
     for (entry in PlayerCardEntries.ordered(cardEntries, visible.cards, visible.allSettled)) {
         val card = entry.card
         if (card == null) {
@@ -105,13 +116,20 @@ fun LazyListScope.fullPlayerInfoSection(
                     commentsState = commentsState,
                     currentLyricIndex = currentLyricIndex,
                     animateLyricsMesh = animateLyricsMesh,
+                    showLyricsCardTranslation = showLyricsCardTranslation,
                     onOpenFullScreenLyrics = onOpenFullScreenLyrics,
                     onCommentsClick = onCommentsClick,
                     onRetryComments = onRetryComments,
                     onFollowArtistClick = onFollowArtistClick,
                     onArtistClick = onArtistClick,
                     onAlbumClick = onAlbumClick,
-                    onSelectArtist = onSelectArtist
+                    onSelectArtist = onSelectArtist,
+                    aiGuideAvailable = aiGuideAvailable,
+                    aiGuideViewModel = aiGuideViewModel,
+                    showAiGuideInCard = showAiGuideInCard,
+                    onToggleAiGuideInCard = onToggleAiGuideInCard,
+                    onOpenFullScreenAiGuide = onOpenFullScreenAiGuide,
+                    onOpenAiGuideSettings = onOpenAiGuideSettings
                 )
             }
         }
@@ -135,7 +153,7 @@ fun LazyListScope.fullPlayerInfoGrid(
     onSelectArtist: (Int) -> Unit,
     onEditCardsClick: () -> Unit
 ) {
-    val visible = visibleInfoCards(songState, commentsState, cardLayout)
+    val visible = visibleInfoCards(songState, commentsState, cardLayout, aiGuideAvailable = false)
     val cards = visible.cards - FullPlayerCard.LYRICS
     val pairedCards = listOf(FullPlayerCard.ABOUT_ARTIST, FullPlayerCard.SONG_DETAIL)
     val rows = buildList {
@@ -223,27 +241,51 @@ private fun FullPlayerInfoCard(
     commentsState: CommentsState,
     currentLyricIndex: Int,
     animateLyricsMesh: Boolean,
+    showLyricsCardTranslation: Boolean = true,
     onOpenFullScreenLyrics: () -> Unit,
     onCommentsClick: () -> Unit,
     onRetryComments: () -> Unit,
     onFollowArtistClick: (Long?) -> Unit,
     onArtistClick: (Long) -> Unit,
     onAlbumClick: (Long) -> Unit,
-    onSelectArtist: (Int) -> Unit
+    onSelectArtist: (Int) -> Unit,
+    aiGuideAvailable: Boolean = false,
+    aiGuideViewModel: AiGuideViewModel? = null,
+    showAiGuideInCard: Boolean = false,
+    onToggleAiGuideInCard: (() -> Unit)? = null,
+    onOpenFullScreenAiGuide: () -> Unit = onOpenFullScreenLyrics,
+    onOpenAiGuideSettings: () -> Unit = {}
 ) {
     when (card) {
         // 歌词卡在浅色页面里保持有色底白字
         FullPlayerCard.LYRICS -> ImmersiveTheme(colors.base) {
-            LyricsCard(
-                lyrics = songState.lyrics,
-                currentIndex = currentLyricIndex,
-                isLoading = false,
-                base = colors.base,
-                animateMesh = animateLyricsMesh,
-                isAmll = songState.lyricsSource == LyricsSource.AMLL,
-                isQrc = (songState.lyricsSource == LyricsSource.QQ || songState.lyricsSource == LyricsSource.KUGOU) && songState.lyrics.any { it.words.isNotEmpty() },
-                onOpenFullScreen = onOpenFullScreenLyrics
-            )
+            val hasLyrics = hasDisplayableLyrics(songState.lyrics)
+            if (!hasLyrics && aiGuideAvailable && aiGuideViewModel != null) {
+                AiGuideCard(
+                    base = colors.base,
+                    animateMesh = animateLyricsMesh,
+                    viewModel = aiGuideViewModel,
+                    onViewFull = onOpenFullScreenAiGuide,
+                    onOpenSettings = onOpenAiGuideSettings
+                )
+            } else {
+                LyricsCard(
+                    lyrics = songState.lyrics,
+                    currentIndex = currentLyricIndex,
+                    isLoading = false,
+                    base = colors.base,
+                    animateMesh = animateLyricsMesh,
+                    isAmll = songState.lyricsSource == LyricsSource.AMLL,
+                    isQrc = (songState.lyricsSource == LyricsSource.QQ || songState.lyricsSource == LyricsSource.KUGOU) && songState.lyrics.any { it.words.isNotEmpty() },
+                    showTranslation = showLyricsCardTranslation,
+                    onOpenFullScreen = onOpenFullScreenLyrics,
+                    aiGuideViewModel = if (aiGuideAvailable) aiGuideViewModel else null,
+                    showAiGuide = aiGuideAvailable && showAiGuideInCard,
+                    onToggleAiGuide = if (aiGuideAvailable && hasLyrics) onToggleAiGuideInCard else null,
+                    onOpenFullScreenAiGuide = onOpenFullScreenAiGuide,
+                    onOpenAiGuideSettings = onOpenAiGuideSettings
+                )
+            }
         }
         FullPlayerCard.COMMENTS_PREVIEW -> CommentsPreviewCard(
             commentsState = commentsState,

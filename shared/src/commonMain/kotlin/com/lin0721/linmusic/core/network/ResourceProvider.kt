@@ -7,6 +7,7 @@ enum class AppString {
     ErrorUnauthorized,
     ErrorParse,
     ErrorBizDefault,
+    ErrorKugouVerifyRequired,
 }
 
 // 供无法直接持有平台上下文的 ViewModel 解析文案

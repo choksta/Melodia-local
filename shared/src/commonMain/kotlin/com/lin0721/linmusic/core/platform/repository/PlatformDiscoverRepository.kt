@@ -4,6 +4,7 @@ import com.lin0721.linmusic.core.kugou.runCatchingCancellable
 
 import com.lin0721.linmusic.core.kugou.KugouDiscoverService
 import com.lin0721.linmusic.core.platform.AlbumId
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedAlbum
@@ -21,6 +22,7 @@ import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -595,18 +597,17 @@ class KugouPlatformDiscoverRepository(
     }
 }
 
-// 跨平台发现路由器：kugouPlatformEnabled 关闭时自动回退网易并跳过酷狗请求
+// 跨平台发现路由器：目标平台关闭或未注册时自动回退网易并跳过请求
 class PlatformDiscoverRouter(
-    private val netease: PlatformDiscoverRepository,
-    private val kugou: PlatformDiscoverRepository,
-    private val isKugouEnabled: suspend () -> Boolean = { true }
+    private val repositories: Map<MusicPlatform, PlatformDiscoverRepository>,
+    private val enablement: PlatformEnablement = PlatformEnablement.AlwaysEnabled
 ) : PlatformDiscoverRepository {
 
     suspend fun resolveBrowsePlatform(requested: MusicPlatform): MusicPlatform =
-        when (requested) {
-            MusicPlatform.KUGOU -> if (isKugouEnabled()) MusicPlatform.KUGOU else MusicPlatform.NETEASE
-            MusicPlatform.NETEASE -> MusicPlatform.NETEASE
-            else -> MusicPlatform.NETEASE
+        if (requested != MusicPlatform.NETEASE && repositories.containsKey(requested) && enablement.isEnabled(requested)) {
+            requested
+        } else {
+            MusicPlatform.NETEASE
         }
 
     override fun getDailyRecommendSongs(platform: MusicPlatform): Flow<Result<List<UnifiedDailySong>>> =
@@ -622,16 +623,19 @@ class PlatformDiscoverRouter(
         platform: MusicPlatform,
         track: UnifiedTrack,
         playedSeconds: Long
-    ): Flow<Result<Unit>> = when (platform) {
-        MusicPlatform.KUGOU -> flow {
-            if (!isKugouEnabled()) {
-                emit(Result.success(Unit))
-            } else {
-                emit(kugou.trashFmSong(MusicPlatform.KUGOU, track, playedSeconds).first())
+    ): Flow<Result<Unit>> {
+        val repo = repositories[platform] ?: return flowOf(Result.success(Unit))
+        return if (platform == MusicPlatform.NETEASE) {
+            repo.trashFmSong(platform, track, playedSeconds)
+        } else {
+            flow {
+                if (!enablement.isEnabled(platform)) {
+                    emit(Result.success(Unit))
+                } else {
+                    emitAll(repo.trashFmSong(platform, track, playedSeconds))
+                }
             }
         }
-        MusicPlatform.NETEASE -> netease.trashFmSong(MusicPlatform.NETEASE, track, playedSeconds)
-        else -> flowOf(Result.success(Unit))
     }
 
     override fun getRecommendedPlaylists(
@@ -664,16 +668,21 @@ class PlatformDiscoverRouter(
         rank: UnifiedRank,
         page: Int,
         pageSize: Int
-    ): Flow<Result<UnifiedRankTracksPage>> = when (rank.platform) {
-        MusicPlatform.NETEASE -> netease.getRankTracks(rank, page, pageSize)
-        MusicPlatform.KUGOU -> flow {
-            if (!isKugouEnabled()) {
-                emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
-            } else {
-                emit(kugou.getRankTracks(rank, page, pageSize).first())
+    ): Flow<Result<UnifiedRankTracksPage>> {
+        val platform = rank.platform
+        val repo = repositories[platform]
+            ?: return flowOf(Result.failure(UnsupportedOperationException("暂不支持该平台榜单: ${platform.key}")))
+        return if (platform == MusicPlatform.NETEASE) {
+            repo.getRankTracks(rank, page, pageSize)
+        } else {
+            flow {
+                if (!enablement.isEnabled(platform)) {
+                    emit(Result.failure(IllegalStateException("${platform.displayName}平台已关闭")))
+                } else {
+                    emitAll(repo.getRankTracks(rank, page, pageSize))
+                }
             }
         }
-        else -> flowOf(Result.failure(UnsupportedOperationException("暂不支持该平台榜单: ${rank.platform.key}")))
     }
 
     override fun getDiscoverFeed(
@@ -687,7 +696,12 @@ class PlatformDiscoverRouter(
         call: (PlatformDiscoverRepository, MusicPlatform) -> Flow<Result<T>>
     ): Flow<Result<T>> = flow {
         val target = resolveBrowsePlatform(requested)
-        val repo = if (target == MusicPlatform.KUGOU) kugou else netease
-        emit(call(repo, target).first())
+        val repo = repositories[target]
+            ?: repositories[MusicPlatform.NETEASE]
+            ?: run {
+                emit(Result.failure(UnsupportedOperationException("暂不支持该平台发现: ${target.key}")))
+                return@flow
+            }
+        emitAll(call(repo, target))
     }
 }

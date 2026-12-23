@@ -11,7 +11,10 @@ import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.platform.AccountId
+import com.lin0721.linmusic.core.platform.ExternalBrowsablePlatforms
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRouter
@@ -53,7 +56,8 @@ class TrackBatchActionsDelegate(
     private val settingsPreferences: SettingsPreferences? = null,
     private val playlistMutationBus: PlaylistMutationBus? = null,
     private val playlistContentStore: PlaylistContentStore? = null,
-    private val libraryListStore: LibraryListStore? = null
+    private val libraryListStore: LibraryListStore? = null,
+    private val platformEnablement: PlatformEnablement = PlatformEnablement(settingsPreferences)
 ) {
 
     private fun Track.toQueueItem(
@@ -98,8 +102,11 @@ class TrackBatchActionsDelegate(
         onToast: suspend (String) -> Unit
     ): Boolean {
         if (tracks.isEmpty()) return false
-        val kugouSelected = tracks.filter { unifiedTracks[it.id]?.platform == MusicPlatform.KUGOU }
-        if (kugouSelected.isNotEmpty() && platformPlaylistRouter != null) {
+        val platformRepoSelected = tracks.filter {
+            val platform = unifiedTracks[it.id]?.platform ?: return@filter false
+            platformEnablement.routesToRepository(platform)
+        }
+        if (platformRepoSelected.isNotEmpty() && platformPlaylistRouter != null) {
             return addToUnifiedPlaylist(
                 targetPlaylistId = PlaylistId.netease(targetPlaylistId),
                 tracks = tracks,
@@ -181,23 +188,23 @@ class TrackBatchActionsDelegate(
         if (tracks.isEmpty()) return false
         val s = AppI18n.current.playlist
         val router = platformPlaylistRouter
-        if (targetPlatform == MusicPlatform.KUGOU && router != null) {
-            val created = router.createPlaylist(MusicPlatform.KUGOU, name, isPrivate = privacy != 0).first().getOrElse {
+        if (targetPlatform.usesPlatformRepository && router != null) {
+            val created = router.createPlaylist(targetPlatform, name, isPrivate = privacy != 0).first().getOrElse {
                 onToast(it.toUserMessage(resourceProvider))
                 return false
             }
             val addRes = router.addTracksToPlaylist(created.id, tracks.map { it.resolveUnified(externals, unifiedTracks) }).first()
-            val kugouAcc = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
-            if (kugouAcc != null && libraryListStore != null) {
+            val platformAcc = userPreferences.activeAccountOf(targetPlatform).first()
+            if (platformAcc != null && libraryListStore != null) {
                 libraryListStore.onPlaylistCreated(
-                    kugouAcc.accountId,
+                    platformAcc.accountId,
                     UnifiedUserPlaylist(
                         id = created.id,
                         name = created.name,
                         coverUrl = created.coverUrl,
                         playCount = created.playCount,
                         trackCount = if (addRes.isSuccess) maxOf(created.trackCount, tracks.size) else created.trackCount,
-                        ownerId = kugouAcc.accountId,
+                        ownerId = platformAcc.accountId,
                         isPrivate = privacy != 0
                     )
                 )
@@ -216,15 +223,18 @@ class TrackBatchActionsDelegate(
                 }
             )
         }
-        val (kugouTracks, restTracks) = tracks.partition { unifiedTracks[it.id]?.platform == MusicPlatform.KUGOU }
+        val (platformTracks, restTracks) = tracks.partition {
+            val platform = unifiedTracks[it.id]?.platform ?: return@partition false
+            platformEnablement.routesToRepository(platform)
+        }
         val (externalTracks, neteaseTracks) = restTracks.partition { it.id in externals }
         return createPlaylistAndAddSongUseCase(name, neteaseTracks.map { it.id }, privacy).first().fold(
             onSuccess = { playlist ->
                 externalStore.add(playlist.id, externalTracks.mapNotNull { externals[it.id] })
-                if (kugouTracks.isNotEmpty()) {
+                if (platformTracks.isNotEmpty()) {
                     externalStore.add(
                         PlaylistId.netease(playlist.id),
-                        kugouTracks.mapNotNull { unifiedTracks[it.id] }
+                        platformTracks.mapNotNull { unifiedTracks[it.id] }
                     )
                 }
                 if (showSuccessToast) {
@@ -259,7 +269,7 @@ class TrackBatchActionsDelegate(
         val downloadable = tracks.mapNotNull { track ->
             val unified = unifiedTracks[track.id]
             when {
-                unified != null && unified.platform == MusicPlatform.KUGOU -> unified.toDownloadTrackInfo()
+                unified != null && platformEnablement.routesToRepository(unified.platform) -> unified.toDownloadTrackInfo()
                 track.id > 0L -> track.toDownloadTrackInfo()
                 else -> null
             }
@@ -482,15 +492,17 @@ class TrackBatchActionsDelegate(
         )
     }
 
-    // 跨平台加载可添加的目标自建歌单（按平台配置聚合网易与酷狗）
+    // 跨平台加载可添加的目标自建歌单（按平台清单与开关聚合）
     suspend fun loadTargetUnifiedPlaylists(
         excludePlaylistId: PlaylistId?,
         onToast: suspend (String) -> Unit
     ): List<UnifiedUserPlaylist>? {
         val profile = userPreferences.userProfile.first()
-        val kugouEnabled = settingsPreferences?.kugouPlatformEnabled?.first() ?: true
-        val kugouAccount = if (kugouEnabled) userPreferences.activeAccountOf(MusicPlatform.KUGOU).first() else null
-        if (profile == null && kugouAccount == null) {
+        val externalAccounts = ExternalBrowsablePlatforms.mapNotNull { platform ->
+            if (!platformEnablement.isEnabled(platform)) return@mapNotNull null
+            userPreferences.activeAccountOf(platform).first()
+        }
+        if (profile == null && externalAccounts.isEmpty()) {
             onToast(AppI18n.current.playlist.toastLoginRequired)
             return null
         }
@@ -526,31 +538,33 @@ class TrackBatchActionsDelegate(
                 onFailure = { firstError = it }
             )
         }
-        if (kugouAccount != null && (libraryListStore != null || platformLibraryRouter != null)) {
-            val kugouResult = if (libraryListStore != null) {
-                libraryListStore.observeUserPlaylists(kugouAccount.accountId).value.data?.let { Result.success(it) }
-                    ?: libraryListStore.refreshUserPlaylists(kugouAccount.accountId, force = false)
-            } else {
-                platformLibraryRouter!!.getUserPlaylists(kugouAccount.accountId).first()
+        if (libraryListStore != null || platformLibraryRouter != null) {
+            for (account in externalAccounts) {
+                val platformResult = if (libraryListStore != null) {
+                    libraryListStore.observeUserPlaylists(account.accountId).value.data?.let { Result.success(it) }
+                        ?: libraryListStore.refreshUserPlaylists(account.accountId, force = false)
+                } else {
+                    platformLibraryRouter!!.getUserPlaylists(account.accountId).first()
+                }
+                platformResult.fold(
+                    onSuccess = { playlists ->
+                        playlists
+                            .filter { !it.isCollected && !it.isLikedPlaylist && it.id != excludePlaylistId }
+                            .forEach { item ->
+                                val resolvedCover = PlaylistCoverResolver.resolveKugouListCover(
+                                    remoteCoverUrl = item.coverUrl,
+                                    hasCustomCover = item.hasCustomCover,
+                                    remoteTrackCount = item.trackCount,
+                                    remoteTopTrackAt = item.remoteTopTrackAt,
+                                    unifiedEntries = unifiedEntries[item.id].orEmpty(),
+                                    cachedMeta = coverMeta[item.id]
+                                ).coverUrl
+                                combined += if (resolvedCover != item.coverUrl) item.copy(coverUrl = resolvedCover) else item
+                            }
+                    },
+                    onFailure = { if (firstError == null) firstError = it }
+                )
             }
-            kugouResult.fold(
-                onSuccess = { playlists ->
-                    playlists
-                        .filter { !it.isCollected && !it.isLikedPlaylist && it.id != excludePlaylistId }
-                        .forEach { item ->
-                            val resolvedCover = PlaylistCoverResolver.resolveKugouListCover(
-                                remoteCoverUrl = item.coverUrl,
-                                hasCustomCover = item.hasCustomCover,
-                                remoteTrackCount = item.trackCount,
-                                remoteTopTrackAt = item.remoteTopTrackAt,
-                                unifiedEntries = unifiedEntries[item.id].orEmpty(),
-                                cachedMeta = coverMeta[item.id]
-                            ).coverUrl
-                            combined += if (resolvedCover != item.coverUrl) item.copy(coverUrl = resolvedCover) else item
-                        }
-                },
-                onFailure = { if (firstError == null) firstError = it }
-            )
         }
         if (combined.isEmpty() && firstError != null) {
             onToast(firstError!!.toUserMessage(resourceProvider))

@@ -11,6 +11,8 @@ import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
+import com.lin0721.linmusic.core.qq.QqCgiClient
+import com.lin0721.linmusic.core.qq.QqTrackMapper
 import com.lin0721.linmusic.core.share.ShareCollectionKind
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.source.SourceHttpClient
@@ -18,13 +20,10 @@ import com.lin0721.linmusic.feature.artist.data.ArtistRepository
 import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
@@ -51,7 +50,10 @@ class LinkPreviewResolver(
     private val playlistRepository: PlaylistRepository,
     private val artistRepository: ArtistRepository,
     private val kugouPlaybackService: KugouPlaybackService? = null,
-    private val qqSongDetailFetcher: suspend (String) -> UnifiedTrack? = ::fetchQqSongDetail
+    private val qqCgiClient: QqCgiClient? = null,
+    private val qqSongDetailFetcher: suspend (String) -> UnifiedTrack? = { songMid ->
+        fetchQqSongDetail(songMid, qqCgiClient)
+    }
 ) {
 
     suspend fun resolve(target: SongLinkTarget): LinkPreview? = try {
@@ -293,8 +295,21 @@ class LinkPreviewResolver(
     }
 }
 
-// 参照 qq-music-api/src/controllers/getSongInfo.ts 通过 musicu.fcg 查询单曲详情
-private suspend fun fetchQqSongDetail(songMid: String): UnifiedTrack? {
+// 优先经 QqCgiClient 查询单曲详情，未注入时走独立 HTTP 兜底，统一复用 QqTrackMapper
+private suspend fun fetchQqSongDetail(songMid: String, qqCgiClient: QqCgiClient? = null): UnifiedTrack? {
+    if (qqCgiClient != null) {
+        val response = qqCgiClient.executeCgi(
+            module = "music.pf_song_detail_svr",
+            method = "get_song_detail_yqq",
+            param = buildJsonObject {
+                put("song_type", 0)
+                put("song_mid", songMid)
+                put("song_id", "")
+            }
+        )
+        val trackInfo = response.data["track_info"] as? JsonObject ?: return null
+        return QqTrackMapper.toUnifiedTrack(trackInfo, fallbackMid = songMid)
+    }
     val requestBody = buildJsonObject {
         putJsonObject("comm") {
             put("ct", 24)
@@ -321,47 +336,5 @@ private suspend fun fetchQqSongDetail(songMid: String): UnifiedTrack? {
     if ((songInfo["code"]?.jsonPrimitive?.intOrNull ?: -1) != 0) return null
     val dataObj = songInfo["data"] as? JsonObject ?: return null
     val trackInfo = dataObj["track_info"] as? JsonObject ?: return null
-
-    val mid = trackInfo["mid"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: songMid
-    val name = trackInfo["name"]?.jsonPrimitive?.contentOrNull?.trim()
-        ?.takeIf { it.isNotEmpty() }
-        ?: trackInfo["title"]?.jsonPrimitive?.contentOrNull?.trim()
-        ?: return null
-    val qqSongId = trackInfo["id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-    val singerArray = trackInfo["singer"] as? JsonArray
-    val singers = singerArray.orEmpty().mapNotNull { elem ->
-        (elem as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-    }
-    val firstSingerMid = (singerArray?.firstOrNull() as? JsonObject)
-        ?.get("mid")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-    val albumObj = trackInfo["album"] as? JsonObject
-    val albumMid = albumObj?.get("mid")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-    val albumName = albumObj?.get("name")?.jsonPrimitive?.contentOrNull?.trim()
-        ?.takeIf { it.isNotEmpty() }
-        ?: albumObj?.get("title")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-    val coverUrl = when {
-        albumMid.isNotBlank() && albumMid != "0" -> "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg"
-        firstSingerMid.isNotBlank() -> "https://y.gtimg.cn/music/photo_new/T001R300x300M000$firstSingerMid.jpg"
-        else -> ""
-    }
-    val durationMs = (trackInfo["interval"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L } ?: 0L) * 1000L
-
-    return UnifiedTrack(
-        id = TrackId.qq(mid),
-        name = name,
-        artists = singers.map { UnifiedArtist(name = it) },
-        artistNames = singers.joinToString(" / "),
-        album = if (albumMid.isNotBlank() || albumName.isNotBlank()) {
-            UnifiedAlbum(
-                id = AlbumId.of(MusicPlatform.QQ, albumMid.ifBlank { albumName }),
-                name = albumName,
-                coverUrl = coverUrl
-            )
-        } else {
-            null
-        },
-        durationMs = durationMs,
-        coverUrl = coverUrl,
-        qqSongId = qqSongId
-    )
+    return QqTrackMapper.toUnifiedTrack(trackInfo, fallbackMid = songMid)
 }

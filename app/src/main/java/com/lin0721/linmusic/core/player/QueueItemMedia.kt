@@ -18,12 +18,17 @@ private fun QueueItem.toMetadata(playContext: String?, artworkUri: String?): Med
         .build()
 }
 
-fun QueueItem.toMediaItem(url: String, playContext: String? = null, artworkUri: String? = coverUrl): MediaItem =
+fun QueueItem.toMediaItem(
+    url: String,
+    playContext: String? = null,
+    artworkUri: String? = coverUrl,
+    customCacheKey: String? = streamCacheKey(songId, url)
+): MediaItem =
     MediaItem.Builder()
         .setUri(url)
         .setMediaId(songId.toString())
         .setMediaMetadata(toMetadata(playContext, artworkUri))
-        .setCustomCacheKey(streamCacheKey(songId, url))
+        .setCustomCacheKey(customCacheKey)
         .build()
 
 // 离线缓存曲目的占位地址前缀，本身不可访问

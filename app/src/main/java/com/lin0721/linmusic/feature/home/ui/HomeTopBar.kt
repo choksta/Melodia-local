@@ -83,7 +83,9 @@ fun HomeSharedHeader(
     onSearchClick: () -> Unit = {},
     browsePlatform: MusicPlatform = MusicPlatform.NETEASE,
     kugouAvatarUrl: String? = null,
-    isKugouEnabled: Boolean = true
+    isKugouEnabled: Boolean = true,
+    qqAvatarUrl: String? = null,
+    isQqEnabled: Boolean = true
 ) {
     val capabilities = PlatformCapabilities.of(browsePlatform)
     val h = S.home
@@ -92,7 +94,9 @@ fun HomeSharedHeader(
         neteaseAvatarUrl = userProfile?.avatarUrl,
         kugouAvatarUrl = kugouAvatarUrl,
         isKugouEnabled = isKugouEnabled,
-        neteaseSizeParam = "200y200"
+        neteaseSizeParam = "200y200",
+        qqAvatarUrl = qqAvatarUrl,
+        isQqEnabled = isQqEnabled
     )
     Column(
         modifier = Modifier
@@ -137,13 +141,15 @@ fun HomeSharedHeader(
                 }
             }
 
-            if (browsePlatform == MusicPlatform.KUGOU) {
+            val isExternalPlatform = browsePlatform != MusicPlatform.NETEASE && browsePlatform != MusicPlatform.LOCAL
+            if (isExternalPlatform) {
                 FilterPills(
                     selectedIndex = selectedTab,
                     onSelected = onTabSelected,
                     secondarySelected = secondarySelected,
                     onSecondarySelected = onSecondarySelected,
-                    showPodcastTab = false,
+                    showPodcastTab = capabilities.supportsPodcast,
+                    showSecondaryPill = capabilities.supportsFollowNewWorks,
                     discoverLabel = h.discoverTitle,
                     secondaryLabel = h.filterFollowNew,
                     modifier = Modifier.weight(1f),
@@ -159,6 +165,7 @@ fun HomeSharedHeader(
                     secondarySelected = secondarySelected,
                     onSecondarySelected = onSecondarySelected,
                     showPodcastTab = capabilities.supportsPodcast,
+                    showSecondaryPill = true,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(end = 20.dp),
                     // 搜索与胶囊同处一行滚动，二级胶囊展开时把它挤出屏幕而不是截断胶囊
@@ -170,7 +177,7 @@ fun HomeSharedHeader(
                 )
             }
 
-            if (showSearchButton && (browsePlatform == MusicPlatform.KUGOU || browsePlatform == MusicPlatform.LOCAL)) {
+            if (showSearchButton && (isExternalPlatform || browsePlatform == MusicPlatform.LOCAL)) {
                 Box(modifier = Modifier.padding(end = 20.dp)) {
                     HomeSearchButton(onSearchClick)
                 }
@@ -241,6 +248,7 @@ fun FilterPills(
     secondarySelected: Boolean,
     onSecondarySelected: () -> Unit,
     showPodcastTab: Boolean = true,
+    showSecondaryPill: Boolean = true,
     discoverLabel: String = S.home.filterAll,
     secondaryLabel: String = S.home.filterLatest,
     modifier: Modifier = Modifier,
@@ -251,7 +259,7 @@ fun FilterPills(
     val labels = remember(showPodcastTab, discoverLabel, h) {
         if (showPodcastTab) listOf(discoverLabel, h.filterMusic, h.filterPodcast) else listOf(discoverLabel, h.filterMusic)
     }
-    val secondaryTarget = selectedIndex == SecondaryPillTriggerIndex
+    val secondaryTarget = showSecondaryPill && selectedIndex == SecondaryPillTriggerIndex
     var secondaryMounted by remember { mutableStateOf(secondaryTarget) }
     var secondaryVisible by remember { mutableStateOf(secondaryTarget) }
 

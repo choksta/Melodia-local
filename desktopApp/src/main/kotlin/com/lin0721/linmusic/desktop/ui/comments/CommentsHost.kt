@@ -7,6 +7,7 @@ import com.lin0721.linmusic.core.comment.domain.CommentComposerState
 import com.lin0721.linmusic.core.comment.domain.CommentFloorState
 import com.lin0721.linmusic.core.comment.ui.CommentsState
 import com.lin0721.linmusic.core.model.CommentItem
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.player.ui.PlayerViewModel
 import com.lin0721.linmusic.feature.playlist.ui.PlaylistViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +19,7 @@ interface CommentsHost {
     val composerState: StateFlow<CommentComposerState>
     val floorState: StateFlow<CommentFloorState>
     val userProfile: StateFlow<UserProfile?>
-    val kugouAccount: StateFlow<StoredAccount?> get() = MutableStateFlow(null)
+    val platformAccounts: StateFlow<Map<MusicPlatform, StoredAccount?>> get() = MutableStateFlow(emptyMap())
 
     fun retry()
     fun like(comment: CommentItem)
@@ -37,7 +38,7 @@ fun PlayerViewModel.asCommentsHost(): CommentsHost = object : CommentsHost {
     override val composerState = this@asCommentsHost.composerState
     override val floorState = this@asCommentsHost.floorState
     override val userProfile = this@asCommentsHost.userProfile
-    override val kugouAccount = this@asCommentsHost.kugouAccount
+    override val platformAccounts = this@asCommentsHost.platformAccounts
 
     override fun retry() = retryComments()
     override fun like(comment: CommentItem) = likeComment(comment)
@@ -56,7 +57,7 @@ fun PlaylistViewModel.asCommentsHost(): CommentsHost = object : CommentsHost {
     override val composerState = this@asCommentsHost.composerState
     override val floorState = this@asCommentsHost.floorState
     override val userProfile = this@asCommentsHost.userProfile
-    override val kugouAccount = this@asCommentsHost.kugouAccount
+    override val platformAccounts = this@asCommentsHost.platformAccounts
 
     override fun retry() = retryComments()
     override fun like(comment: CommentItem) = likeComment(comment)

@@ -52,6 +52,7 @@ import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.i18n.strings.CommonStrings
 import com.lin0721.linmusic.core.platform.AccountId
+import com.lin0721.linmusic.core.platform.BrowsablePlatforms
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.icons.Check
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
@@ -68,19 +69,23 @@ import org.koin.compose.koinInject
 internal object PlatformBrand {
     val NeteaseRed = Color(0xFFE60026)
     val KugouBlue = Color(0xFF2979FF)
+    val QqGreen = Color(0xFF31C27C)
 
     fun color(platform: MusicPlatform): Color = when (platform) {
         MusicPlatform.KUGOU -> KugouBlue
+        MusicPlatform.QQ -> QqGreen
         else -> NeteaseRed
     }
 
     fun label(platform: MusicPlatform, common: CommonStrings = AppI18n.current.common): String = when (platform) {
         MusicPlatform.KUGOU -> common.platformKugou
+        MusicPlatform.QQ -> common.platformQq
         else -> common.platformNetease
     }
 
     fun fullName(platform: MusicPlatform, common: CommonStrings = AppI18n.current.common): String = when (platform) {
         MusicPlatform.KUGOU -> common.platformKugouFull
+        MusicPlatform.QQ -> common.platformQqFull
         MusicPlatform.NETEASE -> common.platformNeteaseFull
         else -> platform.displayName
     }
@@ -220,7 +225,7 @@ fun AccountSwitchConfirmDialog(controller: AccountSwitchController) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddAccountPlatformSheet(
-    showKugou: Boolean,
+    enabledPlatforms: Set<MusicPlatform>,
     onDismiss: () -> Unit,
     onPick: (MusicPlatform) -> Unit
 ) {
@@ -246,7 +251,7 @@ fun AddAccountPlatformSheet(
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.padding(horizontal = MelodiaSpacing.lg, vertical = MelodiaSpacing.sm)
             )
-            val platforms = if (showKugou) listOf(MusicPlatform.NETEASE, MusicPlatform.KUGOU) else listOf(MusicPlatform.NETEASE)
+            val platforms = BrowsablePlatforms.filter { it == MusicPlatform.NETEASE || it in enabledPlatforms }
             platforms.forEach { platform ->
                 Row(
                     modifier = Modifier

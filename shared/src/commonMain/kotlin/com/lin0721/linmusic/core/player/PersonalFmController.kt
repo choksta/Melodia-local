@@ -3,7 +3,9 @@ package com.lin0721.linmusic.core.player
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.UnifiedTrack
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRepository
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
@@ -29,7 +31,8 @@ class PersonalFmController(
     private val queue: PlaybackQueue,
     private val stateStore: PlaybackStateStore,
     private val userPreferences: UserPreferences? = null,
-    private val discoverRepository: PlatformDiscoverRepository? = null
+    private val discoverRepository: PlatformDiscoverRepository? = null,
+    private val platformEnablement: PlatformEnablement = PlatformEnablement(settingsPreferences)
 ) {
 
     companion object {
@@ -82,17 +85,18 @@ class PersonalFmController(
         if (userPreferences != null) {
             scope.launch {
                 combine(
-                    userPreferences.currentPlatform,
-                    settingsPreferences.kugouPlatformEnabled
-                ) { browse, kugouEnabled ->
-                    val effective = if (browse == MusicPlatform.KUGOU && kugouEnabled && discoverRepository != null) {
-                        MusicPlatform.KUGOU
+                    platformEnablement.observeEffectivePlatform(userPreferences.currentPlatform),
+                    platformEnablement.observeEnabledPlatforms()
+                ) { effectiveBrowse, enabledPlatforms ->
+                    val effective = if (effectiveBrowse.usesPlatformRepository && discoverRepository != null) {
+                        effectiveBrowse
                     } else {
                         MusicPlatform.NETEASE
                     }
-                    effective to kugouEnabled
-                }.distinctUntilChanged().collect { (effective, kugouEnabled) ->
-                    if (!kugouEnabled && _currentPlatform.value == MusicPlatform.KUGOU) {
+                    effective to enabledPlatforms
+                }.distinctUntilChanged().collect { (effective, enabledPlatforms) ->
+                    val current = _currentPlatform.value
+                    if (current.usesPlatformRepository && current !in enabledPlatforms) {
                         if (isPersonalFm) {
                             switchPlatform(MusicPlatform.NETEASE)
                         } else {
@@ -105,8 +109,9 @@ class PersonalFmController(
             }
         } else {
             scope.launch {
-                settingsPreferences.kugouPlatformEnabled.distinctUntilChanged().collect { enabled ->
-                    if (!enabled && _currentPlatform.value == MusicPlatform.KUGOU) {
+                platformEnablement.observeEnabledPlatforms().collect { enabledPlatforms ->
+                    val current = _currentPlatform.value
+                    if (current.usesPlatformRepository && current !in enabledPlatforms) {
                         if (isPersonalFm) {
                             switchPlatform(MusicPlatform.NETEASE)
                         } else {
@@ -124,8 +129,8 @@ class PersonalFmController(
 
     fun setPlatform(platform: MusicPlatform) {
         userSwitchedPlatform = true
-        _currentPlatform.value = if (platform == MusicPlatform.KUGOU && discoverRepository != null) {
-            MusicPlatform.KUGOU
+        _currentPlatform.value = if (platform.usesPlatformRepository && discoverRepository != null) {
+            platform
         } else {
             MusicPlatform.NETEASE
         }
@@ -200,11 +205,11 @@ class PersonalFmController(
         mode: PersonalFmMode,
         platform: MusicPlatform
     ): Result<List<QueueItem>> {
-        val useKugou = platform == MusicPlatform.KUGOU &&
+        val usePlatformRepo = platform.usesPlatformRepository &&
             discoverRepository != null &&
-            settingsPreferences.kugouPlatformEnabled.first()
-        return if (useKugou) {
-            discoverRepository!!.getPersonalFmSongs(MusicPlatform.KUGOU, mode).first().map { list ->
+            platformEnablement.isEnabled(platform)
+        return if (usePlatformRepo) {
+            discoverRepository!!.getPersonalFmSongs(platform, mode).first().map { list ->
                 list.map(QueueItem::fromUnified).distinctBy { it.effectiveTrackId.canonical }
             }
         } else {
@@ -230,17 +235,18 @@ class PersonalFmController(
         val current = queue.currentItem() ?: return
 
         scope.launch {
-            if (current.effectivePlatform == MusicPlatform.KUGOU) {
+            val trackPlatform = current.effectivePlatform
+            if (trackPlatform.usesPlatformRepository) {
                 val repo = discoverRepository
-                if (repo != null && settingsPreferences.kugouPlatformEnabled.first()) {
+                if (repo != null && platformEnablement.isEnabled(trackPlatform)) {
                     val track = UnifiedTrack(
                         id = current.effectiveTrackId,
                         name = current.title,
                         kugouMeta = current.kugouMeta
                     )
-                    repo.trashFmSong(MusicPlatform.KUGOU, track, playedSeconds).collect { result ->
+                    repo.trashFmSong(trackPlatform, track, playedSeconds).collect { result ->
                         result.onFailure {
-                            AppLogger.w(TAG, "酷狗私人FM标记不喜欢失败 trackId=${current.effectiveTrackId.canonical}", it)
+                            AppLogger.w(TAG, "${trackPlatform.shortName}私人FM标记不喜欢失败 trackId=${current.effectiveTrackId.canonical}", it)
                         }
                     }
                 }
@@ -306,14 +312,13 @@ class PersonalFmController(
     }
 
     private suspend fun resolveActivePlatform(): MusicPlatform {
-        val kugouEnabled = settingsPreferences.kugouPlatformEnabled.first()
-        if (!kugouEnabled || discoverRepository == null) {
-            if (_currentPlatform.value == MusicPlatform.KUGOU) {
-                _currentPlatform.value = MusicPlatform.NETEASE
-            }
+        val current = _currentPlatform.value
+        if (!current.usesPlatformRepository) return MusicPlatform.NETEASE
+        if (discoverRepository == null || !platformEnablement.isEnabled(current)) {
+            _currentPlatform.value = MusicPlatform.NETEASE
             return MusicPlatform.NETEASE
         }
-        return if (_currentPlatform.value == MusicPlatform.KUGOU) MusicPlatform.KUGOU else MusicPlatform.NETEASE
+        return current
     }
 
     private suspend fun fetchAndExtend(
@@ -350,7 +355,7 @@ class PersonalFmController(
         val curIdx = queue.currentIndex.value
         if (items.isEmpty() || curIdx !in items.indices) return
         val recent = items.drop(curIdx)
-            .filter { it.songId > 0L || it.effectivePlatform == MusicPlatform.KUGOU }
+            .filter { it.songId > 0L || it.effectivePlatform.usesPlatformRepository }
             .distinctBy { it.effectiveTrackId.canonical }
             .take(RECENT_FM_TRACK_LIMIT)
             .map { RecentFmTrack(songId = it.songId, coverUrl = it.coverUrl, title = it.title) }
@@ -378,7 +383,7 @@ internal fun selectPersonalFmQueueItems(
     val queuedCanonical = queued.mapTo(HashSet()) { it.effectiveTrackId.canonical }
     return candidates
         .filter {
-            (it.effectivePlatform == MusicPlatform.KUGOU || it.songId > 0L) &&
+            (it.effectivePlatform.usesPlatformRepository || it.songId > 0L) &&
                 it.effectiveTrackId.canonical !in queuedCanonical
         }
         .distinctBy { it.effectiveTrackId.canonical }

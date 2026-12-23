@@ -1,5 +1,7 @@
 package com.lin0721.linmusic.desktop.player
 
+import com.lin0721.linmusic.core.player.equalizer.EqualizerPresets
+import com.lin0721.linmusic.core.player.equalizer.EqualizerProfile
 import com.lin0721.linmusic.desktop.player.mpv.MpvEngine
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -228,5 +230,25 @@ class MpvEnginePairTest {
         pair.setPaused(true)
         assertFalse(pair.isFading)
         assertEquals(60.0, pair.volumes().first ?: -1.0, 0.01)
+    }
+
+    @Test
+    fun equalizerCrossfadesDuringPlaybackAndKeepsTrackGain() {
+        val pair = newPair()
+        pair.load(wav("eq_swap.wav", 6, 440.0), 0L, gainDb = -4.0)
+        assertTrue(await(5_000) { positions.isNotEmpty() })
+
+        val eq = EqualizerProfile(
+            presetId = EqualizerPresets.CUSTOM_ID,
+            gains = listOf(6f, 0f, 3f, 0f, -3f)
+        )
+        pair.setEqualizer(true, eq)
+        assertTrue(await(5_000) { pair.gainState().first.orEmpty().contains("lowshelf=") })
+        assertTrue(await(3_000) { !pair.isFading })
+        val (af, gain) = pair.gainState()
+        assertTrue("切预设后应保留均衡器滤镜：$af", af.orEmpty().contains("highshelf="))
+        assertTrue("切预设后应保留曲目增益：$af", af.orEmpty().contains("volume=-4.000dB"))
+        assertEquals(-4.0, gain ?: 0.0, 1e-6)
+        assertEquals(100.0, pair.volumes().first ?: -1.0, 0.01)
     }
 }

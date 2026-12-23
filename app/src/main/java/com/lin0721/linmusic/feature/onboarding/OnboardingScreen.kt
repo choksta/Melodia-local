@@ -54,7 +54,8 @@ import coil3.compose.AsyncImage
 import com.lin0721.linmusic.R
 import com.lin0721.linmusic.core.i18n.AppLanguage
 import com.lin0721.linmusic.core.i18n.S
-import com.lin0721.linmusic.core.ui.components.KugouLoginBottomSheet
+import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.ui.components.PlatformLoginBottomSheet
 import com.lin0721.linmusic.core.ui.components.LoginBottomSheet
 import com.lin0721.linmusic.core.ui.components.MelodiaButton
 import com.lin0721.linmusic.core.ui.components.MelodiaOutlinedButton
@@ -91,6 +92,7 @@ fun OnboardingScreen() {
     val covers by viewModel.covers.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val qqPlatformEnabled by viewModel.qqPlatformEnabled.collectAsStateWithLifecycle()
     val navStrings = S.nav
     val settingsStrings = S.settings
     val commonStrings = S.common
@@ -98,7 +100,7 @@ fun OnboardingScreen() {
     var showPlatformStep by rememberSaveable { mutableStateOf(false) }
     var showNeteaseLogin by rememberSaveable { mutableStateOf(false) }
     var showNeteaseWebLogin by rememberSaveable { mutableStateOf(false) }
-    var showKugouLogin by rememberSaveable { mutableStateOf(false) }
+    var loginSheetPlatformKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showLanguageSheet by rememberSaveable { mutableStateOf(false) }
     val languageButtonLabel = when (appLanguage) {
         AppLanguage.SYSTEM -> settingsStrings.languageTitle
@@ -227,7 +229,7 @@ fun OnboardingScreen() {
                             PillLabel(text = navStrings.onboardingLoginNetease, dotColor = PlatformBrand.NeteaseRed)
                         }
                         MelodiaOutlinedButton(
-                            onClick = { showKugouLogin = true },
+                            onClick = { loginSheetPlatformKey = MusicPlatform.KUGOU.key },
                             enabled = !busy,
                             shape = CircleShape,
                             border = BorderStroke(1.dp, OutlineGray),
@@ -238,6 +240,21 @@ fun OnboardingScreen() {
                                 .height(50.dp)
                         ) {
                             PillLabel(text = navStrings.onboardingLoginKugou, dotColor = PlatformBrand.KugouBlue)
+                        }
+                        if (qqPlatformEnabled) {
+                            MelodiaOutlinedButton(
+                                onClick = { loginSheetPlatformKey = MusicPlatform.QQ.key },
+                                enabled = !busy,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, OutlineGray),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                            ) {
+                                PillLabel(text = navStrings.onboardingLoginQq, dotColor = PlatformBrand.QqGreen)
+                            }
                         }
                         MelodiaTextButton(
                             onClick = { showPlatformStep = false },
@@ -277,12 +294,14 @@ fun OnboardingScreen() {
         )
     }
 
-    if (showKugouLogin) {
-        KugouLoginBottomSheet(
-            onDismiss = { showKugouLogin = false },
+    val loginSheetPlatform = loginSheetPlatformKey?.let(MusicPlatform::fromKey)
+    if (loginSheetPlatform != null) {
+        PlatformLoginBottomSheet(
+            platform = loginSheetPlatform,
+            onDismiss = { loginSheetPlatformKey = null },
             onLoginSuccess = {
-                showKugouLogin = false
-                viewModel.onKugouLoggedIn()
+                loginSheetPlatformKey = null
+                viewModel.onPlatformLoggedIn()
             }
         )
     }

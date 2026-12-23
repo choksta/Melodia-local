@@ -61,6 +61,10 @@ import androidx.compose.ui.window.WindowScope
 import androidx.compose.ui.window.WindowState
 import com.lin0721.linmusic.core.auth.AccountEvents
 import com.lin0721.linmusic.core.auth.AccountSwitchReason
+import com.lin0721.linmusic.core.platform.BrowsablePlatforms
+import com.lin0721.linmusic.core.platform.ExternalBrowsablePlatforms
+import com.lin0721.linmusic.core.platform.PlatformEnablement
+import com.lin0721.linmusic.core.platform.observeActiveAccounts
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.deeplink.ClipboardLink
 import com.lin0721.linmusic.core.deeplink.LinkPreviewState
@@ -77,12 +81,14 @@ import com.lin0721.linmusic.core.ui.theme.skinBackdropRoot
 import com.lin0721.linmusic.desktop.player.AudioOutputControl
 import com.lin0721.linmusic.desktop.player.RoutingDesktopPlaybackController
 import com.lin0721.linmusic.desktop.ui.components.CoverPreviewOverlay
+import com.lin0721.linmusic.desktop.ui.components.LocalWindowEffects
 import com.lin0721.linmusic.desktop.ui.components.readTextFromClipboard
 import com.lin0721.linmusic.desktop.ui.components.registerClipboardCopyObserver
 import com.lin0721.linmusic.desktop.ui.components.uiEnter
 import com.lin0721.linmusic.desktop.ui.components.uiExit
 import com.lin0721.linmusic.desktop.ui.deeplink.ClipboardLinkBanner
-import com.lin0721.linmusic.desktop.ui.login.KugouLoginDialog
+import com.lin0721.linmusic.core.platform.PlatformMessages
+import com.lin0721.linmusic.desktop.ui.login.PlatformLoginDialog
 import com.lin0721.linmusic.desktop.ui.login.LoginDialog
 import com.lin0721.linmusic.desktop.ui.lyricsview.CHROME_ANIM_MS
 import com.lin0721.linmusic.desktop.ui.lyricsview.LyricsViewState
@@ -152,8 +158,23 @@ fun WindowScope.MelodiaDesktopApp(
     val state = session.state
 
     val userProfile by deps.homeViewModel.userProfile.collectAsState()
-    val kugouAccount by deps.userPreferences.activeAccountOf(MusicPlatform.KUGOU).collectAsState(initial = null)
-    val isKugouEnabled by deps.settingsPreferences.kugouPlatformEnabled.collectAsState(initial = true)
+    val platformEnablement = remember(deps.settingsPreferences) { PlatformEnablement(deps.settingsPreferences) }
+    val enabledPlatforms by remember(platformEnablement) {
+        platformEnablement.observeEnabledPlatforms()
+    }.collectAsState(initial = BrowsablePlatforms.toSet())
+    val externalAccounts by remember(deps.userPreferences) {
+        deps.userPreferences.observeActiveAccounts(ExternalBrowsablePlatforms)
+    }.collectAsState(initial = emptyMap())
+    val isKugouEnabled = MusicPlatform.KUGOU in enabledPlatforms
+    val kugouAccount = externalAccounts[MusicPlatform.KUGOU]
+    val loggedInPlatforms = remember(userProfile, externalAccounts) {
+        buildSet {
+            if (userProfile != null) add(MusicPlatform.NETEASE)
+            externalAccounts.forEach { (platform, account) ->
+                if (account != null) add(platform)
+            }
+        }
+    }
     val browsePlatform by deps.homeViewModel.browsePlatform.collectAsState()
     val downloadLevel by deps.settingsPreferences.wifiQuality.collectAsState(initial = "standard")
     val defaultPlaylistPrivate by deps.settingsPreferences.defaultPlaylistPrivate.collectAsState(initial = false)
@@ -204,16 +225,16 @@ fun WindowScope.MelodiaDesktopApp(
     }
     LaunchedEffect(state) {
         deps.sessionMonitor.platformExpiredNotices.collect { notice ->
-            if (notice.platform == MusicPlatform.KUGOU) {
-                val common = AppI18n.current.common
+            val platform = notice.platform
+            if (platform == MusicPlatform.KUGOU || platform == MusicPlatform.QQ) {
                 val nextAccount = notice.nextAccount
                 if (nextAccount != null) {
                     val nextName = nextAccount.nickname.ifBlank { nextAccount.effectivePlatformUid }
-                    state.showMessage(common.kugouExpiredSwitched(nextName))
+                    state.showMessage(PlatformMessages.sessionExpiredSwitchedToast(platform, nextName))
                 } else {
-                    state.showMessage(common.kugouExpiredRelogin)
-                    state.kugouLoginAddAccount = false
-                    state.showKugouLogin = true
+                    state.showMessage(PlatformMessages.sessionExpiredReloginToast(platform))
+                    state.platformLoginAddAccount = false
+                    state.platformLoginDialog = platform
                 }
             }
         }
@@ -232,7 +253,7 @@ fun WindowScope.MelodiaDesktopApp(
             .collect {
                 when (state.backStack.current) {
                     is DesktopRoute.Profile,
-                    DesktopRoute.KugouProfile,
+                    is DesktopRoute.PlatformProfile,
                     is DesktopRoute.FollowList -> state.goHomeAll()
                     else -> Unit
                 }
@@ -265,7 +286,14 @@ fun WindowScope.MelodiaDesktopApp(
         defaultPlaylistPrivate = defaultPlaylistPrivate,
         isKugouLoggedIn = kugouAccount != null,
         isKugouEnabled = isKugouEnabled,
-        browsePlatform = browsePlatform
+        enabledPlatforms = enabledPlatforms,
+        loggedInPlatforms = loggedInPlatforms,
+        browsePlatform = browsePlatform,
+        onOpenSettings = { category ->
+            lyricsView.close()
+            state.settingsFocus = category
+            state.navigate(DesktopRoute.Settings)
+        }
     )
     val frameHost = session.frameHost
     val currentNavigator by rememberUpdatedState(navigator)
@@ -286,7 +314,8 @@ fun WindowScope.MelodiaDesktopApp(
             .collect { frameHost.reconcile() }
     }
 
-    val isMaximized = windowState.placement == WindowPlacement.Maximized
+    val windowEffects = LocalWindowEffects.current
+    val isMaximized = rememberEffectiveMaximized(windowState, windowEffects)
     val isFullscreen = fullscreen.isFullscreen
 
     val pluginLayouts by deps.plugins.layouts.collectAsState()
@@ -436,16 +465,22 @@ fun WindowScope.MelodiaDesktopApp(
         ) {
             if (onboardingScreen == OnboardingScreenState.SHOWN) {
                 val appLanguage by deps.commonSettingsViewModel.appLanguage.collectAsState()
+                val qqPlatformEnabled by deps.commonSettingsViewModel.qqPlatformEnabled.collectAsState()
                 OnboardingScreen(
                     coverUrls = onboardingCovers,
                     isMaximized = isMaximized,
+                    qqPlatformEnabled = qqPlatformEnabled,
                     onLoginNetease = {
                         state.loginAddAccount = false
                         state.showLogin = true
                     },
                     onLoginKugou = {
-                        state.kugouLoginAddAccount = false
-                        state.showKugouLogin = true
+                        state.platformLoginAddAccount = false
+                        state.platformLoginDialog = MusicPlatform.KUGOU
+                    },
+                    onLoginQq = {
+                        state.platformLoginAddAccount = false
+                        state.platformLoginDialog = MusicPlatform.QQ
                     },
                     onEnterLocal = {
                         appScope.launch {
@@ -453,9 +488,15 @@ fun WindowScope.MelodiaDesktopApp(
                             deps.userPreferences.setOnboardingCompleted()
                         }
                     },
-                    onMinimize = { windowState.isMinimized = true },
+                    onMinimize = {
+                        if (!windowEffects.minimize(window)) {
+                            windowState.isMinimized = true
+                        }
+                    },
                     onToggleMaximize = {
-                        windowState.placement = if (isMaximized) WindowPlacement.Floating else WindowPlacement.Maximized
+                        if (!windowEffects.toggleMaximize(window)) {
+                            windowState.placement = if (isMaximized) WindowPlacement.Floating else WindowPlacement.Maximized
+                        }
                     },
                     onClose = onClose,
                     hideWindowControls = useSystemTitleBar,
@@ -493,7 +534,12 @@ fun WindowScope.MelodiaDesktopApp(
                             AppPlayerBar(state, deps, audioOutput, fullscreen, onEnterMiniPlayer)
                         }
                     }
-                    DesktopSearchDropdownHost(searchDropdown, state, deps)
+                    DesktopSearchDropdownHost(
+                        dropdown = searchDropdown,
+                        state = state,
+                        deps = deps,
+                        isLocalMode = currentAccountPlatform == MusicPlatform.LOCAL
+                    )
                 }
             }
             DesktopCoverPreviewHost(state)
@@ -526,10 +572,11 @@ private class RectRef(var value: Rect = Rect.Zero)
 private fun DesktopSearchDropdownHost(
     dropdown: SearchDropdownState,
     state: DesktopAppState,
-    deps: DesktopAppDependencies
+    deps: DesktopAppDependencies,
+    isLocalMode: Boolean
 ) {
-    // 仅搜索框聚焦时挂载下拉层，避免首帧触发 SearchViewModel 初始化并订阅输入状态
-    if (!dropdown.focused) {
+    // 仅在线模式且搜索框聚焦时挂载下拉层，避免首帧触发 SearchViewModel 初始化并阻止本地模式弹出在线联想
+    if (!dropdown.focused || isLocalMode) {
         SideEffect {
             dropdown.visible = false
             dropdown.pointerInPanel = false
@@ -784,21 +831,23 @@ private fun DesktopLoginDialogsHost(
         )
     }
 
-    if (state.showKugouLogin) {
-        KugouLoginDialog(
-            viewModel = deps.kugouLoginViewModel,
+    state.platformLoginDialog?.let { platform ->
+        val loginVm = remember(platform) { deps.platformLoginViewModel(platform) }
+        PlatformLoginDialog(
+            platform = platform,
+            viewModel = loginVm,
             onLoginSuccess = { account ->
-                state.showKugouLogin = false
-                state.kugouLoginAddAccount = false
+                state.platformLoginDialog = null
+                state.platformLoginAddAccount = false
                 appScope.launch { deps.userPreferences.setOnboardingCompleted() }
                 val name = account.nickname.ifBlank { account.effectivePlatformUid }
-                state.showMessage(AppI18n.current.common.kugouLoggedInToast(name))
+                state.showMessage(PlatformMessages.platformLoggedInToast(platform, name))
             },
             onDismiss = {
-                state.showKugouLogin = false
-                state.kugouLoginAddAccount = false
+                state.platformLoginDialog = null
+                state.platformLoginAddAccount = false
             },
-            addAccount = state.kugouLoginAddAccount
+            addAccount = state.platformLoginAddAccount
         )
     }
 }

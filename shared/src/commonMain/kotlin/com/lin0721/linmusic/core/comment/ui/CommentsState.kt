@@ -31,6 +31,14 @@ sealed interface CommentsState {
         val supportsSort: Boolean = !readOnly
     ) : CommentsState {
         override val totalCount: Int get() = total
+
+        // QQ 按服务端 IsSelf 判断本人评论，其余平台比对账号 id
+        fun canDeleteComment(comment: CommentItem, currentUserId: Long?): Boolean = canDelete &&
+            if (platform == MusicPlatform.QQ) {
+                comment.isSelf
+            } else {
+                currentUserId != null && currentUserId > 0L && comment.user.userId == currentUserId
+            }
     }
 
     data class Error(

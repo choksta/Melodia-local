@@ -40,7 +40,8 @@ data class DesktopStartupSnapshot(
     val libraryViewMode: LibraryViewMode = LibraryViewMode.LIST,
     val libraryWidthDp: Float? = null,
     val nowPlayingWidthDp: Float? = null,
-    val useSystemTitleBar: Boolean = false
+    val useSystemTitleBar: Boolean = false,
+    val forceTransparentWindows: Boolean = false
 )
 
 // 桌面端独有设置；快捷键以 “动作=修饰键:键码” 分号拼接存储，空值表示用户已清除该键
@@ -93,6 +94,7 @@ class DesktopPreferences(private val dataStore: DataStore<Preferences>) {
         private val KEY_LIBRARY_SHORTCUTS = stringPreferencesKey("library_shortcuts")
         private val KEY_TITLE_BAR_LAYOUT = stringPreferencesKey("title_bar_layout")
         private val KEY_USE_SYSTEM_TITLE_BAR = booleanPreferencesKey("use_system_title_bar")
+        private val KEY_FORCE_TRANSPARENT_WINDOWS = booleanPreferencesKey("force_transparent_windows")
         private val KEY_TRACK_COLUMNS = TrackListPage.entries.associateWith {
             stringPreferencesKey("track_columns_${it.name.lowercase()}")
         }
@@ -214,6 +216,9 @@ class DesktopPreferences(private val dataStore: DataStore<Preferences>) {
     val useSystemTitleBar: Flow<Boolean> =
         dataStore.data.map { it[KEY_USE_SYSTEM_TITLE_BAR] ?: false }.distinctUntilChanged()
 
+    val forceTransparentWindows: Flow<Boolean> =
+        dataStore.data.map { it[KEY_FORCE_TRANSPARENT_WINDOWS] ?: false }.distinctUntilChanged()
+
     val nowPlayingPanelOpen: Flow<Boolean> = dataStore.data.map { it[KEY_NOW_PLAYING_OPEN] ?: true }.distinctUntilChanged()
 
     val libraryMode: Flow<LibraryMode> = dataStore.data.map(::parseLibraryMode).distinctUntilChanged()
@@ -307,6 +312,10 @@ class DesktopPreferences(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[KEY_USE_SYSTEM_TITLE_BAR] = enabled }
     }
 
+    suspend fun saveForceTransparentWindows(enabled: Boolean) {
+        dataStore.edit { it[KEY_FORCE_TRANSPARENT_WINDOWS] = enabled }
+    }
+
     suspend fun saveRenderBackend(backend: RenderBackend) {
         dataStore.edit { it[KEY_RENDER_BACKEND] = backend.name }
     }
@@ -347,7 +356,8 @@ class DesktopPreferences(private val dataStore: DataStore<Preferences>) {
             libraryViewMode = parseLibraryViewMode(prefs),
             libraryWidthDp = prefs[KEY_LIBRARY_WIDTH],
             nowPlayingWidthDp = prefs[KEY_NOW_PLAYING_WIDTH],
-            useSystemTitleBar = prefs[KEY_USE_SYSTEM_TITLE_BAR] ?: false
+            useSystemTitleBar = prefs[KEY_USE_SYSTEM_TITLE_BAR] ?: false,
+            forceTransparentWindows = prefs[KEY_FORCE_TRANSPARENT_WINDOWS] ?: false
         )
     }
 

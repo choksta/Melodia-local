@@ -23,19 +23,33 @@ class LyricsViewState internal constructor(private val fullscreen: FullscreenSta
     // 插件歌词页自带整窗背景时，标题栏与播放栏常驻收起
     var fullBleed by mutableStateOf(false)
 
+    // 全屏页是否处于 AI 导听模式；从卡片「查看全文」进入时置为真，常规歌词入口重置为假
+    var guideMode by mutableStateOf(false)
+
     val isImmersive: Boolean get() = isOpen && (controlsHidden || fullBleed)
 
     // 仅由歌词页手动切入的这次全屏，收起歌词回到主页时恢复顶栏
     private var keepTitleBarForSessionId by mutableStateOf<Int?>(null)
 
     val shouldShowTitleBar: Boolean
-        get() = !isImmersive && (!fullscreen.isFullscreen || (!isOpen && keepTitleBarForSessionId == fullscreen.sessionId))
+        get() = !isImmersive && (
+            !fullscreen.isFullscreen ||
+                (!isOpen && (fullscreen.isExternalFullscreen || keepTitleBarForSessionId == fullscreen.sessionId))
+            )
 
     private var enteredFullscreenWithView = false
 
     fun open() {
         enteredFullscreenWithView = false
         controlsHidden = false
+        guideMode = false
+        isOpen = true
+    }
+
+    fun openGuide() {
+        enteredFullscreenWithView = false
+        controlsHidden = false
+        guideMode = true
         isOpen = true
     }
 
@@ -44,6 +58,7 @@ class LyricsViewState internal constructor(private val fullscreen: FullscreenSta
         enteredFullscreenWithView = !fullscreen.isFullscreen
         if (enteredFullscreenWithView) fullscreen.toggle()
         controlsHidden = false
+        guideMode = false
         isOpen = true
     }
 

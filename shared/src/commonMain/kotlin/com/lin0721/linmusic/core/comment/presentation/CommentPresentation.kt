@@ -1,10 +1,13 @@
 package com.lin0721.linmusic.core.comment.presentation
 
+import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.comment.ui.CommentsState
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.strings.CommentStrings
 import com.lin0721.linmusic.core.model.BeRepliedComment
 import com.lin0721.linmusic.core.model.CommentItem
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
+import com.lin0721.linmusic.core.source.MusicPlatform
 
 private const val PREVIEW_COUNT = 2
 
@@ -18,6 +21,13 @@ fun allComments(state: CommentsState.Success): List<CommentItem> =
 
 // 面板预览卡里展示的前几条评论
 fun previewComments(state: CommentsState.Success): List<CommentItem> = allComments(state).take(PREVIEW_COUNT)
+
+// 评论所在平台的账号 id，null 即未登录；QQ 的数字 id 可能为 0，删除权限不靠它判断
+fun commentViewerId(
+    platform: MusicPlatform,
+    neteaseUserId: Long?,
+    accounts: Map<MusicPlatform, StoredAccount?>
+): Long? = if (platform.usesPlatformRepository) accounts[platform]?.uid else neteaseUserId
 
 // 被回复评论的引用文案
 fun quotedReplyText(

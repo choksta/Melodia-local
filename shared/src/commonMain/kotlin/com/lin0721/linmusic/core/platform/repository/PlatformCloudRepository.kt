@@ -2,6 +2,7 @@ package com.lin0721.linmusic.core.platform.repository
 
 import com.lin0721.linmusic.core.kugou.KugouCloudDeleteItem
 import com.lin0721.linmusic.core.kugou.KugouCloudService
+import com.lin0721.linmusic.core.platform.PlatformEnablement
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedAlbum
 import com.lin0721.linmusic.core.platform.UnifiedArtist
@@ -9,6 +10,7 @@ import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.cloud.data.CloudRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -202,15 +204,18 @@ class KugouPlatformCloudRepository(
     }
 }
 
-// 跨平台云盘路由器：kugouPlatformEnabled 关闭时查询自动回退网易并跳过酷狗请求
+// 跨平台云盘路由器：目标平台关闭或未注册时查询自动回退网易并跳过请求
 class PlatformCloudRouter(
-    private val netease: PlatformCloudRepository,
-    private val kugou: PlatformCloudRepository,
-    private val isKugouEnabled: suspend () -> Boolean = { true }
+    private val repositories: Map<MusicPlatform, PlatformCloudRepository>,
+    private val enablement: PlatformEnablement = PlatformEnablement.AlwaysEnabled
 ) : PlatformCloudRepository {
 
     suspend fun resolveCloudPlatform(requested: MusicPlatform): MusicPlatform =
-        if (requested == MusicPlatform.KUGOU && isKugouEnabled()) MusicPlatform.KUGOU else MusicPlatform.NETEASE
+        if (requested != MusicPlatform.NETEASE && repositories.containsKey(requested) && enablement.isEnabled(requested)) {
+            requested
+        } else {
+            MusicPlatform.NETEASE
+        }
 
     override fun getCloudTracks(
         platform: MusicPlatform,
@@ -218,22 +223,31 @@ class PlatformCloudRouter(
         pageSize: Int
     ): Flow<Result<UnifiedCloudPage>> = flow {
         val target = resolveCloudPlatform(platform)
-        val repo = if (target == MusicPlatform.KUGOU) kugou else netease
-        emit(repo.getCloudTracks(target, page, pageSize).first())
+        val repo = repositories[target]
+            ?: repositories[MusicPlatform.NETEASE]
+            ?: run {
+                emit(Result.failure(UnsupportedOperationException("暂不支持该平台云盘: ${target.key}")))
+                return@flow
+            }
+        emitAll(repo.getCloudTracks(target, page, pageSize))
     }
 
     override fun deleteCloudTracks(
         platform: MusicPlatform,
         tracks: List<UnifiedCloudTrack>
-    ): Flow<Result<Unit>> = when (platform) {
-        MusicPlatform.NETEASE -> netease.deleteCloudTracks(MusicPlatform.NETEASE, tracks)
-        MusicPlatform.KUGOU -> flow {
-            if (!isKugouEnabled()) {
-                emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
-            } else {
-                emit(kugou.deleteCloudTracks(MusicPlatform.KUGOU, tracks).first())
+    ): Flow<Result<Unit>> {
+        val repo = repositories[platform]
+            ?: return flowOf(Result.failure(UnsupportedOperationException("暂不支持该平台云盘: ${platform.key}")))
+        return if (platform == MusicPlatform.NETEASE) {
+            repo.deleteCloudTracks(platform, tracks)
+        } else {
+            flow {
+                if (!enablement.isEnabled(platform)) {
+                    emit(Result.failure(IllegalStateException("${platform.displayName}平台已关闭")))
+                } else {
+                    emitAll(repo.deleteCloudTracks(platform, tracks))
+                }
             }
         }
-        else -> flowOf(Result.failure(UnsupportedOperationException("暂不支持该平台云盘: ${platform.key}")))
     }
 }

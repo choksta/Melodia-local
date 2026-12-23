@@ -10,6 +10,9 @@ import com.lin0721.linmusic.feature.cloud.domain.CloudSong
 import java.util.UUID
 import kotlin.math.absoluteValue
 
+// 云盘原文件只有一个版本，按最高档请求避免被降级，下载记录也据此视为已满足任意音质
+const val CLOUD_ORIGINAL_LEVEL = "hires"
+
 // 待下载歌曲信息
 data class DownloadTrackInfo(
     val songId: Long,
@@ -23,8 +26,13 @@ data class DownloadTrackInfo(
     val trackId: TrackId? = null,
     val kugouMeta: KugouTrackMeta? = null,
     val isPodcast: Boolean = false,
-    val radioId: Long = 0L
+    val radioId: Long = 0L,
+    // 网易云盘文件 id，非空时按云盘原文件下载，不区分音质
+    val cloudFileId: Long? = null
 ) {
+    val downloadUrlSongId: Long
+        get() = cloudFileId ?: songId
+
     val effectiveTrackId: TrackId
         get() = trackId ?: TrackId.netease(songId.coerceAtLeast(0L))
 
@@ -70,7 +78,8 @@ fun CloudSong.toDownloadTrackInfo(): DownloadTrackInfo = DownloadTrackInfo(
     artistName = artist,
     albumName = album,
     coverUrl = coverUrl?.takeIf { it.isNotBlank() },
-    durationMs = durationMs
+    durationMs = durationMs,
+    cloudFileId = songId
 )
 
 // 批量入队结果：已下载过同等或更高音质、或已在下载队列中的歌曲不会重复入队

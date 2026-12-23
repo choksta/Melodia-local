@@ -61,7 +61,9 @@ fun TrackSelectionBar(
     modifier: Modifier = Modifier,
     onImportToUnified: ((UnifiedUserPlaylist) -> Unit)? = null,
     canCollect: Boolean = true,
-    canLike: Boolean = true
+    canLike: Boolean = true,
+    // 非空时点下载直接按该档位下载，不弹音质菜单
+    directDownloadLevel: String? = null
 ) {
     val navigator = LocalDesktopNavigator.current
     val hasSelection = count > 0
@@ -119,7 +121,7 @@ fun TrackSelectionBar(
         }
         Box {
             SelectionActionButton(MelodiaIcons.Download, S.desktop.titleBarDownloads, hasSelection) {
-                downloadMenuOpen = true
+                if (directDownloadLevel != null) onDownload(directDownloadLevel) else downloadMenuOpen = true
             }
             DownloadQualityDropdown(
                 expanded = downloadMenuOpen,

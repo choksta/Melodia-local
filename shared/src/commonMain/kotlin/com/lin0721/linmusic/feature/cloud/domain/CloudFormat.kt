@@ -14,6 +14,13 @@ fun formatFileSize(bytes: Long): String = when {
     else -> String.format(Locale.US, "%.1f GB", bytes / GB)
 }
 
+// 云盘接口码率多为 kbps，偶见 bps，按量级区分
+fun formatCloudBitrate(bitrate: Int): String = when {
+    bitrate <= 0 -> "--"
+    bitrate >= 10_000 -> "${bitrate / 1000} kbps"
+    else -> "$bitrate kbps"
+}
+
 // 容量条巨型数字用，取整 GB，不带单位（单位由外层文案单独给出）
 fun formatWholeGigabytes(bytes: Long): Int = (bytes / GB).toInt()
 

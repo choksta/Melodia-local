@@ -4,6 +4,8 @@ import com.lin0721.linmusic.feature.settings.ui.PluginConfirmDialog
 import com.lin0721.linmusic.core.plugin.LocalPluginCommands
 import com.lin0721.linmusic.core.plugin.PluginCommands
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.captcha.PlatformCaptchaBroker
+import com.lin0721.linmusic.core.ui.components.PlatformCaptchaHost
 import com.lin0721.linmusic.core.ui.components.LocalCurrentAccountPlatform
 import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.feature.settings.ui.AndroidPluginPageUi
@@ -106,6 +108,7 @@ class MainActivity : ComponentActivity() {
     private val sleepTimerRequests: SleepTimerRequests by inject()
     private val playerPageRequests: PlayerPageRequests by inject()
     private val songLinkRequests: SongLinkRequests by inject()
+    private val platformCaptchaBroker: PlatformCaptchaBroker by inject()
     private val userPreferences: UserPreferences by inject()
 
     // 仅在 onStart 后重新获得窗口焦点时查剪贴板，避免弹窗/输入法关闭反复读取
@@ -247,6 +250,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     PluginConfirmDialog(pluginCommands.confirmations)
+                    PlatformCaptchaHost(platformCaptchaBroker)
                 }
             }
         }

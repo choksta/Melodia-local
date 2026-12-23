@@ -9,6 +9,7 @@ import com.lin0721.linmusic.core.network.OnlineStateProvider
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRepository
 import com.lin0721.linmusic.core.platform.toDeterministicLegacyId
 import com.lin0721.linmusic.core.platform.toDisplayTrack
@@ -151,26 +152,26 @@ class RecentStore(
         if (key.platform == MusicPlatform.LOCAL) {
             return@coroutineScope Result.success(RecentContent(platform = MusicPlatform.LOCAL))
         }
-        val isKugou = key.platform == MusicPlatform.KUGOU
-        val kugouAccount = if (isKugou) {
+        val usePlatformRepo = key.platform.usesPlatformRepository
+        val platformAccount = if (usePlatformRepo) {
             key.accountKey.takeIf { it.isNotBlank() }?.let { AccountId.parse(it) }
                 ?: runCatchingCancellable {
-                    userPreferences?.activeAccountOf(MusicPlatform.KUGOU)?.first()?.accountId
+                    userPreferences?.activeAccountOf(key.platform)?.first()?.accountId
                 }.getOrNull()
         } else {
             null
         }
 
         val songsDeferred = async {
-            if (isKugou) fetch("酷狗听歌历史") { kugouSongs(kugouAccount) }
+            if (usePlatformRepo) fetch("${key.platform.shortName}听歌历史") { platformSongs(platformAccount) }
             else fetch("最近播放歌曲") { recentRepository.getRecentSongs().first() }
         }
         val playlistsDeferred = async {
-            if (isKugou) fetch("酷狗最近歌单") { kugouRecentPlaylists(kugouAccount) }
+            if (usePlatformRepo) fetch("${key.platform.shortName}最近歌单") { platformRecentPlaylists(key.platform, platformAccount) }
             else fetch("最近播放歌单") { neteaseRecentPlaylists() }
         }
         val albumsDeferred = async {
-            if (isKugou) fetch("酷狗最近专辑") { kugouRecentAlbums(kugouAccount) }
+            if (usePlatformRepo) fetch("${key.platform.shortName}最近专辑") { platformRecentAlbums(key.platform, platformAccount) }
             else fetch("最近播放专辑") { recentRepository.getRecentAlbums().first() }
         }
 
@@ -197,7 +198,7 @@ class RecentStore(
         )
     }
 
-    private suspend fun kugouSongs(account: AccountId?): Result<List<RecentSong>> {
+    private suspend fun platformSongs(account: AccountId?): Result<List<RecentSong>> {
         val repo = platformLibraryRepository
         if (account == null || repo == null) return Result.success(emptyList())
         return repo.getUserRecord(account, 0).first().map { records ->
@@ -212,7 +213,8 @@ class RecentStore(
         }
     }
 
-    private suspend fun kugouLocalRecords(
+    private suspend fun platformLocalRecords(
+        platform: MusicPlatform,
         account: AccountId?,
         albums: Boolean
     ): List<LocalRecentPlaylist> {
@@ -220,7 +222,7 @@ class RecentStore(
         if (account == null || prefs == null) return emptyList()
         val accountKey = account.canonical
         return prefs.recentPlaylists.first()
-            .filter { it.platform == MusicPlatform.KUGOU && it.accountKey == accountKey }
+            .filter { it.platform == platform && it.accountKey == accountKey }
             .filter { (it.kind == PlaySource.Kind.ALBUM) == albums }
             .sortedByDescending { it.playTime }
     }
@@ -281,13 +283,14 @@ class RecentStore(
         )
     }
 
-    private suspend fun kugouRecentPlaylists(
+    private suspend fun platformRecentPlaylists(
+        platform: MusicPlatform,
         account: AccountId?
     ): Result<List<RecentPlaylist>> {
-        val records = kugouLocalRecords(account, albums = false)
+        val records = platformLocalRecords(platform, account, albums = false)
         if (records.isEmpty()) return Result.success(emptyList())
         val store = externalStore
-        val kugouPlaylists = if (store != null && account != null && platformLibraryRepository != null) {
+        val userPlaylists = if (store != null && account != null && platformLibraryRepository != null) {
             runCatchingCancellable {
                 platformLibraryRepository.getUserPlaylists(account).first().getOrNull()
             }.getOrNull().orEmpty().associateBy { it.id }
@@ -299,15 +302,15 @@ class RecentStore(
 
         return Result.success(
             records.map { record ->
-                val playlistId = PlaylistId.of(MusicPlatform.KUGOU, record.effectiveRawId)
+                val playlistId = PlaylistId.of(platform, record.effectiveRawId)
                 val resolved = if (store != null && record.kind == PlaySource.Kind.PLAYLIST) {
-                    val kugouPl = kugouPlaylists[playlistId]
-                    val remoteCover = if (kugouPl != null) kugouPl.coverUrl else record.coverUrl
+                    val userPl = userPlaylists[playlistId]
+                    val remoteCover = if (userPl != null) userPl.coverUrl else record.coverUrl
                     PlaylistCoverResolver.resolveKugouListCover(
                         remoteCoverUrl = remoteCover,
-                        hasCustomCover = kugouPl?.hasCustomCover ?: false,
-                        remoteTrackCount = kugouPl?.trackCount ?: 1,
-                        remoteTopTrackAt = kugouPl?.remoteTopTrackAt ?: 0L,
+                        hasCustomCover = userPl?.hasCustomCover ?: false,
+                        remoteTrackCount = userPl?.trackCount ?: 1,
+                        remoteTopTrackAt = userPl?.remoteTopTrackAt ?: 0L,
                         unifiedEntries = unifiedEntries[playlistId].orEmpty(),
                         cachedMeta = coverMeta[playlistId]
                     )
@@ -328,11 +331,12 @@ class RecentStore(
         )
     }
 
-    private suspend fun kugouRecentAlbums(
+    private suspend fun platformRecentAlbums(
+        platform: MusicPlatform,
         account: AccountId?
     ): Result<List<RecentAlbum>> = Result.success(
-        kugouLocalRecords(account, albums = true).map { record ->
-            val albumId = AlbumId.of(MusicPlatform.KUGOU, record.effectiveRawId)
+        platformLocalRecords(platform, account, albums = true).map { record ->
+            val albumId = AlbumId.of(platform, record.effectiveRawId)
             RecentAlbum(
                 id = albumId.toDeterministicLegacyId(),
                 name = record.name,

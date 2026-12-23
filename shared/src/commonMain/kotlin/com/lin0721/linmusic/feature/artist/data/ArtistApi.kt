@@ -130,6 +130,7 @@ data class ArtistAlbumRequest(
 @Serializable
 data class ArtistAlbumResponse(
     val code: Int = 0,
+    val message: String? = null,
     val hotAlbums: List<ArtistAlbum> = emptyList(),
     val more: Boolean = false
 ) {

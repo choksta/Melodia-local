@@ -5,6 +5,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import com.lin0721.linmusic.core.player.decrypt.ENCRYPTED_STREAM_SCHEME
 
 // 仅在线链接走播放缓存，本地/已下载文件直读，避免被重复拷进缓存
 @UnstableApi
@@ -22,7 +23,7 @@ class NetworkCacheRoutingDataSource(
     override fun open(dataSpec: DataSpec): Long {
         check(active == null) { "数据源已打开" }
         val scheme = dataSpec.uri.scheme?.lowercase()
-        val target = if (scheme == "http" || scheme == "https") cached else direct
+        val target = if (scheme == "http" || scheme == "https" || scheme == ENCRYPTED_STREAM_SCHEME) cached else direct
         // 先记录再 open，open 抛异常时 close() 仍能关到它
         active = target
         return target.open(dataSpec)

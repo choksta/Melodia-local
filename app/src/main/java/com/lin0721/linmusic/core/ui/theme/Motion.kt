@@ -15,12 +15,6 @@ const val PressUpDurationMs = 130
 val PressDownSpec = tween<Float>(PressDownDurationMs, easing = LinearEasing)
 val PressUpSpec = tween<Float>(PressUpDurationMs, easing = FastOutSlowInEasing)
 
-// 数据入场：图表从零生长、数值从零递增，一次走完不循环
-const val DataEnterDurationMs = 700
-
-// 同组内各项错开起始所占的进度比例，余下比例是单项自身的生长时长
-const val DataEnterStaggerFraction = 0.4f
-
 val DataEnterSpec = tween<Float>(DataEnterDurationMs, easing = FastOutSlowInEasing)
 
 // 弹窗内容态横向切换（如登录方式选择 二维码/Cookie 子内容）

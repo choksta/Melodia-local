@@ -63,6 +63,10 @@ internal fun filterAudioDevicesByOs(
         val wasapi = devices.filter { it.isSystemDefault || it.name.startsWith(WASAPI_PREFIX) }
         return if (wasapi.any { !it.isSystemDefault }) wasapi else devices
     }
+    if (osName.startsWith("Mac", ignoreCase = true)) {
+        val coreAudio = devices.filter { it.isSystemDefault || it.name.startsWith("coreaudio/") }
+        return if (coreAudio.any { !it.isSystemDefault }) coreAudio else devices
+    }
     if (osName.startsWith("Linux", ignoreCase = true)) {
         // Linux 混有多个音频后端的重复条目，按优先级只保留首个有真实设备的后端
         for (prefix in LINUX_BACKEND_PREFIXES) {

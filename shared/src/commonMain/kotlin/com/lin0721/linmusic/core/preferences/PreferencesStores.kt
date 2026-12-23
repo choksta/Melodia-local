@@ -28,6 +28,7 @@ object PreferencesStores {
     const val SONG_QUALITY = "song_quality_prefs"
     const val STYLE_COVER = "style_cover_prefs"
     const val LAN_LINK = "lan_link_prefs"
+    const val AI_GUIDE = "ai_guide_prefs"
 
     // 用户偏好为空时据此判断是否用过旧版本
     val LEGACY_USAGE_STORES = listOf(SETTINGS, PLAYBACK, SEARCH_HISTORY)

@@ -8,6 +8,7 @@ import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.NativeLongByReference
+import com.sun.jna.ptr.PointerByReference
 
 internal object X11Constants {
     const val CLIENT_MESSAGE = 33
@@ -180,6 +181,21 @@ internal interface LibX11 : Library {
         winYReturn: IntByReference,
         maskReturn: IntByReference
     ): Boolean
+    fun XGetWindowProperty(
+        display: Pointer,
+        w: NativeLong,
+        property: NativeLong,
+        longOffset: NativeLong,
+        longLength: NativeLong,
+        delete: Boolean,
+        reqType: NativeLong,
+        actualTypeReturn: NativeLongByReference,
+        actualFormatReturn: IntByReference,
+        nitemsReturn: NativeLongByReference,
+        bytesAfterReturn: NativeLongByReference,
+        propReturn: PointerByReference
+    ): Int
+    fun XFree(data: Pointer): Int
 
     companion object {
         fun loadOrNull(): LibX11? = try {

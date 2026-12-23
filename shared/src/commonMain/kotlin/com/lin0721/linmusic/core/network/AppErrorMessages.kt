@@ -20,6 +20,6 @@ fun AppError.toMessage(resourceProvider: ResourceProvider): String = when (this)
 // 统一取错误提示：Repository 出口应始终是 AppError，非 AppError 兜底走原始 message
 fun Throwable.toUserMessage(resourceProvider: ResourceProvider): String = when (this) {
     is AppError -> toMessage(resourceProvider)
-    is KugouRiskException -> resourceProvider.getString(AppString.ErrorRiskControl)
+    is KugouRiskException -> resourceProvider.getString(AppString.ErrorKugouVerifyRequired)
     else -> message ?: resourceProvider.getString(AppString.ErrorBizDefault)
 }

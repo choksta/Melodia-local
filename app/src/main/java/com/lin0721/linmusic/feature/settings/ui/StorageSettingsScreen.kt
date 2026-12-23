@@ -34,6 +34,7 @@ import com.lin0721.linmusic.core.ui.theme.BottomSheetShape
 import com.lin0721.linmusic.core.ui.theme.ForYouHotColor
 import com.lin0721.linmusic.core.ui.theme.ForYouRadarColor
 import com.lin0721.linmusic.core.ui.theme.ForYouRoamingColor
+import com.lin0721.linmusic.core.ui.theme.LibraryLikedCoverLight
 import com.lin0721.linmusic.core.ui.theme.LibraryRankCoverLight
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
@@ -42,10 +43,11 @@ import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Check
 import com.lin0721.linmusic.core.ui.icons.Delete
 
-// 6 个分类的图例色，复用主题中已有命名颜色常量，不新造颜色
+// 7 个分类的图例色，复用主题中已有命名颜色常量，不新造颜色
 private val CacheAudioColor: Color @Composable @ReadOnlyComposable get() = MelodiaColors.Accent
 private val CacheVideoColor = LibraryRankCoverLight.background
 private val CacheImageColor = ForYouHotColor
+private val CacheAiGuideColor = LibraryLikedCoverLight.bottomCircle
 private val CacheLogColor = ForYouRadarColor
 private val CacheUpdateColor = ForYouRoamingColor
 private val CacheOtherColor: Color @Composable @ReadOnlyComposable get() = MelodiaColors.TextSecondary
@@ -66,6 +68,7 @@ fun StorageSettingsView(viewModel: SettingsViewModel, context: Context) {
     val updatePackageSize by viewModel.updatePackageSize.collectAsStateWithLifecycle()
     val otherCacheSize by viewModel.otherCacheSize.collectAsStateWithLifecycle()
     val totalCacheSize by viewModel.totalCacheSize.collectAsStateWithLifecycle()
+    val aiGuideCacheSize by viewModel.aiGuideCacheSize.collectAsStateWithLifecycle()
     var cacheLimitTarget by remember { mutableStateOf<String?>(null) }
     var pendingClear by remember { mutableStateOf<PendingClear?>(null) }
     val ns = S.settingsDetail.networkStorage
@@ -103,7 +106,8 @@ fun StorageSettingsView(viewModel: SettingsViewModel, context: Context) {
                         imageCacheSize = imageCacheSize,
                         logCacheSize = logCacheSize,
                         updatePackageSize = updatePackageSize,
-                        otherCacheSize = otherCacheSize
+                        otherCacheSize = otherCacheSize,
+                        aiGuideCacheSize = aiGuideCacheSize
                     )
                     HorizontalDivider(color = MelodiaColors.Divider)
 
@@ -189,6 +193,19 @@ fun StorageSettingsView(viewModel: SettingsViewModel, context: Context) {
                                 title = ns.clearImageCacheTitle,
                                 message = ns.clearImageCacheConfirm
                             ) { viewModel.clearImageCacheOnly(context) }
+                        }
+                    )
+
+                    HorizontalDivider(color = MelodiaColors.Divider)
+                    CacheCategoryRow(
+                        title = ns.aiGuideCacheTitle,
+                        subtitle = ns.aiGuideCacheSubtitle,
+                        sizeBytes = aiGuideCacheSize,
+                        onClear = {
+                            pendingClear = PendingClear(
+                                title = ns.clearAiGuideCacheTitle,
+                                message = ns.clearAiGuideCacheConfirm
+                            ) { viewModel.clearAiGuideCacheOnly() }
                         }
                     )
 
@@ -382,13 +399,15 @@ private fun CacheUsageBar(
     imageCacheSize: Long,
     logCacheSize: Long,
     updatePackageSize: Long,
-    otherCacheSize: Long
+    otherCacheSize: Long,
+    aiGuideCacheSize: Long
 ) {
     val ns = S.settingsDetail.networkStorage
     val categories = listOf(
         Triple(ns.audioCacheTitle, audioCacheSize, CacheAudioColor),
         Triple(ns.videoCacheTitle, videoCacheSize, CacheVideoColor),
         Triple(ns.imageCacheTitle, imageCacheSize, CacheImageColor),
+        Triple(ns.aiGuideCacheTitle, aiGuideCacheSize, CacheAiGuideColor),
         Triple(ns.logFilesTitle, logCacheSize, CacheLogColor),
         Triple(ns.updateApkTitle, updatePackageSize, CacheUpdateColor),
         Triple(ns.otherTempTitle, otherCacheSize, CacheOtherColor)

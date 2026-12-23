@@ -394,9 +394,9 @@ internal fun LocalPlaylistBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun KugouItemBadge(modifier: Modifier = Modifier) {
+internal fun PlatformItemBadge(platform: MusicPlatform, modifier: Modifier = Modifier) {
     Badge(modifier = modifier, containerColor = DesktopColors.SurfaceLight, contentColor = DesktopColors.TextGray) {
-        Text(S.common.platformKugou, fontSize = 10.sp)
+        Text(platform.badgeName, fontSize = 10.sp)
     }
 }
 

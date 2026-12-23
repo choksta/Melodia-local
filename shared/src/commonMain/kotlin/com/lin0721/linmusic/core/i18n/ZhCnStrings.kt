@@ -98,6 +98,7 @@ object ZhCnStrings : MelodiaStrings {
 
         override val accountExpiredRelogin = "登录已过期，请重新登录"
         override val kugouExpiredRelogin = "酷狗账号登录已过期，请重新登录"
+        override val qqExpiredRelogin = "QQ 音乐账号登录已过期，请重新登录"
         override val switchedToNeteaseGuest = "已切换为网易云游客"
         override val enteredLocalMode = "已进入本地模式"
         override val switchAccountMessage = "切换后将清空当前播放队列"
@@ -113,8 +114,10 @@ object ZhCnStrings : MelodiaStrings {
 
         override val platformNetease = "网易云"
         override val platformKugou = "酷狗"
+        override val platformQq = "QQ音乐"
         override val platformNeteaseFull = "网易云音乐"
         override val platformKugouFull = "酷狗音乐"
+        override val platformQqFull = "QQ 音乐"
 
         override val skinCannotOpenFile = "无法打开所选文件"
         override val skinNoReadPermission = "没有读取所选文件的权限"
@@ -152,7 +155,12 @@ object ZhCnStrings : MelodiaStrings {
         override fun kugouExpiredSwitched(name: String) =
             "酷狗账号登录已过期，已切换至 $name"
 
+        override fun qqExpiredSwitched(name: String) =
+            "QQ 音乐账号登录已过期，已切换至 $name"
+
         override fun kugouLoggedInToast(name: String) = "已登录酷狗：$name"
+
+        override fun qqLoggedInToast(name: String) = "已登录 QQ 音乐：$name"
 
         override fun platformUserFallback(platformLabel: String, uid: String) =
             "${platformLabel}用户 $uid"
@@ -191,6 +199,7 @@ object ZhCnStrings : MelodiaStrings {
         override val unauthorized = "请先登录"
         override val parse = "数据解析失败"
         override val bizDefault = "操作失败，请重试"
+        override val kugouVerifyRequired = "账号需要安全验证，请在酷狗官方 App 中完成后重试"
     }
 
     override val nav: NavStrings = object : NavStrings {
@@ -237,6 +246,7 @@ object ZhCnStrings : MelodiaStrings {
         override val onboardingLocal = "本地"
         override val onboardingLoginNetease = "登录网易云音乐"
         override val onboardingLoginKugou = "登录酷狗音乐"
+        override val onboardingLoginQq = "登录 QQ 音乐"
         override val onboardingBack = "返回"
 
         override fun playingOnDevice(deviceName: String) = "在 $deviceName 上播放"
@@ -260,6 +270,7 @@ object ZhCnStrings : MelodiaStrings {
         override val subMenuDownloadStorage = SettingsSubMenuText("下载与存储", listOf("下载", "存储管理"))
         override val subMenuNetwork = SettingsSubMenuText("网络设置", listOf("网络连接", "网络访问", "局域网联动"))
         override val subMenuLyrics = SettingsSubMenuText("歌词设置", listOf("全屏歌词", "悬浮歌词", "外部与系统歌词", "歌词过滤"))
+        override val subMenuAiGuide = SettingsSubMenuText("AI 作品导听", listOf("接口配置", "自动生成"))
         override val subMenuAppearance = SettingsSubMenuText("外观", listOf("显示", "底部导航栏", "播放页布局", "界面精简"))
         override val subMenuSystem = SettingsSubMenuText("系统与集成", listOf("悬浮与桌面", "设备与集成", "沉浸", "插件"))
         override val subMenuAbout = SettingsSubMenuText("关于", listOf("版本更新", "应用说明与协议", "诊断与日志", "特别感谢"))
@@ -431,6 +442,7 @@ object ZhCnStrings : MelodiaStrings {
             SettingsSearchEntryText("playback_exclusive_usb", "PLAYBACK", 0, "USB 独占输出", "usb dac 解码器 独占 外接声卡"),
             SettingsSearchEntryText("playback_resume_interrupt", "PLAYBACK", 0, "外部音视频停止后自动恢复", "打断 暂停 继续"),
             SettingsSearchEntryText("playback_loudness", "PLAYBACK", 0, "音量平衡", "响度 均衡 replaygain"),
+            SettingsSearchEntryText("playback_equalizer", "PLAYBACK", 0, "均衡器", "eq 音效 频响 调音 低音 高音 预设"),
             SettingsSearchEntryText("playback_crossfade", "PLAYBACK", 0, "切歌淡入淡出", "crossfade 交叠 过渡时长 智能过渡 静音"),
             SettingsSearchEntryText("playback_notification_buttons", "PLAYBACK", 0, "通知栏按钮", "媒体通知 控件 自定义 排序 喜欢 不喜欢 播放模式 悬浮歌词 定时关闭 关闭 快进 快退"),
             SettingsSearchEntryText("playback_ffmpeg", "PLAYBACK", 0, "ffmpeg 解码组件", "alac flac ac3 dts 解码 音频格式 组件"),
@@ -454,7 +466,7 @@ object ZhCnStrings : MelodiaStrings {
             SettingsSearchEntryText("download_fuzzy_legacy_id", "DOWNLOAD_STORAGE", 0, "旧 ID 模糊匹配", "识别 已下载 旧版本 歌曲 ID 标签 模糊"),
             SettingsSearchEntryText("download_embed_lyrics", "DOWNLOAD_STORAGE", 0, "内嵌歌词", "歌词 写入 音频文件"),
             SettingsSearchEntryText("download_ask_quality", "DOWNLOAD_STORAGE", 0, "下载前询问音质", "下载 音质 询问 弹窗 默认"),
-            SettingsSearchEntryText("storage_clear_cache", "DOWNLOAD_STORAGE", 1, "清理缓存", "存储 空间 音频缓存 图片缓存 日志 临时文件 更新安装包 最大缓存"),
+            SettingsSearchEntryText("storage_clear_cache", "DOWNLOAD_STORAGE", 1, "清理缓存", "存储 空间 音频缓存 图片缓存 AI 导听 日志 临时文件 更新安装包 最大缓存"),
 
             SettingsSearchEntryText("network_wifi_only", "NETWORK", 0, "仅 Wi-Fi 网络下联网播放", "流量 移动网络"),
             SettingsSearchEntryText("network_mobile_alert", "NETWORK", 0, "流量播放警告提示", "移动数据 提醒"),
@@ -514,7 +526,11 @@ object ZhCnStrings : MelodiaStrings {
             SettingsSearchEntryText("about_licenses", "ABOUT", 1, "开源协议", "license gpl gplv3 libusb"),
             SettingsSearchEntryText("about_log_level", "ABOUT", 2, "日志级别", "诊断 调试"),
             SettingsSearchEntryText("about_export_logs", "ABOUT", 2, "导出并分享日志", "反馈 故障"),
-            SettingsSearchEntryText("about_credits", "ABOUT", 3, "特别感谢", "致谢 开源项目")
+            SettingsSearchEntryText("about_credits", "ABOUT", 3, "特别感谢", "致谢 开源项目"),
+
+            SettingsSearchEntryText("ai_guide_config", "AI_GUIDE", 0, "AI 作品导听接口配置", "ai 导听 古典 openai api key 模型 接口地址 测试连接"),
+            SettingsSearchEntryText("ai_guide_auto_generate", "AI_GUIDE", 1, "切歌自动生成导听", "ai 导听 自动 切歌"),
+            SettingsSearchEntryText("ai_guide_web_search", "AI_GUIDE", 1, "联网搜索", "ai 导听 联网 搜索")
         )
 
         override fun accentSelectedDesc(name: String) = "$name，已选中"

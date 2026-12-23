@@ -23,6 +23,11 @@ internal fun resolveDesktopPaths(
         val cacheRoot = if (localBase != null) File(File(localBase, "Melodia"), "cache") else File(dataDir, "cache")
         ResolvedDesktopPaths(dataDir = dataDir, configDir = dataDir, cacheRoot = cacheRoot, runtimeDir = dataDir)
     }
+    osName.startsWith("Mac", ignoreCase = true) -> {
+        val dataDir = File(userHome, "Library/Application Support/Melodia")
+        val cacheRoot = File(userHome, "Library/Caches/Melodia")
+        ResolvedDesktopPaths(dataDir = dataDir, configDir = dataDir, cacheRoot = cacheRoot, runtimeDir = dataDir)
+    }
     osName.startsWith("Linux", ignoreCase = true) -> {
         val xdgData = env("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: File(userHome, ".local/share").path
         val xdgConfig = env("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() } ?: File(userHome, ".config").path
@@ -44,7 +49,7 @@ internal fun resolveDesktopPaths(
     }
 }
 
-// 用户数据目录：Windows 取 %APPDATA%\Melodia，Linux 取 XDG 目录，其他平台回退到用户主目录
+// 用户数据目录：Windows 取 %APPDATA%\Melodia，Linux 取 XDG 目录，macOS 取 Application Support
 object DesktopPaths {
     const val CACHE_SUBDIR = "MelodiaCache"
     const val AUDIO_CACHE_NAME = "audio_cache"
@@ -63,7 +68,7 @@ object DesktopPaths {
 
     val logDir: File by lazy { File(dataDir, "logs") }
 
-    // 默认缓存根目录：Windows 放 %LOCALAPPDATA%，Linux 放 $XDG_CACHE_HOME/melodia
+    // 默认缓存根目录：Windows 放 %LOCALAPPDATA%，Linux 放 $XDG_CACHE_HOME/melodia，macOS 放 Library/Caches
     val defaultCacheRoot: File by lazy { resolved.cacheRoot }
 
     @Volatile

@@ -1,6 +1,8 @@
 package com.lin0721.linmusic.core.i18n.strings
 
 import androidx.compose.runtime.Immutable
+import com.lin0721.linmusic.core.aiguide.AiGuideConfigField
+import com.lin0721.linmusic.core.aiguide.AiGuideProvider
 import com.lin0721.linmusic.core.model.QualityBadge
 import com.lin0721.linmusic.core.player.floatinglyric.FloatingLyricAlign
 import com.lin0721.linmusic.core.player.floatinglyric.FloatingLyricSecondary
@@ -17,6 +19,7 @@ interface SettingsDetailStrings {
     val networkStorage: SettingsNetworkStorageStrings
     val accountAbout: SettingsAccountAboutStrings
     val plugins: SettingsPluginStrings
+    val aiGuide: SettingsAiGuideStrings
 }
 
 // 音质与音源设置页、社区插件脚本导入文案
@@ -225,6 +228,12 @@ interface SettingsPlaybackDownloadStrings {
     val ffmpegUpdatedToast: String
     val ffmpegInstalledToast: String
     val ffmpegDeletedToast: String
+    val decryptTitle: String
+    val decryptDialogBody: String
+    val decryptUpdatedToast: String
+    val decryptInstalledToast: String
+    val decryptDeletedToast: String
+    val decryptRestartRequiredToast: String
 
     val downloadFolderUpdatedToast: String
     val downloadFolderReadFailedToast: String
@@ -252,6 +261,9 @@ interface SettingsPlaybackDownloadStrings {
     fun playerButtonsToolsSuffix(actions: String): String
     fun playerButtonTitle(button: PlayerButton): String
     fun ffmpegSubtitle(status: String): String
+    fun decryptSubtitle(status: String): String
+    fun decryptLoadFailed(reason: String): String
+    fun decryptStatusRestartRequired(version: String, size: String): String
     fun ffmpegStatusNotInstalledSized(size: String): String
     fun ffmpegStatusDownloading(percent: Int): String
     fun ffmpegStatusInstalled(version: String, size: String): String
@@ -431,6 +443,10 @@ interface SettingsNetworkStorageStrings {
     val imageCacheSubtitle: String
     val clearImageCacheTitle: String
     val clearImageCacheConfirm: String
+    val aiGuideCacheTitle: String
+    val aiGuideCacheSubtitle: String
+    val clearAiGuideCacheTitle: String
+    val clearAiGuideCacheConfirm: String
     val logFilesTitle: String
     val logFilesSubtitle: String
     val clearLogFilesTitle: String
@@ -451,6 +467,7 @@ interface SettingsNetworkStorageStrings {
     val toastAudioCacheCleared: String
     val toastVideoCacheCleared: String
     val toastImageCacheCleared: String
+    val toastAiGuideCacheCleared: String
     val toastLogFilesCleared: String
     val toastUpdateApkCleared: String
     val toastOtherTempCleared: String
@@ -468,6 +485,8 @@ interface SettingsAccountAboutStrings {
     // 酷狗平台与账号管理提示
     val enableKugouPlatformTitle: String
     val enableKugouPlatformSubtitle: String
+    val enableQqPlatformTitle: String
+    val enableQqPlatformSubtitle: String
     val kugouClientModeTitle: String
     val kugouModeLiteSubtitle: String
     val kugouModeStandardSubtitle: String
@@ -530,6 +549,7 @@ interface SettingsAccountAboutStrings {
     val creditNeteaseCloudMusicApi: String
     val creditApiEnhanced: String
     val creditKuGouMusicApi: String
+    val creditQqMusicApiPython: String
     val creditQqMusicApi: String
     val creditMei: String
     val creditAmllDb: String
@@ -685,4 +705,40 @@ interface SettingsPluginStrings {
     fun statusLoadFailed(reason: String): String
     fun statusRunningError(error: String): String
     fun activePluginLayout(pluginName: String): String
+}
+
+// AI 作品导听设置页文案
+@Immutable
+interface SettingsAiGuideStrings {
+    val sectionTitle: String
+    val sectionSubtitle: String
+    val providerLabel: String
+    val baseUrlLabel: String
+    val baseUrlPlaceholder: String
+    val apiKeyLabel: String
+    val apiKeyPlaceholder: String
+    val modelLabel: String
+    val modelPlaceholder: String
+    val fetchModelsAction: String
+    val fetchingModels: String
+    val fetchModelsFailed: String
+    val fetchModelsManualHint: String
+    val selectModelTitle: String
+    val searchModelPlaceholder: String
+    val noMatchingModel: String
+    val autoGenerateTitle: String
+    val autoGenerateSubtitle: String
+    val webSearchTitle: String
+    val webSearchSubtitle: String
+    val webSearchUnsupportedProvider: String
+    fun webSearchRequiresModel(model: String): String
+    val testConnectionAction: String
+    val testingConnection: String
+    val testSuccess: String
+    val testFailed: String
+    val pasteApiKeyAction: String
+    val showApiKeyAction: String
+    val hideApiKeyAction: String
+    fun providerName(provider: AiGuideProvider): String
+    fun missingField(field: AiGuideConfigField): String
 }

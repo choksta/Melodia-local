@@ -42,11 +42,17 @@ import com.lin0721.linmusic.core.model.PlaybackQuality
 import com.lin0721.linmusic.core.model.PlaybackSourceInfo
 import com.lin0721.linmusic.core.model.PlaybackSourceKind
 import com.lin0721.linmusic.core.model.StreamAudioInfo
+import com.lin0721.linmusic.core.decrypt.EncryptedAudioDecryptor
+import com.lin0721.linmusic.core.decrypt.UnavailableAudioDecryptor
+import com.lin0721.linmusic.core.player.decrypt.EncryptedStreamRegistry
+import com.lin0721.linmusic.core.player.decrypt.encryptedStreamCacheKey
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentManager
 import com.lin0721.linmusic.core.player.ffmpeg.PlaybackErrorAction
 import com.lin0721.linmusic.core.player.ffmpeg.classifyPlaybackErrorForFfmpeg
 import com.lin0721.linmusic.core.player.ffmpeg.formatPlayerErrorMessage
 import com.lin0721.linmusic.core.platform.KugouTrackMeta
+import com.lin0721.linmusic.core.platform.PlatformEnablement
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedAudioQuality
 import com.lin0721.linmusic.core.source.ExternalTrackResolver
@@ -138,7 +144,10 @@ class PlayerManager(
     private val platformPlaybackRouter: PlatformPlaybackRouter? = null,
     private val userPreferences: UserPreferences? = null,
     private val platformDiscoverRouter: PlatformDiscoverRouter? = null,
-    private val podcastProgressPreferences: PodcastProgressPreferences? = null
+    private val podcastProgressPreferences: PodcastProgressPreferences? = null,
+    private val encryptedStreamRegistry: EncryptedStreamRegistry = EncryptedStreamRegistry(),
+    private val encryptedAudioDecryptor: EncryptedAudioDecryptor = UnavailableAudioDecryptor,
+    private val platformEnablement: PlatformEnablement = PlatformEnablement(settingsPreferences)
 ) : Player.Listener, PlaybackController {
 
     companion object {
@@ -580,8 +589,8 @@ class PlayerManager(
             onTick = { positionMs ->
                 val dur = progress.duration.value
                 val songId = _currentTrack.value?.mediaId?.toLongOrNull() ?: -1L
-                val isKugouCurrent = playbackQueue.currentItem()?.effectivePlatform == MusicPlatform.KUGOU
-                if (dur > 0L && (songId != -1L || isKugouCurrent)) {
+                val isPlatformCurrent = playbackQueue.currentItem()?.effectivePlatform?.usesPlatformRepository == true
+                if (dur > 0L && (songId != -1L || isPlatformCurrent)) {
                     val remainingMs = dur - positionMs
                     if (songId > 0L) roaming.onProgressTick(songId, remainingMs)
                     personalFm.onProgressTick(songId, remainingMs)
@@ -1031,10 +1040,14 @@ class PlayerManager(
 
     override fun removeFromQueue(index: Int) {
         if (index < 0 || index >= playbackQueue.size || playbackQueue.size <= 1) return
+        val removedSongId = playbackQueue.itemAt(index)?.songId
         if (index == playbackQueue.currentIndex.value) {
             flushCurrentPodcastProgress(markFinished = false)
         }
         val replayIndex = playbackQueue.removeAt(index)
+        if (removedSongId != null && playbackQueue.items.value.none { it.songId == removedSongId }) {
+            encryptedStreamRegistry.releaseBySongId(removedSongId)
+        }
         if (replayIndex >= 0) fetchUrlAndPlay(replayIndex, podcastStartPositionFor(replayIndex))
         saveQueueState()
     }
@@ -1229,6 +1242,7 @@ class PlayerManager(
     // 清空播放队列中除当前播放歌曲外的其他歌曲，重置播放状态并同步本地持久化状态
     override fun clearQueue() {
         val currentTrackItem = playbackQueue.keepOnlyCurrent()
+        encryptedStreamRegistry.releaseAllExcept(setOfNotNull(currentTrackItem?.songId))
 
         if (currentTrackItem != null) {
             _isPlaying.value = false
@@ -1342,6 +1356,32 @@ class PlayerManager(
         if (_currentTrack.value?.localConfiguration == null || !controllerHolder.isConnected) return false
         val state = controllerHolder.playbackState
         return state != Player.STATE_IDLE && state != Player.STATE_ENDED
+    }
+
+    private fun buildMediaItemForPlayback(item: QueueItem, info: SongPlaybackInfo): MediaItem? {
+        if (!info.encrypted) {
+            encryptedStreamRegistry.releaseBySongId(item.songId)
+            return item.toMediaItem(info.url, playbackQueue.playContext.value)
+        }
+        val ekey = info.ekey?.takeIf { it.isNotBlank() }
+        val audioLength = info.audioLength ?: 0L
+        if (ekey == null || audioLength <= 0L || !encryptedAudioDecryptor.isAvailable) {
+            AppLogger.w(TAG, "拒绝以明文播放加密直链 songId=${item.songId} hasKey=${ekey != null} audioLength=$audioLength available=${encryptedAudioDecryptor.isAvailable}")
+            return null
+        }
+        encryptedStreamRegistry.releaseBySongId(item.songId)
+        val tokenUri = encryptedStreamRegistry.register(
+            realUrl = info.url,
+            ekey = ekey,
+            audioLength = audioLength,
+            songId = item.songId,
+            level = info.level
+        )
+        return item.toMediaItem(
+            url = tokenUri,
+            playContext = playbackQueue.playContext.value,
+            customCacheKey = encryptedStreamCacheKey(item.songId, info.level)
+        )
     }
 
     private fun playbackSourceOf(item: QueueItem, info: SongPlaybackInfo): PlaybackSourceInfo =
@@ -1478,8 +1518,8 @@ class PlayerManager(
             if (playWhenReady) showPendingTrack(item)
             personalFm.prefetchOnPlay(item.songId)
 
-            // 酷狗曲目优先走官方播放路由（直链/响度/声明档位），失败或试听时回退换源插件
-            if (item.effectivePlatform == MusicPlatform.KUGOU && platformPlaybackRouter != null) {
+            // 平台曲目优先走官方播放路由（直链/响度/声明档位），失败或试听时回退换源插件
+            if (platformPlaybackRouter != null && platformEnablement.routesToRepository(item.effectivePlatform)) {
                 if (localRecord != null) {
                     val artworkUri = localMusicApi.coverUriFor(android.net.Uri.parse(localRecord.mediaStoreUri))?.toString()
                         ?: item.coverUrl
@@ -1516,7 +1556,7 @@ class PlayerManager(
                         autoTransition = autoTransition,
                         fadeInMs = fadeInMs,
                         isLocalOrDownloaded = false,
-                        resolvedQuality = UnifiedAudioQuality.fromCode(prefetchedLevel, MusicPlatform.KUGOU),
+                        resolvedQuality = UnifiedAudioQuality.fromCode(prefetchedLevel, item.effectivePlatform),
                         maxQualityCap = maxQualityCap
                     )
                     return@launch
@@ -1534,84 +1574,76 @@ class PlayerManager(
                 val officialResult = platformPlaybackRouter.resolvePlayback(
                     item.effectiveTrackId,
                     preferredQuality,
-                    buildPlaybackTrackMeta(item)
+                    // 投屏设备拿不到本地解密地址，只取明文
+                    buildPlaybackTrackMeta(item, allowEncrypted = activeDlnaSession() == null)
                 )
-                val officialInfo = officialResult.getOrNull()
-                if (officialInfo != null && officialInfo.url.isNotBlank() && !officialInfo.isFreeTrial) {
-                    val mediaItem = item.toMediaItem(officialInfo.url, playbackQueue.playContext.value)
-                    setDeclaredQualityLevel(mediaItem.mediaId, officialInfo.level)
-                    rememberTrackGain(item.effectiveTrackId, officialInfo)
-                    pendingSkipFromIndex = null
-                    publishPlaybackSource(item, PlaybackSourceKind.OFFICIAL)
-                    playOnActiveOutput(
-                        mediaItem = mediaItem,
-                        rawUri = officialInfo.url,
-                        item = item,
-                        index = index,
-                        startPosition = startPosition,
-                        playWhenReady = playWhenReady,
-                        autoTransition = autoTransition,
-                        fadeInMs = fadeInMs,
-                        isLocalOrDownloaded = false,
-                        resolvedQuality = UnifiedAudioQuality.fromCode(officialInfo.level, MusicPlatform.KUGOU) ?: preferredQuality,
-                        maxQualityCap = maxQualityCap
+                when (
+                    val decision = decideOfficialRouteOutcome(
+                        platform = item.effectivePlatform,
+                        preferredQuality = preferredQuality,
+                        officialResult = officialResult,
+                        resolveCommunityFallback = { item.external?.let { externalResolver.resolve(it) } }
                     )
-                    return@launch
-                }
-                val fallbackUrl = item.external?.let { externalResolver.resolve(it) }
-                if (fallbackUrl != null) {
-                    pendingSkipFromIndex = null
-                    val mediaItem = item.toMediaItem(fallbackUrl, playbackQueue.playContext.value)
-                    publishPlaybackSource(item, PlaybackSourceKind.COMMUNITY)
-                    playOnActiveOutput(
-                        mediaItem = mediaItem,
-                        rawUri = fallbackUrl,
-                        item = item,
-                        index = index,
-                        startPosition = startPosition,
-                        playWhenReady = playWhenReady,
-                        autoTransition = autoTransition,
-                        fadeInMs = fadeInMs,
-                        isLocalOrDownloaded = false,
-                        resolvedQuality = null,
-                        maxQualityCap = maxQualityCap
-                    )
-                    return@launch
-                }
-                if (officialInfo != null && officialInfo.url.isNotBlank()) {
-                    val mediaItem = item.toMediaItem(officialInfo.url, playbackQueue.playContext.value)
-                    setDeclaredQualityLevel(mediaItem.mediaId, officialInfo.level)
-                    rememberTrackGain(item.effectiveTrackId, officialInfo)
-                    pendingSkipFromIndex = null
-                    publishPlaybackSource(item, PlaybackSourceKind.OFFICIAL)
-                    if (playWhenReady) {
-                        Toast.makeText(context, AppI18n.current.player.core.fallbackFailedTrialOnlyToast, Toast.LENGTH_SHORT).show()
+                ) {
+                    is OfficialRouteDecision.PlayOfficial -> {
+                        val officialInfo = decision.info
+                        val mediaItem = buildMediaItemForPlayback(item, officialInfo)
+                        if (mediaItem == null) {
+                            skipToNextOnError(index)
+                            return@launch
+                        }
+                        setDeclaredQualityLevel(mediaItem.mediaId, officialInfo.level)
+                        rememberTrackGain(item.effectiveTrackId, officialInfo)
+                        pendingSkipFromIndex = null
+                        publishPlaybackSource(item, PlaybackSourceKind.OFFICIAL)
+                        if (decision.isTrialFallback && playWhenReady) {
+                            Toast.makeText(context, AppI18n.current.player.core.fallbackFailedTrialOnlyToast, Toast.LENGTH_SHORT).show()
+                        }
+                        playOnActiveOutput(
+                            mediaItem = mediaItem,
+                            rawUri = mediaItem.localConfiguration?.uri?.toString() ?: officialInfo.url,
+                            item = item,
+                            index = index,
+                            startPosition = startPosition,
+                            playWhenReady = playWhenReady,
+                            autoTransition = autoTransition,
+                            fadeInMs = fadeInMs,
+                            isLocalOrDownloaded = false,
+                            resolvedQuality = decision.resolvedQuality,
+                            maxQualityCap = maxQualityCap
+                        )
                     }
-                    playOnActiveOutput(
-                        mediaItem = mediaItem,
-                        rawUri = officialInfo.url,
-                        item = item,
-                        index = index,
-                        startPosition = startPosition,
-                        playWhenReady = playWhenReady,
-                        autoTransition = autoTransition,
-                        fadeInMs = fadeInMs,
-                        isLocalOrDownloaded = false,
-                        resolvedQuality = UnifiedAudioQuality.fromCode(officialInfo.level, MusicPlatform.KUGOU) ?: preferredQuality,
-                        maxQualityCap = maxQualityCap
-                    )
-                    return@launch
-                }
-                val throwable = officialResult.exceptionOrNull()
-                AppLogger.w(TAG, "酷狗歌曲解析失败 songId=${item.songId} trackId=${item.effectiveTrackId}", throwable)
-                if (throwable is AppError.NetworkError) {
-                    handleNetworkFailure(index, startPosition, networkRetryAttempt, playWhenReady, autoTransition)
-                } else {
-                    val message = item.external?.let { externalResolver.explainFailure(it) }
-                        ?: throwable?.message
-                        ?: AppI18n.current.player.core.noPlayableSourceForPlatform
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                    skipToNextOnError(index, message)
+                    is OfficialRouteDecision.PlayCommunity -> {
+                        pendingSkipFromIndex = null
+                        val mediaItem = item.toMediaItem(decision.url, playbackQueue.playContext.value)
+                        publishPlaybackSource(item, PlaybackSourceKind.COMMUNITY)
+                        playOnActiveOutput(
+                            mediaItem = mediaItem,
+                            rawUri = decision.url,
+                            item = item,
+                            index = index,
+                            startPosition = startPosition,
+                            playWhenReady = playWhenReady,
+                            autoTransition = autoTransition,
+                            fadeInMs = fadeInMs,
+                            isLocalOrDownloaded = false,
+                            resolvedQuality = null,
+                            maxQualityCap = maxQualityCap
+                        )
+                    }
+                    is OfficialRouteDecision.Failed -> {
+                        val throwable = decision.throwable
+                        AppLogger.w(TAG, "${item.effectivePlatform.key} 歌曲解析失败 songId=${item.songId} trackId=${item.effectiveTrackId}", throwable)
+                        if (throwable is AppError.NetworkError) {
+                            handleNetworkFailure(index, startPosition, networkRetryAttempt, playWhenReady, autoTransition)
+                        } else {
+                            val message = item.external?.let { externalResolver.explainFailure(it) }
+                                ?: throwable?.message
+                                ?: AppI18n.current.player.core.noPlayableSourceForPlatform
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            skipToNextOnError(index, message)
+                        }
+                    }
                 }
                 return@launch
             }
@@ -1714,12 +1746,16 @@ class PlayerManager(
             }
 
             repository.getSongPlaybackInfo(
-                songId = item.songId,
+                songId = item.playbackUrlSongId,
                 qualityOverride = qualityOverride,
                 expectedDurationMs = item.durationMs
             ).collect { result ->
                 result.onSuccess { info ->
-                    val mediaItem = item.toMediaItem(info.url, playbackQueue.playContext.value)
+                    val mediaItem = buildMediaItemForPlayback(item, info)
+                    if (mediaItem == null) {
+                        skipToNextOnError(index)
+                        return@onSuccess
+                    }
                     setDeclaredQualityLevel(mediaItem.mediaId, info.level)
                     rememberNeteaseGain(item.songId, info)
                     _playbackSource.value = playbackSourceOf(item, info)
@@ -1729,7 +1765,7 @@ class PlayerManager(
                     }
                     playOnActiveOutput(
                         mediaItem = mediaItem,
-                        rawUri = info.url,
+                        rawUri = mediaItem.localConfiguration?.uri?.toString() ?: info.url,
                         item = item,
                         index = index,
                         startPosition = startPosition,
@@ -2032,7 +2068,8 @@ class PlayerManager(
                 artistName = item.artist,
                 albumName = detail?.al?.name.orEmpty(),
                 coverUrl = detail?.al?.picUrl?.takeIf { it.isNotBlank() } ?: item.coverUrl,
-                albumYear = yearFromEpochMillis(detail?.publishTime ?: 0L)
+                albumYear = yearFromEpochMillis(detail?.publishTime ?: 0L),
+                cloudFileId = item.cloudFileId
             )
             songDownloadManager.enqueueStreamCache(trackInfo, quality)
         }
@@ -2069,7 +2106,7 @@ class PlayerManager(
 
         prefetchJob?.cancel()
         prefetchJob = scope.launch {
-            if (nextItem.effectivePlatform == MusicPlatform.KUGOU && platformPlaybackRouter != null) {
+            if (platformPlaybackRouter != null && platformEnablement.routesToRepository(nextItem.effectivePlatform)) {
                 if (localRecordOf(nextItem) != null) return@launch
                 val qualityCode = if (isWifiConnected()) {
                     settingsPreferences.wifiQuality.first()
@@ -2083,6 +2120,7 @@ class PlayerManager(
                     buildPlaybackTrackMeta(nextItem)
                 ).getOrNull()
                 if (officialInfo != null && officialInfo.url.isNotBlank() && !officialInfo.isFreeTrial) {
+                    if (officialInfo.encrypted) return@launch
                     prefetchedNextUrl = PrefetchedUrl(
                         nextItem.songId, officialInfo.url, officialInfo.level,
                         PlaybackSourceInfo(nextItem.songId.toString(), PlaybackSourceKind.OFFICIAL, nextItem.effectivePlatform)
@@ -2111,13 +2149,13 @@ class PlayerManager(
             // 下一首已下载时跳过网络预取
             if (localRecordOf(nextItem) != null) return@launch
             repository.getSongPlaybackInfo(
-                songId = nextItem.songId,
+                songId = nextItem.playbackUrlSongId,
                 qualityOverride = null,
                 expectedDurationMs = nextItem.durationMs
             ).collect { result ->
                 result.onSuccess { info ->
                     // 退回试听的结果不缓存，真正切歌时重新取链并提示
-                    if (info.trialFallback) return@onSuccess
+                    if (info.trialFallback || info.encrypted) return@onSuccess
                     prefetchedNextUrl = PrefetchedUrl(
                         nextItem.songId, info.url, info.level,
                         PlaybackSourceInfo(
@@ -2316,7 +2354,11 @@ class PlayerManager(
         queueItemFor(songId)?.effectiveTrackId
             ?: if (songId >= 0L) TrackId.netease(songId) else TrackId(MusicPlatform.NETEASE, songId.toString())
 
-    private fun buildPlaybackTrackMeta(item: QueueItem, source: PlaySource? = playbackQueue.playSource.value): PlaybackTrackMeta {
+    private fun buildPlaybackTrackMeta(
+        item: QueueItem,
+        source: PlaySource? = playbackQueue.playSource.value,
+        allowEncrypted: Boolean = true
+    ): PlaybackTrackMeta {
         val ext = item.external
         val effectiveKugouMeta = item.kugouMeta ?: if (item.effectivePlatform == MusicPlatform.KUGOU) {
             val hash = ext?.hash?.trim()?.takeIf { it.isNotEmpty() } ?: item.effectiveTrackId.rawId
@@ -2331,7 +2373,8 @@ class PlayerManager(
             albumName = ext?.albumName.orEmpty(),
             durationMs = ext?.durationMs ?: 0L,
             kugouMeta = effectiveKugouMeta,
-            playSource = source
+            playSource = source,
+            allowEncrypted = allowEncrypted
         )
     }
 
@@ -2537,18 +2580,23 @@ class PlayerManager(
     private var reportingItem: QueueItem? = null
 
     // 歌曲一开始播放就立即打卡（进「最近播放」），跟切歌时补报的时长上报分开、各自独立失败互不影响
-    // 酷狗曲目通过跨平台路由上报历史；其余负数 id 为外部换源或未匹配本地曲目，不上报网易打卡
+    // 平台曲目通过跨平台路由上报历史；其余负数 id 为外部换源或未匹配本地曲目，不上报网易打卡
     private fun reportStartPlay(mediaItem: MediaItem) {
         val songId = mediaItem.mediaId.toLongOrNull() ?: return
         val item = queueItemFor(songId)
         val source = playbackQueue.playSource.value
         reportingSource = source
-        if (item?.effectivePlatform == MusicPlatform.KUGOU) {
+        if (item?.effectivePlatform?.usesPlatformRepository == true) {
             reportingItem = item
             scope.launch {
                 platformPlaybackRouter?.reportPlayStart(item.effectiveTrackId, buildPlaybackTrackMeta(item, source))
-                    ?.onFailure { AppLogger.w(TAG, "酷狗打卡上报 startplay 失败 trackId=${item.effectiveTrackId}", it) }
+                    ?.onFailure { AppLogger.w(TAG, "平台打卡上报 startplay 失败 trackId=${item.effectiveTrackId}", it) }
             }
+            return
+        }
+        // 其他外部平台不走网易打卡上报
+        if (item != null && item.effectivePlatform != MusicPlatform.NETEASE) {
+            reportingItem = null
             return
         }
         if (songId <= 0L) {
@@ -2567,8 +2615,8 @@ class PlayerManager(
     private fun reportPlayedTrack() {
         val songId = _currentTrack.value?.mediaId?.toLongOrNull() ?: return
         val item = reportingItem ?: queueItemFor(songId)
-        val isKugou = item?.effectivePlatform == MusicPlatform.KUGOU
-        if (!isKugou && songId <= 0L) return
+        val isPlatformTrack = item?.effectivePlatform?.usesPlatformRepository == true
+        if (!isPlatformTrack && songId <= 0L) return
         val playedSeconds = currentTrackPlayedMs() / 1000
         if (playedSeconds < 5) {
             AppLogger.i(TAG, "打卡上报跳过（未满5秒）songId=$songId playedSeconds=$playedSeconds")
@@ -2577,11 +2625,11 @@ class PlayerManager(
         }
         val source = reportingSource
         reportingItem = null
-        if (isKugou && item != null) {
-            AppLogger.i(TAG, "酷狗播放历史上传触发 trackId=${item.effectiveTrackId} playedSeconds=$playedSeconds")
+        if (isPlatformTrack && item != null) {
+            AppLogger.i(TAG, "平台播放历史上传触发 trackId=${item.effectiveTrackId} playedSeconds=$playedSeconds")
             scope.launch {
                 platformPlaybackRouter?.reportPlayEnd(item.effectiveTrackId, playedSeconds, buildPlaybackTrackMeta(item, source))
-                    ?.onFailure { AppLogger.w(TAG, "酷狗播放历史上传失败 trackId=${item.effectiveTrackId}", it) }
+                    ?.onFailure { AppLogger.w(TAG, "平台播放历史上传失败 trackId=${item.effectiveTrackId}", it) }
             }
             return
         }
@@ -2715,11 +2763,7 @@ class PlayerManager(
 
     override fun startPersonalFm(items: List<QueueItem>) {
         if (items.isEmpty()) return
-        val inferred = if (items.first().effectivePlatform == MusicPlatform.KUGOU) {
-            MusicPlatform.KUGOU
-        } else {
-            MusicPlatform.NETEASE
-        }
+        val inferred = items.first().effectivePlatform.takeIf { it.usesPlatformRepository } ?: MusicPlatform.NETEASE
         startPersonalFm(items, inferred)
     }
 
@@ -2798,6 +2842,7 @@ class PlayerManager(
         resetTrackTiming()
         // 同一首歌之后再次播放时仍需能触发自动淡化
         val newSongId = mediaItem?.mediaId?.toLongOrNull()
+        encryptedStreamRegistry.releaseAllExcept(setOfNotNull(newSongId, prefetchedNextUrl?.songId))
         if (newSongId != autoCrossfadeTriggeredSongId) {
             autoCrossfadeTriggeredSongId = -1L
             pendingAutoFadeMs = 0L

@@ -8,7 +8,10 @@ import com.lin0721.linmusic.core.model.isLikedSongsPlaylist
 import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.platform.AccountId
+import com.lin0721.linmusic.core.platform.PlatformEnablement
+import com.lin0721.linmusic.core.platform.PlatformMessages
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRouter
@@ -69,6 +72,7 @@ class SongCollectDelegate(
     private val playlistContentStore: PlaylistContentStore? = null,
     private val libraryListStore: LibraryListStore? = null
 ) {
+    private val platformEnablement: PlatformEnablement = PlatformEnablement(settingsPreferences)
 
     companion object {
         // 自建歌单列表缓存 (用户 uid -> 歌单列表)
@@ -82,10 +86,17 @@ class SongCollectDelegate(
         private fun kugouTrackCacheKey(accountId: AccountId, playlistId: PlaylistId): String =
             "${accountId.canonical}|${playlistId.canonical}"
 
-        fun clearKugouCache() {
-            kugouPlaylistsCache.clear()
-            kugouPlaylistTrackKeysCache.clear()
+        fun clearPlatformCache(platform: MusicPlatform) {
+            if (platform == MusicPlatform.NETEASE) {
+                clearNeteaseCache()
+                return
+            }
+            val prefix = "${platform.key}:"
+            kugouPlaylistsCache.keys.removeAll { it.startsWith(prefix) }
+            kugouPlaylistTrackKeysCache.keys.removeAll { it.startsWith(prefix) }
         }
+
+        fun clearKugouCache() = clearPlatformCache(MusicPlatform.KUGOU)
 
         fun clearNeteaseCache() {
             userPlaylistsCache.clear()
@@ -94,7 +105,8 @@ class SongCollectDelegate(
 
         fun clearCache() {
             clearNeteaseCache()
-            clearKugouCache()
+            kugouPlaylistsCache.clear()
+            kugouPlaylistTrackKeysCache.clear()
         }
     }
 
@@ -104,11 +116,12 @@ class SongCollectDelegate(
     private val _collectPromptEvent = MutableSharedFlow<CollectPromptEvent>(extraBufferCapacity = 8)
     val collectPromptEvent: SharedFlow<CollectPromptEvent> = _collectPromptEvent.asSharedFlow()
 
-    private suspend fun isKugouActive(): Boolean =
-        (settingsPreferences?.kugouPlatformEnabled?.first() ?: true) &&
+    private suspend fun isPlatformRepoActive(platform: MusicPlatform): Boolean =
+        platform.usesPlatformRepository &&
+            platformEnablement.isEnabled(platform) &&
             platformLibraryRouter != null &&
             platformPlaylistRouter != null &&
-            userPreferences.activeAccountOf(MusicPlatform.KUGOU).first() != null
+            userPreferences.activeAccountOf(platform).first() != null
 
     private fun kugouUiPlaylistId(playlistId: PlaylistId): Long =
         -1L - playlistId.canonical.hashCode().toLong().absoluteValue
@@ -116,21 +129,21 @@ class SongCollectDelegate(
     private suspend fun requirePrimaryLogin(onToast: suspend (String) -> Unit): MusicPlatform? {
         val currentPlatform = userPreferences.currentPlatform.first()
         val s = AppI18n.current.playlist
-        return when (currentPlatform) {
-            MusicPlatform.KUGOU -> {
-                val enabled = settingsPreferences?.kugouPlatformEnabled?.first() ?: true
+        return when {
+            currentPlatform.usesPlatformRepository -> {
+                val enabled = platformEnablement.isEnabled(currentPlatform)
                 if (!enabled) {
-                    onToast(s.toastKugouDisabled)
+                    onToast(PlatformMessages.playlistDisabledToast(currentPlatform))
                     null
-                } else if (userPreferences.activeAccountOf(MusicPlatform.KUGOU).first() == null) {
-                    onToast(s.toastLoginKugouFirst)
+                } else if (userPreferences.activeAccountOf(currentPlatform).first() == null) {
+                    onToast(PlatformMessages.loginPlatformFirstPlaylistToast(currentPlatform))
                     null
                 } else {
-                    MusicPlatform.KUGOU
+                    currentPlatform
                 }
             }
 
-            MusicPlatform.NETEASE -> {
+            currentPlatform == MusicPlatform.NETEASE -> {
                 if (userPreferences.userProfile.first() == null) {
                     onToast(s.toastLoginRequired)
                     null
@@ -207,20 +220,20 @@ class SongCollectDelegate(
         }
         val currentPlatform = userPreferences.currentPlatform.first()
         val profile = if (currentPlatform == MusicPlatform.NETEASE) userPreferences.userProfile.first() else null
-        val kugouAccount = if (currentPlatform == MusicPlatform.KUGOU && isKugouActive()) {
-            userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
+        val platformAccount = if (currentPlatform.usesPlatformRepository && isPlatformRepoActive(currentPlatform)) {
+            userPreferences.activeAccountOf(currentPlatform).first()
         } else {
             null
         }
-        if (profile == null && kugouAccount == null) return
+        if (profile == null && platformAccount == null) return
 
         val neteasePlaylists = if (profile != null) {
             ownPlaylists(profile.uid, songId, onToast) ?: emptyList()
         } else {
             emptyList()
         }
-        val kugouPlaylists = if (kugouAccount != null) {
-            ownKugouPlaylists(kugouAccount.accountId, songId)
+        val kugouPlaylists = if (platformAccount != null) {
+            ownKugouPlaylists(platformAccount.accountId, songId)
         } else {
             emptyList()
         }
@@ -268,7 +281,7 @@ class SongCollectDelegate(
         }
 
         val kugouItems = kugouPlaylists.map { playlist ->
-            val key = kugouAccount?.let { kugouTrackCacheKey(it.accountId, playlist.id) }
+            val key = platformAccount?.let { kugouTrackCacheKey(it.accountId, playlist.id) }
             val contains = if (playlist.isLikedPlaylist) {
                 isTrackLiked
             } else {
@@ -284,7 +297,7 @@ class SongCollectDelegate(
                 isContains = contains,
                 trackCount = playlist.trackCount,
                 entityId = playlist.id,
-                platform = MusicPlatform.KUGOU,
+                platform = playlist.id.platform,
                 isLikedPlaylist = playlist.isLikedPlaylist,
                 overlayLikedHeart = resolvedCover.overlayLikedHeart
             )
@@ -355,18 +368,17 @@ class SongCollectDelegate(
             }
         }
         val profile = if (currentPlatform == MusicPlatform.NETEASE) userPreferences.userProfile.first() else null
-        val kugouAccount = if (currentPlatform == MusicPlatform.KUGOU) {
-            if (!(settingsPreferences?.kugouPlatformEnabled?.first() ?: true)) {
-                onToast(AppI18n.current.playlist.toastKugouDisabled)
+        val kugouAccount = if (currentPlatform.usesPlatformRepository) {
+            if (!platformEnablement.isEnabled(currentPlatform)) {
+                onToast(PlatformMessages.playlistDisabledToast(currentPlatform))
                 return
             }
-            if (isKugouActive()) userPreferences.activeAccountOf(MusicPlatform.KUGOU).first() else null
+            if (isPlatformRepoActive(currentPlatform)) userPreferences.activeAccountOf(currentPlatform).first() else null
         } else {
             null
         }
         if (profile == null && kugouAccount == null) {
-            val s = AppI18n.current.playlist
-            onToast(if (currentPlatform == MusicPlatform.KUGOU) s.toastLoginKugouFirst else s.toastLoginRequired)
+            onToast(PlatformMessages.loginPlatformFirstPlaylistToast(currentPlatform))
             return
         }
 
@@ -443,7 +455,7 @@ class SongCollectDelegate(
                 isContains = contains,
                 trackCount = playlist.trackCount,
                 entityId = playlist.id,
-                platform = MusicPlatform.KUGOU,
+                platform = playlist.id.platform,
                 isLikedPlaylist = playlist.isLikedPlaylist,
                 overlayLikedHeart = resolvedCover.overlayLikedHeart
             )
@@ -460,7 +472,7 @@ class SongCollectDelegate(
         }
 
         // 对未缓存的酷狗歌单后台补齐是否已包含该酷狗曲目
-        val unvisitedKugou = if (track.platform == MusicPlatform.KUGOU && kugouAccountId != null) {
+        val unvisitedKugou = if (track.platform.usesPlatformRepository && kugouAccountId != null) {
             kugouPlaylists.filter {
                 !it.isLikedPlaylist && !kugouPlaylistTrackKeysCache.containsKey(kugouTrackCacheKey(kugouAccountId, it.id))
             }
@@ -612,9 +624,9 @@ class SongCollectDelegate(
         onToast: suspend (String) -> Unit
     ) {
         val currentPlatform = userPreferences.currentPlatform.first()
-        if (currentPlatform == MusicPlatform.KUGOU ||
-            items.any { it.platform == MusicPlatform.KUGOU } ||
-            (track.platform == MusicPlatform.KUGOU && isKugouActive())
+        if (currentPlatform.usesPlatformRepository ||
+            items.any { it.platform.usesPlatformRepository } ||
+            (track.platform.usesPlatformRepository && isPlatformRepoActive(track.platform))
         ) {
             saveUnified(track.toUnified(), items, songLikeRepository.likedSongIds.value, onToast, {}, silent)
             return
@@ -648,11 +660,11 @@ class SongCollectDelegate(
 
     suspend fun createAndAddExternal(name: String, track: ExternalTrack, onToast: suspend (String) -> Unit) {
         val currentPlatform = userPreferences.currentPlatform.first()
-        if (currentPlatform == MusicPlatform.KUGOU && isKugouActive() && platformPlaylistRouter != null) {
+        if (currentPlatform.usesPlatformRepository && isPlatformRepoActive(currentPlatform) && platformPlaylistRouter != null) {
             createAndAddUnified(
                 name = name,
                 track = track.toUnified(),
-                targetPlatform = MusicPlatform.KUGOU,
+                targetPlatform = currentPlatform,
                 likedSongIds = songLikeRepository.likedSongIds.value,
                 onToast = onToast
             )
@@ -688,16 +700,16 @@ class SongCollectDelegate(
             }
         }
         val profile = userPreferences.userProfile.first()
-        val kugouAccountId = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()?.accountId
+        val accountIdsByPlatform = mutableMapOf<MusicPlatform, AccountId?>()
         val router = platformPlaylistRouter
         val legacySongId = QueueItem.fromUnified(track).songId
         var liked = likedSongIds
 
         items.forEach { item ->
             if (item.isContains == item.isInitiallyContains) return@forEach
-            if (item.platform == MusicPlatform.KUGOU) {
+            if (item.platform.usesPlatformRepository) {
                 val targetPlaylistId = item.entityId ?: return@forEach
-                if (currentPlatform == MusicPlatform.KUGOU && item.isLikedPlaylist) {
+                if (currentPlatform == item.platform && item.isLikedPlaylist) {
                     songLikeRepository.likeTrack(
                         trackId = track.id,
                         like = item.isContains,
@@ -714,7 +726,10 @@ class SongCollectDelegate(
                     }
                     res?.onSuccess {
                         playlistContentStore?.markPlaylistDirty(targetPlaylistId)
-                        val cached = kugouAccountId?.let { kugouPlaylistTrackKeysCache[kugouTrackCacheKey(it, targetPlaylistId)] }
+                        val targetAccountId = accountIdsByPlatform.getOrPut(item.platform) {
+                            userPreferences.activeAccountOf(item.platform).first()?.accountId
+                        }
+                        val cached = targetAccountId?.let { kugouPlaylistTrackKeysCache[kugouTrackCacheKey(it, targetPlaylistId)] }
                         if (cached != null) {
                             if (item.isContains) cached.add(track.id.canonical) else cached.remove(track.id.canonical)
                         }
@@ -813,8 +828,8 @@ class SongCollectDelegate(
             onToast(AppI18n.current.playlist.toastSongNotFound)
             return
         }
-        if (items.any { it.platform == MusicPlatform.KUGOU } ||
-            userPreferences.currentPlatform.first() == MusicPlatform.KUGOU
+        if (items.any { it.platform.usesPlatformRepository } ||
+            userPreferences.currentPlatform.first().usesPlatformRepository
         ) {
             val trackId = TrackId.netease(songId)
             val resolved = externalSongLikes.findUnified(trackId, songId) ?: UnifiedTrack(id = trackId, name = "")
@@ -882,7 +897,7 @@ class SongCollectDelegate(
                 createAndAddUnified(
                     name = name,
                     track = unified,
-                    targetPlatform = userPreferences.currentPlatform.first().takeIf { it == MusicPlatform.KUGOU } ?: MusicPlatform.NETEASE,
+                    targetPlatform = userPreferences.currentPlatform.first().takeIf { it.usesPlatformRepository } ?: MusicPlatform.NETEASE,
                     likedSongIds = likedSongIds,
                     onToast = onToast
                 )
@@ -891,13 +906,14 @@ class SongCollectDelegate(
             onToast(AppI18n.current.playlist.toastSongNotFound)
             return
         }
-        if (userPreferences.currentPlatform.first() == MusicPlatform.KUGOU && isKugouActive() && platformPlaylistRouter != null) {
+        val currentPlatform = userPreferences.currentPlatform.first()
+        if (currentPlatform.usesPlatformRepository && isPlatformRepoActive(currentPlatform) && platformPlaylistRouter != null) {
             val trackId = TrackId.netease(songId)
             val resolved = externalSongLikes.findUnified(trackId, songId) ?: UnifiedTrack(id = trackId, name = "")
             createAndAddUnified(
                 name = name,
                 track = resolved,
-                targetPlatform = MusicPlatform.KUGOU,
+                targetPlatform = currentPlatform,
                 likedSongIds = likedSongIds,
                 onToast = onToast
             )
@@ -918,17 +934,17 @@ class SongCollectDelegate(
     suspend fun createAndAddUnified(
         name: String,
         track: UnifiedTrack,
-        targetPlatform: MusicPlatform = track.platform.takeIf { it == MusicPlatform.KUGOU } ?: MusicPlatform.NETEASE,
+        targetPlatform: MusicPlatform = track.platform.takeIf { it.usesPlatformRepository } ?: MusicPlatform.NETEASE,
         likedSongIds: Set<Long>,
         onToast: suspend (String) -> Unit
     ) {
         val router = platformPlaylistRouter
-        if (targetPlatform == MusicPlatform.KUGOU && isKugouActive() && router != null) {
-            router.createPlaylist(MusicPlatform.KUGOU, name, isPrivate = false).firstOrNull()
+        if (targetPlatform.usesPlatformRepository && isPlatformRepoActive(targetPlatform) && router != null) {
+            router.createPlaylist(targetPlatform, name, isPrivate = false).firstOrNull()
                 ?.onSuccess { created ->
                     val addRes = router.addTracksToPlaylist(created.id, listOf(track)).firstOrNull()
                     val addedOk = addRes?.isSuccess == true
-                    val kugouAcc = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
+                    val kugouAcc = userPreferences.activeAccountOf(targetPlatform).first()
                     if (kugouAcc != null) {
                         kugouPlaylistsCache.remove(kugouAcc.accountId.canonical)
                         libraryListStore?.onPlaylistCreated(

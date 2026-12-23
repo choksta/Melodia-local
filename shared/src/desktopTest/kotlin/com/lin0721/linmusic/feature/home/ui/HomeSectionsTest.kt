@@ -60,7 +60,7 @@ import com.lin0721.linmusic.feature.playlist.domain.FakePlaylistRepository
 import com.lin0721.linmusic.feature.playlist.domain.FakeSongDownloader
 import com.lin0721.linmusic.feature.playlist.domain.FakeUserPlaylistRepository
 import com.lin0721.linmusic.feature.playlist.domain.SongCollectDelegate
-import com.lin0721.linmusic.feature.playlist.ui.kugouRankEntityId
+import com.lin0721.linmusic.feature.playlist.ui.platformRankEntityId
 import com.lin0721.linmusic.feature.podcast.ui.FakePlaybackController
 import com.lin0721.linmusic.feature.podcast.ui.FakePodcastRepository
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
@@ -332,16 +332,17 @@ class HomeSectionsTest {
             creator = UnifiedCreator(nickname = "官号")
         )
         val discoverRouter = PlatformDiscoverRouter(
-            netease = object : com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRepository {
-                override fun getDiscoverFeed(platform: MusicPlatform, refresh: Boolean) = flowOf(Result.success(UnifiedDiscoverFeed(platform = MusicPlatform.NETEASE)))
-                override fun getDailyRecommendSongs(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedDailySong>()))
-                override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int, categoryId: Int, sort: Int) = flowOf(Result.failure<com.lin0721.linmusic.core.platform.repository.UnifiedDiscoverPlaylistPage>(IllegalStateException()))
-                override fun getRankList(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedRank>()))
-                override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int) = flowOf(Result.failure<UnifiedRankTracksPage>(IllegalStateException()))
+            mapOf(
+                MusicPlatform.NETEASE to object : com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRepository {
+                    override fun getDiscoverFeed(platform: MusicPlatform, refresh: Boolean) = flowOf(Result.success(UnifiedDiscoverFeed(platform = MusicPlatform.NETEASE)))
+                    override fun getDailyRecommendSongs(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedDailySong>()))
+                    override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int, categoryId: Int, sort: Int) = flowOf(Result.failure<com.lin0721.linmusic.core.platform.repository.UnifiedDiscoverPlaylistPage>(IllegalStateException()))
+                    override fun getRankList(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedRank>()))
+                    override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int) = flowOf(Result.failure<UnifiedRankTracksPage>(IllegalStateException()))
                 override fun getPersonalFmSongs(platform: MusicPlatform, mode: com.lin0721.linmusic.core.player.PersonalFmMode) = flowOf(Result.success(emptyList<UnifiedTrack>()))
                 override fun trashFmSong(platform: MusicPlatform, track: UnifiedTrack, playedSeconds: Long) = flowOf(Result.success(Unit))
             },
-            kugou = object : com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRepository {
+            MusicPlatform.KUGOU to object : com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRepository {
                 override fun getDiscoverFeed(platform: MusicPlatform, refresh: Boolean) = flowOf(
                     Result.success(
                         UnifiedDiscoverFeed(
@@ -363,8 +364,8 @@ class HomeSectionsTest {
                     flowOf(Result.success(UnifiedRankTracksPage(rank = rank, tracks = listOf(discoverTrack), hasMore = false)))
                 override fun getPersonalFmSongs(platform: MusicPlatform, mode: com.lin0721.linmusic.core.player.PersonalFmMode) = flowOf(Result.success(emptyList<UnifiedTrack>()))
                 override fun trashFmSong(platform: MusicPlatform, track: UnifiedTrack, playedSeconds: Long) = flowOf(Result.success(Unit))
-            },
-            isKugouEnabled = { true }
+            }
+            )
         )
         val libraryRepo = object : PlatformLibraryRepository {
             override fun getUserPlaylists(accountId: AccountId, limit: Int) = flowOf(
@@ -416,7 +417,7 @@ class HomeSectionsTest {
         val sRank = shelves[5]
         assertTrue(sRank.showRank)
         assertEquals(HomeCardKind.RANK, sRank.cards.single().kind)
-        assertEquals(kugouRankEntityId(rank), sRank.cards.single().entityId)
+        assertEquals(platformRankEntityId(rank), sRank.cards.single().entityId)
 
         // 风格推荐的歌以本货架为队列，从点中的那首开始
         vm.playCard(sStyle.cards[1], sStyle.cards, sStyle.title)
@@ -439,7 +440,84 @@ class HomeSectionsTest {
         assertEquals(1, player.playNextCalls.size)
 
         val rankTarget = vm.openTargetOf(sRank.cards.single())
-        assertEquals(HomeCardTarget.PlaylistEntity(kugouRankEntityId(rank), "酷狗TOP500", false), rankTarget)
+        assertEquals(HomeCardTarget.PlaylistEntity(platformRankEntityId(rank), "酷狗TOP500", false), rankTarget)
+    }
+
+    @Test
+    fun `QQ 首页组装预期区块与榜单实体 ID 及来源名按平台区分`() = runTest(scheduler) {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        val settings = SettingsPreferences(InMemoryPreferencesStore())
+        settings.saveQqPlatformEnabled(true)
+        val playbackPrefs = PlaybackPreferences(InMemoryPreferencesStore())
+        val player = RecordingPlaybackController()
+        prefs.upsertPlatformAccount(
+            StoredAccount(10001L, "QQ用户", "", "key", platform = MusicPlatform.QQ),
+            activate = true
+        )
+        prefs.setCurrentPlatform(MusicPlatform.QQ)
+
+        val qqRank = UnifiedRank(
+            platform = MusicPlatform.QQ,
+            id = "26",
+            rawRankId = 26L,
+            rankCid = 0L,
+            name = "热歌榜",
+            coverUrl = "https://qq/rank.jpg",
+            updateFrequency = "每日更新"
+        )
+        val qqTrack = UnifiedTrack(
+            id = TrackId.qq("0039MnYb0qxYhV"),
+            name = "晴天",
+            artists = listOf(UnifiedArtist(name = "周杰伦")),
+            coverUrl = "https://qq/t1.jpg"
+        )
+        val qqDiscoverRepo = object : com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRepository {
+            override fun getDiscoverFeed(platform: MusicPlatform, refresh: Boolean) = flowOf(
+                Result.success(
+                    UnifiedDiscoverFeed(
+                        platform = MusicPlatform.QQ,
+                        discoverTracks = listOf(qqTrack),
+                        dailySongs = listOf(UnifiedDailySong(qqTrack)),
+                        toplists = listOf(qqRank)
+                    )
+                )
+            )
+            override fun getDailyRecommendSongs(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedDailySong>()))
+            override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int, categoryId: Int, sort: Int) =
+                flowOf(Result.failure<com.lin0721.linmusic.core.platform.repository.UnifiedDiscoverPlaylistPage>(IllegalStateException()))
+            override fun getRankList(platform: MusicPlatform) = flowOf(Result.success(listOf(qqRank)))
+            override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int) =
+                flowOf(Result.success(UnifiedRankTracksPage(rank = rank, tracks = listOf(qqTrack), hasMore = false)))
+            override fun getPersonalFmSongs(platform: MusicPlatform, mode: com.lin0721.linmusic.core.player.PersonalFmMode) =
+                flowOf(Result.success(emptyList<UnifiedTrack>()))
+            override fun trashFmSong(platform: MusicPlatform, track: UnifiedTrack, playedSeconds: Long) = flowOf(Result.success(Unit))
+        }
+        val discoverRouter = PlatformDiscoverRouter(
+            mapOf(
+                MusicPlatform.NETEASE to qqDiscoverRepo,
+                MusicPlatform.QQ to qqDiscoverRepo
+            )
+        )
+
+        val vm = buildHomeViewModel(prefs, settings, playbackPrefs, player, discoverRouter = discoverRouter)
+        scheduler.advanceUntilIdle()
+
+        val shelves = vm.sections.value.filterIsInstance<HomeSection.Shelf>()
+        assertEquals(listOf("发现新歌", "QQ 音乐排行榜"), shelves.map { it.title })
+
+        val discoverCard = shelves[0].cards.single()
+        vm.playCard(discoverCard)
+        scheduler.advanceUntilIdle()
+        assertEquals("QQ 音乐发现", player.queueCalls.last().third)
+
+        val rankCard = shelves[1].cards.single()
+        assertTrue(rankCard.entityId.startsWith("qq_rank:"))
+        assertEquals(HomeCardTarget.PlaylistEntity(platformRankEntityId(qqRank), "热歌榜", false), vm.openTargetOf(rankCard))
+
+        vm.playPlatformRank(qqRank)
+        scheduler.advanceUntilIdle()
+        assertEquals(MusicPlatform.QQ, player.lastPlaySource?.platform)
+        assertEquals(platformRankEntityId(qqRank), player.lastPlaySource?.rawId)
     }
 
     @Test
@@ -504,7 +582,9 @@ class HomeSectionsTest {
                 flowOf(Result.success(emptyList<UnifiedTrack>()))
             override fun trashFmSong(platform: MusicPlatform, track: UnifiedTrack, playedSeconds: Long) = flowOf(Result.success(Unit))
         }
-        val discoverRouter = PlatformDiscoverRouter(netease = emptyDiscoverRepo, kugou = emptyDiscoverRepo, isKugouEnabled = { true })
+        val discoverRouter = PlatformDiscoverRouter(
+            mapOf(MusicPlatform.NETEASE to emptyDiscoverRepo, MusicPlatform.KUGOU to emptyDiscoverRepo)
+        )
         val vm = buildHomeViewModel(prefs, settings, playbackPrefs, RecordingPlaybackController(), discoverRouter = discoverRouter)
         scheduler.advanceUntilIdle()
 
@@ -588,6 +668,7 @@ class HomeSectionsTest {
     private class RecordingPlaybackController : PlaybackController by FakePlaybackController() {
         val queueCalls = mutableListOf<Triple<List<QueueItem>, Int, String>>()
         val playNextCalls = mutableListOf<List<QueueItem>>()
+        var lastPlaySource: com.lin0721.linmusic.core.player.PlaySource? = null
 
         override fun playQueue(
             items: List<QueueItem>,
@@ -597,6 +678,7 @@ class HomeSectionsTest {
             startPositionMs: Long
         ) {
             queueCalls += Triple(items, startIndex, playContext.orEmpty())
+            lastPlaySource = source
         }
 
         override fun addToPlayNext(items: List<QueueItem>) {

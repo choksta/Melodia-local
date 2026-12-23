@@ -25,6 +25,8 @@ import com.lin0721.linmusic.core.ui.components.SelectionAction
 import com.lin0721.linmusic.core.ui.components.TrackSelectionUi
 import com.lin0721.linmusic.core.download.ui.DownloadQualityPickerSheet
 import com.lin0721.linmusic.core.platform.ArtistId
+import com.lin0721.linmusic.core.platform.ExternalBrowsablePlatforms
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.share.SongShareLink
 import com.lin0721.linmusic.feature.player.share.CollectionShareRequest
 import com.lin0721.linmusic.feature.player.share.CollectionShareSheet
@@ -66,8 +68,8 @@ fun ArtistScreen(
     val likedSongIds by viewModel.likedSongIds.collectAsStateWithLifecycle()
     val collectState by viewModel.collectState.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
-    val kugouAccount by viewModel.kugouAccount.collectAsStateWithLifecycle()
-    val isKugouEnabled by viewModel.isKugouEnabled.collectAsStateWithLifecycle()
+    val platformAccounts by viewModel.platformAccounts.collectAsStateWithLifecycle()
+    val enabledPlatforms by viewModel.enabledPlatforms.collectAsStateWithLifecycle()
     val currentTrack by viewModel.playerManager.nowPlaying.collectAsStateWithLifecycle()
     val isPlaying by viewModel.playerManager.playWhenReady.collectAsStateWithLifecycle()
 
@@ -76,14 +78,15 @@ fun ArtistScreen(
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val unifiedTracks by viewModel.unifiedTracks.collectAsStateWithLifecycle()
 
-    val activeKugou = kugouAccount?.takeIf { isKugouEnabled }
-    val hasCloudAccount = userProfile != null || activeKugou != null
-    val availableCreatePlatforms = remember(userProfile, activeKugou) {
+    val availableCreatePlatforms = remember(userProfile, platformAccounts, enabledPlatforms) {
         buildList {
             if (userProfile != null) add(MusicPlatform.NETEASE)
-            if (activeKugou != null) add(MusicPlatform.KUGOU)
+            ExternalBrowsablePlatforms.forEach { platform ->
+                if (platform in enabledPlatforms && platformAccounts[platform] != null) add(platform)
+            }
         }
     }
+    val hasCloudAccount = availableCreatePlatforms.isNotEmpty()
 
     var showLoginSheet by remember { mutableStateOf(false) }
     var showWebViewLogin by remember { mutableStateOf(false) }
@@ -137,7 +140,7 @@ fun ArtistScreen(
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 } else {
-                    val isKugou = state.platform == MusicPlatform.KUGOU
+                    val isExternalRepo = state.platform.usesPlatformRepository
                     val blockedArtistIds by viewModel.blockedArtistIds.collectAsStateWithLifecycle()
                     val shareRawId = state.shareRawId()
                     ArtistContent(
@@ -183,7 +186,7 @@ fun ArtistScreen(
                             viewModel.createPlaylistAndAddSong(name, songId)
                         },
                         onRequireLogin = {
-                            if (isKugou) ToastManager.showToast(a.toastLoginRequired) else showLoginSheet = true
+                            if (isExternalRepo) ToastManager.showToast(a.toastLoginRequired) else showLoginSheet = true
                         },
                         onLoadMoreSongs = { viewModel.loadMoreAllSongs() },
                         onLoadMoreAlbums = { viewModel.loadMoreAlbums() },
@@ -200,7 +203,7 @@ fun ArtistScreen(
                             add(SelectionAction(p.playNext, MelodiaIcons.Queue) { viewModel.batchPlayNext() })
                             add(SelectionAction(p.addToPlaylistTitle, MelodiaIcons.PlaylistAdd) {
                                 if (!hasCloudAccount) {
-                                    if (isKugou) ToastManager.showToast(a.toastLoginRequired) else showLoginSheet = true
+                                    if (isExternalRepo) ToastManager.showToast(a.toastLoginRequired) else showLoginSheet = true
                                 } else {
                                     viewModel.prepareImportTargets()
                                     showBatchTargetSheet = true
@@ -208,19 +211,19 @@ fun ArtistScreen(
                             })
                             add(SelectionAction(p.likeAction, MelodiaIcons.Favorite) {
                                 if (!hasCloudAccount) {
-                                    if (isKugou) ToastManager.showToast(a.toastLoginRequired) else showLoginSheet = true
+                                    if (isExternalRepo) ToastManager.showToast(a.toastLoginRequired) else showLoginSheet = true
                                 } else {
                                     viewModel.batchLike()
                                 }
                             })
-                            if (!isKugou) {
+                            if (state.platform != MusicPlatform.KUGOU) {
                                 add(SelectionAction(common.download, MelodiaIcons.Download) { showBatchDownloadSheet = true })
                             }
                         },
                         onToggleSelectAll = viewModel::toggleSelectAll,
                         onExitSelection = viewModel::exitSelection,
                         onNavigateToPrivateChat = onNavigateToPrivateChat,
-                        isKugou = isKugou,
+                        platform = state.platform,
                         onShareArtistClick = shareRawId?.let {
                             { shareRequest = CollectionShareRequest.forArtist(state.platform, it, state.artist, state.displaySongs) }
                         },
@@ -230,7 +233,7 @@ fun ArtistScreen(
                         onAlbumEntityClick = onAlbumEntityClick,
                         resolveSongLink = { track ->
                             unifiedTracks[track.id]?.let(SongShareLink::from)
-                                ?: track.id.takeIf { it > 0L && !isKugou }?.let(SongShareLink::netease)
+                                ?: track.id.takeIf { it > 0L && !isExternalRepo }?.let(SongShareLink::netease)
                         }
                     )
                 }
@@ -310,9 +313,9 @@ fun ArtistScreen(
     }
 }
 
-// 分享用的平台 id：网易云取数字 id，酷狗取 artistEntityId 中的原始 id
-private fun ArtistUiState.Success.shareRawId(): String? = when (platform) {
-    MusicPlatform.NETEASE -> artist.id.takeIf { it > 0L }?.toString()
-    MusicPlatform.KUGOU -> ArtistId.parseOrNull(artistEntityId)?.takeIf { it.platform == MusicPlatform.KUGOU }?.rawId
+// 分享用的平台 id：网易云取数字 id，其他平台取 artistEntityId 中的原始 id
+private fun ArtistUiState.Success.shareRawId(): String? = when {
+    platform == MusicPlatform.NETEASE -> artist.id.takeIf { it > 0L }?.toString()
+    platform.usesPlatformRepository -> ArtistId.parseOrNull(artistEntityId)?.takeIf { it.platform == platform }?.rawId
     else -> null
 }

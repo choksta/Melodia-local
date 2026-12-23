@@ -38,6 +38,7 @@ interface ArtistStrings {
     val toastArtistBlocked: String
     val toastArtistUnblocked: String
     val errorKugouDisabled: String
+    val errorQqDisabled: String
     val errorUnsupportedPlatform: String
     val errorRouterNotReady: String
     val toastLoginKugouFirst: String

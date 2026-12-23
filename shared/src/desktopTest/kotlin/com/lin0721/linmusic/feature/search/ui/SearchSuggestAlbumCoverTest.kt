@@ -212,7 +212,9 @@ class SearchSuggestAlbumCoverTest {
             val albumRepo = AlbumCoverRecordingAlbumRepo()
             val vm = createViewModel(
                 userPreferences = prefs,
-                platformSearchRouter = PlatformSearchRouter(AlbumCoverStubPlatformSearchRepo(), fakeKugouRepo),
+                platformSearchRouter = PlatformSearchRouter(
+                    mapOf(MusicPlatform.NETEASE to AlbumCoverStubPlatformSearchRepo(), MusicPlatform.KUGOU to fakeKugouRepo)
+                ),
                 platformAlbumRepository = albumRepo
             )
             advanceUntilIdle()

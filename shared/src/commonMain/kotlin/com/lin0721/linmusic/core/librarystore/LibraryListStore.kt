@@ -140,8 +140,10 @@ class LibraryListStore(
         coroutineScope {
             launch { playlistsStore.refresh(accountId, force = force) }
             launch { artistsStore.refresh(accountId, force = force) }
-            if (accountId.platform == MusicPlatform.NETEASE) {
+            if (accountId.platform == MusicPlatform.NETEASE || accountId.platform == MusicPlatform.QQ) {
                 launch { albumsStore.refresh(accountId, force = force) }
+            }
+            if (accountId.platform == MusicPlatform.NETEASE) {
                 launch { subcountStore.refresh(accountId, force = force) }
             }
         }

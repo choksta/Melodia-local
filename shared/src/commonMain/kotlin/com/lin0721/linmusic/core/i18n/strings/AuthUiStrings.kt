@@ -50,12 +50,43 @@ interface AuthUiStrings {
     val kugouQrRiskRetry: String
     val kugouQrEmptyRetry: String
     val kugouRiskUseQr: String
+    val kugouCaptchaTitle: String
     val kugouQrLoginFailedRetry: String
     val kugouInvalidMobileError: String
     val kugouSendCaptchaFailedRetry: String
     val kugouInvalidMobileOrCodeError: String
     val kugouPhoneLoginFailedRetry: String
     val networkCheckAndRetry: String
+
+    val qqLoginTitle: String
+    val qqAddAccountTitle: String
+    val qqSessionIsolationHint: String
+    val qqQrCodeDesc: String
+    val qqQrGenerating: String
+    val qqTabQr: String
+    val qqTabPhone: String
+    val qqTabQrQq: String
+    val qqTabQrWechat: String
+    val qqQrWaitingScanQq: String
+    val qqQrWaitingScanWechat: String
+    val qqPhonePlaceholder: String
+    val qqLoginButton: String
+    val qqInvalidMobileError: String
+    val qqInvalidMobileOrCodeError: String
+    val qqAccountNotBoundError: String
+    val qqInvalidSmsCodeError: String
+    val qqTooFrequentError: String
+    val qqDeviceLimitError: String
+    val qqVerifyCancelled: String
+    val qqVerifyTimeout: String
+    val qqVerifyUnsupported: String
+    val qqVerifyBrowserNotFound: String
+    val qqVerifyFailed: String
+    val qqQrRiskRetry: String
+    val qqRiskUseQr: String
+    val qqQrLoginFailedRetry: String
+    val qqSendCaptchaFailedRetry: String
+    val qqPhoneLoginFailedRetry: String
 
     fun qrScanAbnormal(code: Int): String
     fun kugouQrConfirmingWithName(name: String): String

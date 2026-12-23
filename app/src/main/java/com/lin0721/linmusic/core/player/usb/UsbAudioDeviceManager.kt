@@ -133,6 +133,7 @@ class UsbAudioDeviceManager(context: Context) : ExclusiveVolumeControl {
                 active = true
                 applyVolume()
                 notifyVolume()
+                notifyAvailability()
             }
             is UsbAudioSession.Companion.Result.Failed -> {
                 AppLogger.w(TAG, "接管 ${device.productName} 失败：${result.reason}")
@@ -208,7 +209,15 @@ class UsbAudioDeviceManager(context: Context) : ExclusiveVolumeControl {
             active = false
             true
         }
-        if (wasActive) notifyVolume()
+        if (wasActive) {
+            notifyVolume()
+            notifyAvailability()
+        }
+    }
+
+    internal fun activeUsbDeviceDescriptor(): Triple<Int, Int, String?>? = synchronized(lock) {
+        val current = session?.takeIf { active && it.isOpen } ?: return@synchronized null
+        Triple(current.device.vendorId, current.device.productId, current.device.productName)
     }
 
     override val isActive: Boolean get() = active

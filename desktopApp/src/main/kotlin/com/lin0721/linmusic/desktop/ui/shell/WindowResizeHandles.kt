@@ -76,14 +76,27 @@ private fun BoxScope.EdgeHandle(window: Window, effects: WindowEffects, edge: Ed
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false).consume()
                     if (effects.beginSystemResize(window, edge.system)) return@awaitEachGesture
-                    val travel = PointerTravel.start(effects) ?: return@awaitEachGesture
+                    // Hyprland 原生缩放不依赖 travel，仅回退 AWT 路径才需要
+                    val travel = PointerTravel.start(effects)
                     val bounds = window.bounds
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { it.consume() }
-                        if (event.changes.none { it.pressed }) break
-                        val delta = travel.delta() ?: continue
-                        window.bounds = resizedBounds(bounds, window.minimumSize, edge, delta.x.roundToInt(), delta.y.roundToInt())
+                    val nativeResize = effects.beginInteractiveResize(window, edge.system)
+                    if (nativeResize == null && travel == null) return@awaitEachGesture
+                    var nativeActive = nativeResize != null
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                            if (event.changes.none { it.pressed }) break
+                            if (nativeActive && nativeResize?.update() == true) continue
+                            if (nativeActive) {
+                                nativeActive = false
+                                nativeResize?.finish()
+                            }
+                            val delta = travel?.delta() ?: continue
+                            window.bounds = resizedBounds(bounds, window.minimumSize, edge, delta.x.roundToInt(), delta.y.roundToInt())
+                        }
+                    } finally {
+                        if (nativeActive) nativeResize?.finish()
                     }
                 }
             }

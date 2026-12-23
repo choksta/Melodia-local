@@ -48,7 +48,11 @@ fun CreatePlaylistDialog(
                 if (availablePlatforms.size > 1 && onCreateForPlatform != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(MelodiaSpacing.sm)) {
                         availablePlatforms.forEach { platform ->
-                            val label = if (platform == MusicPlatform.KUGOU) common.platformKugouFull else common.platformNeteaseFull
+                            val label = when (platform) {
+                                MusicPlatform.KUGOU -> common.platformKugouFull
+                                MusicPlatform.QQ -> common.platformQqFull
+                                else -> common.platformNeteaseFull
+                            }
                             FilterChip(
                                 selected = selectedPlatform == platform,
                                 onClick = { selectedPlatform = platform },

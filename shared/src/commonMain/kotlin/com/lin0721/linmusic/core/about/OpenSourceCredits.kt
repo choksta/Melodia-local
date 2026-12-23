@@ -14,6 +14,7 @@ object OpenSourceCredits {
         OpenSourceCredit("NeteaseCloudMusicApi", "https://github.com/binaryify/NeteaseCloudMusicApi", "网易云音乐 API 分析与实现参考"),
         OpenSourceCredit("api-enhanced", "https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced", "增强接口与加密逻辑参考"),
         OpenSourceCredit("KuGouMusicApi", "https://github.com/MakcRe/KuGouMusicApi", "酷狗音乐接口、签名与加密参考"),
+        OpenSourceCredit("QQMusicApi", "https://github.com/L-1124/QQMusicApi", "QQ 音乐接口、签名与登录参考"),
         OpenSourceCredit("qq-music-api", "https://github.com/Rain120/qq-music-api", "QQ 音乐接口参考"),
         OpenSourceCredit("Mei", "https://github.com/ljyh223/Mei", "QQ 音乐歌词解析参考"),
         OpenSourceCredit("AMLL 歌词库", "https://github.com/amll-dev/amll-ttml-db", "TTML 逐字歌词、对唱与背景和声歌词来源"),

@@ -108,6 +108,7 @@ import com.lin0721.linmusic.core.ui.icons.Play
 import com.lin0721.linmusic.core.ui.icons.Queue
 import com.lin0721.linmusic.core.ui.icons.Copy
 import com.lin0721.linmusic.core.ui.icons.Delete
+import com.lin0721.linmusic.core.ui.icons.Download
 import com.lin0721.linmusic.core.ui.icons.Link
 import com.lin0721.linmusic.core.ui.icons.MoreHoriz
 import com.lin0721.linmusic.core.ui.icons.PlaylistAdd
@@ -581,10 +582,18 @@ internal fun TrackMenu(
             })
         }
         if (actions.canDownload(track)) {
-            DownloadQualitySubMenu(
-                onDismissParent = onDismiss,
-                onSelectQuality = { level -> actions.onDownloadAt(track, level) }
-            )
+            val directLevel = actions.directDownloadLevel
+            if (directLevel != null) {
+                MenuItem(S.common.download, icon = MelodiaIcons.Download, onClick = {
+                    onDismiss()
+                    actions.onDownloadAt(track, directLevel)
+                })
+            } else {
+                DownloadQualitySubMenu(
+                    onDismissParent = onDismiss,
+                    onSelectQuality = { level -> actions.onDownloadAt(track, level) }
+                )
+            }
         }
         actions.onReduceRecommend?.let { reduce ->
             MenuItem(S.playlist.reduceRecommend, icon = MelodiaIcons.HeartBroken, onClick = {

@@ -13,10 +13,12 @@ import androidx.compose.runtime.setValue
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlatformEntityId
+import com.lin0721.linmusic.core.platform.PlatformSpecialIds
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.toDeterministicLegacyId
 import com.lin0721.linmusic.feature.home.ui.TAB_ALL
 import com.lin0721.linmusic.feature.home.ui.TAB_MUSIC
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.profile.ui.FollowListMode
 import kotlin.math.absoluteValue
 import kotlinx.serialization.Serializable
@@ -37,6 +39,10 @@ sealed class Screen {
     @Serializable
     data object Settings : Screen()
     @Serializable
+    data object Equalizer : Screen()
+    @Serializable
+    data object AiGuideSettings : Screen()
+    @Serializable
     data class Artist(val id: Long, val entityId: String? = null) : Screen()
     @Serializable
     data class Radio(val id: Long) : Screen()
@@ -49,14 +55,15 @@ sealed class Screen {
     data class PodcastCategory(val id: Long, val name: String) : Screen()
     @Serializable
     data class PlaylistCategory(val category: String) : Screen()
-    // 酷狗歌单二级分类详情
+    // 平台歌单二级分类详情
     @Serializable
-    data class KugouCategory(
+    data class PlatformCategory(
         val categoryId: Int,
         val categoryName: String,
         val parentCategoryId: Int,
         val parentCategoryName: String,
-        val colorIndex: Int
+        val colorIndex: Int,
+        val platform: MusicPlatform = MusicPlatform.KUGOU
     ) : Screen()
     // 「音乐」tab 的曲风详情
     @Serializable
@@ -99,6 +106,8 @@ sealed class Screen {
     data class PrivateChat(val uid: Long) : Screen()
     @Serializable
     data object MyProfile : Screen()
+    @Serializable
+    data class PlatformProfile(val platformKey: String) : Screen()
     @Serializable
     data object KugouProfile : Screen()
     // 个人主页与关注/粉丝列表
@@ -344,7 +353,7 @@ class MelodiaNavigationState(
     }
 
     fun openPlaylistEntity(entityId: String, isAlbum: Boolean) {
-        if (entityId == com.lin0721.linmusic.feature.library.ui.KUGOU_RECENT_PLAYLIST_ID) {
+        if (PlatformSpecialIds.recentPlaylistPlatformOf(entityId) != null) {
             navigateTo(Screen.RecentPlay)
             return
         }
@@ -418,7 +427,8 @@ class MelodiaNavigationState(
         navigateTo(Screen.PlaylistCategory(category))
     }
 
-    fun openKugouCategory(
+    fun openPlatformCategory(
+        platform: MusicPlatform,
         categoryId: Int,
         categoryName: String,
         parentCategoryId: Int,
@@ -426,12 +436,13 @@ class MelodiaNavigationState(
         colorIndex: Int
     ) {
         navigateTo(
-            Screen.KugouCategory(
+            Screen.PlatformCategory(
                 categoryId = categoryId,
                 categoryName = categoryName,
                 parentCategoryId = parentCategoryId,
                 parentCategoryName = parentCategoryName,
-                colorIndex = colorIndex
+                colorIndex = colorIndex,
+                platform = platform
             )
         )
     }
@@ -470,8 +481,8 @@ class MelodiaNavigationState(
         navigateTo(Screen.MyProfile)
     }
 
-    fun openKugouProfile() {
-        navigateTo(Screen.KugouProfile)
+    fun openPlatformProfile(platform: MusicPlatform) {
+        navigateTo(Screen.PlatformProfile(platform.key))
     }
 
     fun openProfile(uid: Long) {

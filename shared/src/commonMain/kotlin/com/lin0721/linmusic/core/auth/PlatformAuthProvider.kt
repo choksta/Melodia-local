@@ -58,11 +58,18 @@ data class PlatformUserDetail(
     val extra: Map<String, String> = emptyMap()
 )
 
+// 二维码登录方式（默认使用平台主扫码方式；QQ 音乐支持 QQ 与微信）
+enum class QrLoginMethod {
+    DEFAULT,
+    QQ,
+    WECHAT
+}
+
 // 平台无关鉴权契约
 interface PlatformAuthProvider {
     val platform: MusicPlatform
 
-    suspend fun createQrLogin(): Result<PlatformQrKey>
+    suspend fun createQrLogin(method: QrLoginMethod = QrLoginMethod.DEFAULT): Result<PlatformQrKey>
 
     suspend fun pollQrLogin(key: String): Result<PlatformQrPollResult>
 
@@ -77,6 +84,9 @@ interface PlatformAuthProvider {
     suspend fun fetchUserDetail(account: StoredAccount): Result<PlatformUserDetail>
 
     suspend fun logout(account: StoredAccount): Result<Unit> = Result.success(Unit)
+
+    // 判定异常是否属于该平台服务端明确宣告的会话/凭证失效
+    fun isSessionInvalid(error: Throwable): Boolean = false
 }
 
 // 网易云音乐鉴权提供方（薄封装现有 AuthRepository，保持原有登录态流程）
@@ -88,7 +98,7 @@ class NeteaseAuthProvider(
 
     override val platform: MusicPlatform = MusicPlatform.NETEASE
 
-    override suspend fun createQrLogin(): Result<PlatformQrKey> =
+    override suspend fun createQrLogin(method: QrLoginMethod): Result<PlatformQrKey> =
         authRepository.getQrKey().first().mapCatching { resp ->
             val key = resp.unikey
             require(key.isNotBlank()) { "网易云二维码 key 为空" }

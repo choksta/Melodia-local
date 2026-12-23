@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.desktop.ui.shell
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +20,7 @@ class FullscreenState internal constructor(
     private val windowEffects: WindowEffects? = null
 ) {
     private var restorePlacement = WindowPlacement.Floating
+    private var restoreNativeMaximized = false
     private var attachedWindow: Window? = null
     private var borderlessRestore: BorderlessFullscreenRestore? = null
     private var pendingExitRestore: BorderlessFullscreenRestore? = null
@@ -34,8 +36,14 @@ class FullscreenState internal constructor(
     internal var sessionId by mutableStateOf(0)
         private set
 
+    // 记录由应用自身 enter() 触发的全屏会话，未命中则视为外部/系统全屏（如 macOS 绿灯）
+    private var appEnteredSessionId by mutableStateOf<Int?>(null)
+
     val isFullscreen: Boolean
         get() = isBorderlessFullscreen || windowState.placement == WindowPlacement.Fullscreen
+
+    internal val isExternalFullscreen: Boolean
+        get() = isFullscreen && appEnteredSessionId != sessionId
 
     fun attachWindow(window: Window) {
         attachedWindow = window
@@ -47,6 +55,7 @@ class FullscreenState internal constructor(
             borderlessRestore = null
             pendingExitRestore = null
             isBorderlessFullscreen = false
+            appEnteredSessionId = null
         }
     }
 
@@ -56,6 +65,7 @@ class FullscreenState internal constructor(
 
     fun exit() {
         if (!isFullscreen) return
+        appEnteredSessionId = null
         if (isBorderlessFullscreen) {
             val window = attachedWindow
             val restore = borderlessRestore
@@ -72,6 +82,14 @@ class FullscreenState internal constructor(
             }
         } else if (windowState.placement == WindowPlacement.Fullscreen) {
             windowState.placement = restorePlacement
+            val window = attachedWindow
+            val effects = windowEffects
+            if (restoreNativeMaximized && window != null && effects != null && window.isDisplayable) {
+                pendingExitRestore = null
+                syncGeneration++
+            } else {
+                restoreNativeMaximized = false
+            }
         }
     }
 
@@ -83,10 +101,15 @@ class FullscreenState internal constructor(
             val restore = borderlessRestore ?: return
             effects.reapplyBorderlessFullscreen(window, restore)
         } else {
-            val exitRestore = pendingExitRestore ?: return
-            pendingExitRestore = null
-            if (windowState.placement == WindowPlacement.Maximized) {
-                effects.exitBorderlessFullscreen(window, exitRestore)
+            val exitRestore = pendingExitRestore
+            if (exitRestore != null) {
+                pendingExitRestore = null
+                if (windowState.placement == WindowPlacement.Maximized) {
+                    effects.exitBorderlessFullscreen(window, exitRestore)
+                }
+            } else if (restoreNativeMaximized) {
+                restoreNativeMaximized = false
+                effects.setMaximized(window, true)
             }
         }
     }
@@ -94,10 +117,12 @@ class FullscreenState internal constructor(
     private fun enter() {
         if (isFullscreen) return
         sessionId++
+        appEnteredSessionId = sessionId
         pendingExitRestore = null
         restorePlacement = windowState.placement
         val window = attachedWindow
         val effects = windowEffects
+        restoreNativeMaximized = window != null && effects?.isWindowMaximized(window) == true
         if (window != null && effects != null && effects.supportsBorderlessFullscreen && window.isDisplayable) {
             val restore = effects.enterBorderlessFullscreen(window)
             if (restore != null) {
@@ -114,11 +139,23 @@ class FullscreenState internal constructor(
         isBorderlessFullscreen = false
         windowState.placement = WindowPlacement.Fullscreen
     }
+
+    internal fun onExitedFullscreen() {
+        appEnteredSessionId = null
+        if (!isBorderlessFullscreen && windowState.placement != WindowPlacement.Fullscreen) {
+            restorePlacement = windowState.placement
+        }
+    }
 }
 
 @Composable
 fun rememberFullscreenState(
     windowState: WindowState,
     windowEffects: WindowEffects? = null
-): FullscreenState =
-    remember(windowState, windowEffects) { FullscreenState(windowState, windowEffects) }
+): FullscreenState {
+    val state = remember(windowState, windowEffects) { FullscreenState(windowState, windowEffects) }
+    LaunchedEffect(state, state.isFullscreen, windowState.placement) {
+        if (!state.isFullscreen) state.onExitedFullscreen()
+    }
+    return state
+}

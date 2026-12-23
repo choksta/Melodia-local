@@ -3,7 +3,7 @@ package com.lin0721.linmusic.core.i18n.strings
 import androidx.compose.runtime.Immutable
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.search.domain.SearchType
-import com.lin0721.linmusic.feature.search.ui.KugouSearchType
+import com.lin0721.linmusic.feature.search.ui.PlatformSearchType
 
 // 搜索页、发现词与分类歌单页文案
 @Immutable
@@ -21,7 +21,6 @@ interface SearchStrings {
     val suggestionAlbum: String
     val suggestionSong: String
     val searchInNetease: String
-    val loginKugouFirstToast: String
 
     // 发现区与分类歌单
     val hotSearchHeader: String
@@ -45,7 +44,6 @@ interface SearchStrings {
     // 业务提示与平台名称
     val searchSourceLabel: String
     val toastLoginSyncing: String
-    val kugouHotLoadFailed: String
     val externalServiceNotFound: String
     val searchFailed: String
     val noAudioSourcePlugin: String
@@ -85,7 +83,8 @@ interface SearchStrings {
     fun playlistTrackCount(count: Int): String
     fun radioProgramCount(count: Int): String
     fun searchTypeLabel(type: SearchType): String
-    fun kugouSearchTypeLabel(type: KugouSearchType): String
+    fun platformSearchTypeLabel(type: PlatformSearchType): String
+    fun platformHotLoadFailed(platformName: String): String
     fun platformDisplayName(platform: MusicPlatform): String
     fun platformShortName(platform: MusicPlatform): String
     fun platformBadgeName(platform: MusicPlatform): String

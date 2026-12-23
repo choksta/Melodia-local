@@ -37,6 +37,11 @@ import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.player.AudioEffectSettings
 import com.lin0721.linmusic.core.player.CrossfadePolicy
+import com.lin0721.linmusic.core.player.equalizer.EqualizerConfig
+import com.lin0721.linmusic.core.player.equalizer.EqualizerPresets
+import com.lin0721.linmusic.core.player.equalizer.EqualizerProfile
+import com.lin0721.linmusic.core.player.equalizer.EqualizerRepository
+import com.lin0721.linmusic.core.player.component.NativeComponentState
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegCatalogInfo
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentState
 import com.lin0721.linmusic.core.player.ffmpeg.formatComponentSize
@@ -86,7 +91,10 @@ private fun resolveInitialFolderUri(uriString: String?): Uri {
 }
 
 @Composable
-fun PlaybackSettingsView(viewModel: SettingsViewModel) {
+fun PlaybackSettingsView(
+    viewModel: SettingsViewModel,
+    onOpenEqualizer: () -> Unit = {}
+) {
     val autoPlayNext by viewModel.autoPlayNext.collectAsStateWithLifecycle()
     val localMode by viewModel.isLocalMode.collectAsStateWithLifecycle()
     val playWithOtherApps by viewModel.playWithOtherApps.collectAsStateWithLifecycle()
@@ -114,12 +122,19 @@ fun PlaybackSettingsView(viewModel: SettingsViewModel) {
     val notificationButtons by viewModel.notificationButtons.collectAsStateWithLifecycle()
     val playerButtonLayout by viewModel.playerButtonLayout.collectAsStateWithLifecycle()
     val playbackController: com.lin0721.linmusic.core.player.PlaybackController = koinInject()
+    val equalizerRepository: EqualizerRepository = koinInject()
+    val eqConfig by equalizerRepository.config.collectAsStateWithLifecycle(initialValue = EqualizerConfig())
+    val eqProfile by equalizerRepository.activeProfile.collectAsStateWithLifecycle(initialValue = EqualizerProfile())
     val playMode by playbackController.playMode.collectAsStateWithLifecycle()
     val ffmpegState by viewModel.ffmpegComponentState.collectAsStateWithLifecycle()
     val ffmpegCatalogInfo by viewModel.ffmpegCatalogInfo.collectAsStateWithLifecycle()
+    val decryptState by viewModel.decryptComponentState.collectAsStateWithLifecycle()
+    val decryptCatalogInfo by viewModel.decryptCatalogInfo.collectAsStateWithLifecycle()
+    val decryptLoadFailureReason by viewModel.decryptLoadFailureReason.collectAsStateWithLifecycle()
     var showNotificationButtonsSheet by remember { mutableStateOf(false) }
     var showPlayerButtonsSheet by remember { mutableStateOf(false) }
     var showFfmpegDialog by remember { mutableStateOf(false) }
+    var showDecryptDialog by remember { mutableStateOf(false) }
     var showMvResolutionSheet by remember { mutableStateOf(false) }
     var showMvDisplayModeSheet by remember { mutableStateOf(false) }
     val pd = S.settingsDetail.playbackDownload
@@ -129,6 +144,7 @@ fun PlaybackSettingsView(viewModel: SettingsViewModel) {
 
     LaunchedEffect(Unit) {
         viewModel.refreshFfmpegCatalog()
+        viewModel.refreshDecryptCatalog()
     }
 
     // 渲染播放的子设置项
@@ -224,6 +240,20 @@ fun PlaybackSettingsView(viewModel: SettingsViewModel) {
                     onCheckedChange = { viewModel.updateLoudnessNormalizationEnabled(it) }
                 )
                 HorizontalDivider(color = MelodiaColors.Divider)
+                val eqAudio = S.player.audio
+                val eqSubtitle = if (eqConfig.enabled) {
+                    eqAudio.eqEntrySubtitleOn(
+                        EqualizerPresets.displayName(eqProfile.presetId, eqConfig.customPresets)
+                    )
+                } else {
+                    eqAudio.eqEntrySubtitleOff
+                }
+                SettingsRow(
+                    title = eqAudio.eqTitle,
+                    subtitle = eqSubtitle,
+                    onClick = onOpenEqualizer
+                )
+                HorizontalDivider(color = MelodiaColors.Divider)
                 SettingsSwitchRow(
                     title = pd.crossfadeTitle,
                     subtitle = pd.crossfadeSubtitle,
@@ -313,28 +343,25 @@ fun PlaybackSettingsView(viewModel: SettingsViewModel) {
                 )
                 HorizontalDivider(color = MelodiaColors.Divider)
                 val hasFfmpegUpdate = viewModel.hasFfmpegUpdate(ffmpegState, ffmpegCatalogInfo)
-                val ffmpegStatusText = when (val state = ffmpegState) {
-                    FfmpegComponentState.NotInstalled ->
-                        ffmpegCatalogInfo.remoteSizeBytes?.let { pd.ffmpegStatusNotInstalledSized(formatComponentSize(it)) }
-                            ?: pd.ffmpegStatusNotInstalled
-                    is FfmpegComponentState.Downloading -> {
-                        val pct = state.progress?.let { (it * 100).toInt() } ?: 0
-                        pd.ffmpegStatusDownloading(pct)
-                    }
-                    is FfmpegComponentState.Installed -> buildString {
-                        append(pd.ffmpegStatusInstalled(state.version, formatComponentSize(state.sizeBytes)))
-                        if (hasFfmpegUpdate && ffmpegCatalogInfo.remoteVersion != null) {
-                            append(pd.ffmpegUpdateAvailableSuffix(ffmpegCatalogInfo.remoteVersion!!))
-                        }
-                    }
-                    is FfmpegComponentState.Failed -> pd.ffmpegStatusFailed(state.reason)
-                }
+                val ffmpegStatusText = componentStatusText(ffmpegState, ffmpegCatalogInfo, hasFfmpegUpdate, pd)
                 SettingsRow(
                     title = pd.ffmpegTitle,
                     subtitle = pd.ffmpegSubtitle(ffmpegStatusText),
                     onClick = {
                         viewModel.refreshFfmpegCatalog()
                         showFfmpegDialog = true
+                    }
+                )
+                HorizontalDivider(color = MelodiaColors.Divider)
+                val hasDecryptUpdate = viewModel.hasDecryptUpdate(decryptState, decryptCatalogInfo)
+                val decryptBaseStatus = componentStatusText(decryptState, decryptCatalogInfo, hasDecryptUpdate, pd)
+                val decryptStatusText = decryptLoadFailureReason?.let { pd.decryptLoadFailed(it) } ?: decryptBaseStatus
+                SettingsRow(
+                    title = pd.decryptTitle,
+                    subtitle = pd.decryptSubtitle(decryptStatusText),
+                    onClick = {
+                        viewModel.refreshDecryptCatalog()
+                        showDecryptDialog = true
                     }
                 )
             }
@@ -359,10 +386,13 @@ fun PlaybackSettingsView(viewModel: SettingsViewModel) {
     }
 
     if (showFfmpegDialog) {
-        FfmpegComponentDialog(
+        NativeComponentDialog(
+            title = pd.ffmpegTitle,
+            body = pd.ffmpegDialogBody,
             state = ffmpegState,
             catalogInfo = ffmpegCatalogInfo,
             hasUpdate = viewModel.hasFfmpegUpdate(ffmpegState, ffmpegCatalogInfo),
+            extraError = null,
             onInstallOrUpdate = { viewModel.installOrUpdateFfmpegComponent() },
             onRefreshCatalog = { viewModel.refreshFfmpegCatalog() },
             onDelete = {
@@ -372,6 +402,27 @@ fun PlaybackSettingsView(viewModel: SettingsViewModel) {
             onDismiss = {
                 viewModel.cancelFfmpegInstallOrRestore()
                 showFfmpegDialog = false
+            }
+        )
+    }
+
+    if (showDecryptDialog) {
+        NativeComponentDialog(
+            title = pd.decryptTitle,
+            body = pd.decryptDialogBody,
+            state = decryptState,
+            catalogInfo = decryptCatalogInfo,
+            hasUpdate = viewModel.hasDecryptUpdate(decryptState, decryptCatalogInfo),
+            extraError = decryptLoadFailureReason?.let { pd.decryptLoadFailed(it) },
+            onInstallOrUpdate = { viewModel.installOrUpdateDecryptComponent() },
+            onRefreshCatalog = { viewModel.refreshDecryptCatalog() },
+            onDelete = {
+                viewModel.deleteDecryptComponent()
+                showDecryptDialog = false
+            },
+            onDismiss = {
+                viewModel.cancelDecryptInstallOrRestore()
+                showDecryptDialog = false
             }
         )
     }
@@ -403,46 +454,88 @@ fun PlaybackSettingsView(viewModel: SettingsViewModel) {
     }
 }
 
-@Composable
-private fun FfmpegComponentDialog(
+private fun componentStatusText(
     state: FfmpegComponentState,
     catalogInfo: FfmpegCatalogInfo,
     hasUpdate: Boolean,
+    pd: com.lin0721.linmusic.core.i18n.strings.SettingsPlaybackDownloadStrings
+): String = when (state) {
+    NativeComponentState.NotInstalled ->
+        catalogInfo.remoteSizeBytes?.let { pd.ffmpegStatusNotInstalledSized(formatComponentSize(it)) }
+            ?: pd.ffmpegStatusNotInstalled
+    is NativeComponentState.Downloading -> {
+        val pct = state.progress?.let { (it * 100).toInt() } ?: 0
+        pd.ffmpegStatusDownloading(pct)
+    }
+    is NativeComponentState.Installed -> buildString {
+        append(pd.ffmpegStatusInstalled(state.version, formatComponentSize(state.sizeBytes)))
+        if (hasUpdate && catalogInfo.remoteVersion != null) {
+            append(pd.ffmpegUpdateAvailableSuffix(catalogInfo.remoteVersion!!))
+        }
+    }
+    is NativeComponentState.RestartRequired ->
+        pd.decryptStatusRestartRequired(state.version, formatComponentSize(state.sizeBytes))
+    is NativeComponentState.Failed -> pd.ffmpegStatusFailed(state.reason)
+}
+
+@Composable
+private fun NativeComponentDialog(
+    title: String,
+    body: String,
+    state: FfmpegComponentState,
+    catalogInfo: FfmpegCatalogInfo,
+    hasUpdate: Boolean,
+    extraError: String?,
     onInstallOrUpdate: () -> Unit,
     onRefreshCatalog: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isDownloading = state is FfmpegComponentState.Downloading
-    val isInstalled = state is FfmpegComponentState.Installed
+    val isDownloading = state is NativeComponentState.Downloading
+    val isInstalled = state is NativeComponentState.Installed || state is NativeComponentState.RestartRequired
     val pd = S.settingsDetail.playbackDownload
     val common = S.common
 
     AlertDialog(
         onDismissRequest = { if (!isDownloading) onDismiss() },
         title = {
-            Text(pd.ffmpegTitle, color = MelodiaColors.TextPrimary, fontWeight = FontWeight.Bold)
+            Text(title, color = MelodiaColors.TextPrimary, fontWeight = FontWeight.Bold)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = pd.ffmpegDialogBody,
+                    text = body,
                     color = MelodiaColors.TextSecondary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 )
+                if (extraError != null) {
+                    Text(
+                        text = extraError,
+                        color = MelodiaColors.Error,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
                 when (state) {
-                    FfmpegComponentState.NotInstalled -> {
+                    NativeComponentState.NotInstalled -> {
                         Text(pd.ffmpegDialogStateNotInstalled, color = MelodiaColors.TextPrimary, fontSize = 13.sp)
                     }
-                    is FfmpegComponentState.Installed -> {
+                    is NativeComponentState.Installed -> {
                         Text(
                             text = pd.ffmpegDialogInstalledVersion(state.version, formatComponentSize(state.sizeBytes)),
                             color = MelodiaColors.TextPrimary,
                             fontSize = 13.sp
                         )
                     }
-                    is FfmpegComponentState.Downloading -> {
+                    is NativeComponentState.RestartRequired -> {
+                        Text(
+                            text = pd.decryptStatusRestartRequired(state.version, formatComponentSize(state.sizeBytes)),
+                            color = MelodiaColors.TextPrimary,
+                            fontSize = 13.sp
+                        )
+                    }
+                    is NativeComponentState.Downloading -> {
                         val progress = state.progress
                         if (progress != null) {
                             LinearProgressIndicator(
@@ -463,7 +556,7 @@ private fun FfmpegComponentDialog(
                             Text(common.ffmpegConnecting, color = MelodiaColors.TextSecondary, fontSize = 12.sp)
                         }
                     }
-                    is FfmpegComponentState.Failed -> {
+                    is NativeComponentState.Failed -> {
                         Text(
                             text = state.reason,
                             color = MelodiaColors.Error,
@@ -516,7 +609,7 @@ private fun FfmpegComponentDialog(
                 else -> {
                     val label = when {
                         isInstalled && hasUpdate -> pd.ffmpegButtonUpdate
-                        state is FfmpegComponentState.Failed -> common.retry
+                        state is NativeComponentState.Failed -> common.retry
                         else -> common.download
                     }
                     MelodiaTextButton(onClick = onInstallOrUpdate) {

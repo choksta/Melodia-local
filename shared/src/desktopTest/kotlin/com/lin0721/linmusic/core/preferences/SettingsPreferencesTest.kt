@@ -4,6 +4,12 @@ import com.lin0721.linmusic.core.i18n.AppLanguage
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackMode
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackModeState
 import com.lin0721.linmusic.core.player.PersonalFmMode
+import com.lin0721.linmusic.core.player.equalizer.EqualizerBands
+import com.lin0721.linmusic.core.player.equalizer.EqualizerConfig
+import com.lin0721.linmusic.core.player.equalizer.EqualizerPreset
+import com.lin0721.linmusic.core.player.equalizer.EqualizerProfile
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -244,5 +250,60 @@ class SettingsPreferencesTest {
 
         settings.saveVideoCacheMaxSize(123456L)
         assertEquals(SettingsPreferences.VIDEO_CACHE_SIZE_512_MB, settings.videoCacheMaxSize.first())
+    }
+
+    @Test
+    fun equalizerConfigDefaultsPersistsAndFallsBackOnCorruptedJson() = runBlocking {
+        assertFalse(settings.eqEnabled.first())
+        assertEquals(EqualizerConfig(), settings.eqConfig.first())
+
+        settings.saveEqEnabled(true)
+        val presets = listOf(
+            EqualizerPreset(
+                id = "c1",
+                name = "My EQ",
+                gains = listOf(2f, 1f, 0f, -1f, -2f),
+                frequencies = listOf(55, 250, 1100, 4200, 13000),
+                qs = listOf(0.6f, 1.2f, 2.0f, 1.1f, 0.8f)
+            )
+        )
+        settings.saveEqCustomPresets(presets)
+        val speakerProfile = EqualizerProfile(
+            presetId = "c1",
+            gains = listOf(2f, 1f, 0f, -1f, -2f),
+            frequencies = listOf(55, 250, 1100, 4200, 13000),
+            qs = listOf(0.6f, 1.2f, 2.0f, 1.1f, 0.8f)
+        )
+        val defaultProfile = EqualizerProfile(presetId = "pop", gains = listOf(-1f, 2f, 4f, 2f, -1f))
+        settings.saveEqProfiles(defaultProfile, mapOf("speaker" to speakerProfile))
+
+        val loaded = settings.eqConfig.first()
+        assertEquals(true, loaded.enabled)
+        assertEquals(presets, loaded.customPresets)
+        assertEquals(defaultProfile, loaded.defaultProfile)
+        assertEquals(speakerProfile, loaded.profiles["speaker"])
+
+        // 缺少 frequencies / qs 的旧 JSON 正常读取并回落默认值
+        val legacyStore = PreferencesStores.get(File(dir, "legacy-eq.preferences_pb"))
+        legacyStore.edit { prefs ->
+            prefs[stringPreferencesKey("eq_custom_presets")] =
+                """[{"id":"old1","name":"Legacy","gains":[1.0,2.0,0.0,-1.0,0.0]}]"""
+            prefs[stringPreferencesKey("eq_profiles")] =
+                """{"defaultProfile":{"presetId":"pop","gains":[-1.0,2.0,4.0,2.0,-1.0]},"profiles":{"speaker":{"presetId":"old1","gains":[1.0,2.0,0.0,-1.0,0.0]}}}"""
+        }
+        val legacyLoaded = SettingsPreferences(legacyStore).eqConfig.first()
+        assertEquals(1, legacyLoaded.customPresets.size)
+        assertEquals(EqualizerBands.FREQUENCIES_HZ, legacyLoaded.customPresets[0].frequencies)
+        assertEquals(EqualizerBands.DEFAULT_QS, legacyLoaded.customPresets[0].qs)
+        assertEquals(EqualizerBands.FREQUENCIES_HZ, legacyLoaded.defaultProfile.frequencies)
+        assertEquals(EqualizerBands.DEFAULT_QS, legacyLoaded.profiles["speaker"]?.qs)
+
+        val rawStore = PreferencesStores.get(File(dir, "corrupt-eq.preferences_pb"))
+        rawStore.edit { prefs ->
+            prefs[stringPreferencesKey("eq_custom_presets")] = "{bad json"
+            prefs[stringPreferencesKey("eq_profiles")] = "not-an-object"
+        }
+        val corruptSettings = SettingsPreferences(rawStore)
+        assertEquals(EqualizerConfig(), corruptSettings.eqConfig.first())
     }
 }

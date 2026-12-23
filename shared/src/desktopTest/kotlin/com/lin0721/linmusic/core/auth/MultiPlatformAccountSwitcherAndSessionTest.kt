@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.core.auth
 
 import com.lin0721.linmusic.core.cache.MetadataCache
+import com.lin0721.linmusic.core.kugou.isExplicitKugouTokenInvalid
 import com.lin0721.linmusic.core.network.AppError
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.source.MusicPlatform
@@ -113,6 +114,59 @@ class MultiPlatformAccountSwitcherAndSessionTest {
             ),
             events.single()
         )
+    }
+
+    @Test
+    fun logoutCurrentAccountWhenOnKugouRemovesKugouAndKeepsNetease() = runTest {
+        val prefs = UserPreferences(InMemoryPreferencesStore(), nowMs = { now })
+        val netease = StoredAccount(uid = 1L, nickname = "网易号", cookies = "MUSIC_U=n1")
+        val kugou = StoredAccount(
+            uid = 201L,
+            nickname = "酷狗号",
+            platform = MusicPlatform.KUGOU,
+            platformUid = "201",
+            credentials = mapOf("token" to "t201")
+        )
+        prefs.upsertPlatformAccount(netease, activate = true)
+        prefs.upsertPlatformAccount(kugou, activate = true)
+        val provider = RecordingKugouAuthProvider()
+        val switcher = AccountSwitcher(
+            userPreferences = prefs,
+            authRepository = FakeAuthRepository(prefs),
+            playbackControllerProvider = { RecordingPlaybackController() },
+            platformSessionRegistry = PlatformSessionRegistry(listOf(provider))
+        )
+        assertTrue(switcher.switchToAccount(kugou.accountId))
+        assertEquals(kugou.accountId, prefs.currentAccountId.first())
+
+        val next = switcher.logoutCurrentAccount()
+
+        assertEquals(netease.accountId, next)
+        assertEquals(listOf(kugou.accountId), provider.logoutAccounts.map { it.accountId })
+        assertTrue(prefs.accountsOf(MusicPlatform.KUGOU).first().isEmpty())
+        assertEquals(1L, prefs.activeUid.first())
+        assertEquals(netease.accountId, prefs.currentAccountId.first())
+    }
+
+    @Test
+    fun logoutCurrentAccountInLocalModeKeepsNeteaseAccount() = runTest {
+        val prefs = UserPreferences(InMemoryPreferencesStore(), nowMs = { now })
+        val netease = StoredAccount(uid = 1L, nickname = "网易号", cookies = "MUSIC_U=n1")
+        prefs.upsertPlatformAccount(netease, activate = true)
+        val switcher = AccountSwitcher(
+            userPreferences = prefs,
+            authRepository = FakeAuthRepository(prefs),
+            playbackControllerProvider = { RecordingPlaybackController() },
+            platformSessionRegistry = PlatformSessionRegistry(listOf(RecordingKugouAuthProvider()))
+        )
+        assertTrue(switcher.enterLocalMode())
+        assertNull(prefs.currentAccountId.first())
+
+        assertNull(switcher.logoutCurrentAccount())
+
+        assertEquals(1L, prefs.activeUid.first())
+        assertEquals(listOf(netease.accountId), prefs.accountsOf(MusicPlatform.NETEASE).first().map { it.accountId })
+        assertEquals(MusicPlatform.LOCAL, prefs.currentPlatform.first())
     }
 
     @Test
@@ -417,7 +471,7 @@ private class RecordingKugouAuthProvider : PlatformAuthProvider {
     var detailCalls = 0
     val logoutAccounts = mutableListOf<StoredAccount>()
 
-    override suspend fun createQrLogin(): Result<PlatformQrKey> =
+    override suspend fun createQrLogin(method: QrLoginMethod): Result<PlatformQrKey> =
         Result.failure(UnsupportedOperationException())
 
     override suspend fun pollQrLogin(key: String): Result<PlatformQrPollResult> =
@@ -437,4 +491,6 @@ private class RecordingKugouAuthProvider : PlatformAuthProvider {
         logoutAccounts.add(account)
         return Result.success(Unit)
     }
+
+    override fun isSessionInvalid(error: Throwable): Boolean = isExplicitKugouTokenInvalid(error)
 }

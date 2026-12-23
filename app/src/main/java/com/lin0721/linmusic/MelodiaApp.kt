@@ -86,7 +86,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.core.ui.components.CollectPromptEffect
 import com.lin0721.linmusic.core.ui.components.CoverPreviewOverlay
 import com.lin0721.linmusic.core.ui.components.CoverPreviewState
-import com.lin0721.linmusic.core.ui.components.KugouLoginBottomSheet
+import com.lin0721.linmusic.core.platform.PlatformCapabilities
+import com.lin0721.linmusic.core.platform.hasPublicFallback
+import com.lin0721.linmusic.core.platform.PlatformMessages
+import com.lin0721.linmusic.core.ui.components.PlatformLoginBottomSheet
 import com.lin0721.linmusic.core.ui.components.LocalCoverPreview
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectSheet
 import com.lin0721.linmusic.core.ui.components.LoginBottomSheet
@@ -181,6 +184,7 @@ import com.lin0721.linmusic.core.ui.theme.LocalMelodiaPlayerPanelAtStart
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.player.FfmpegInstallPrompt
+import com.lin0721.linmusic.core.player.component.NativeComponentState
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegCatalogInfo
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentManager
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentState
@@ -289,9 +293,9 @@ fun MelodiaApp() {
     val sidebarMessageEnabled by settingsPreferences.sidebarMessageEnabled.collectAsStateWithLifecycle(initialValue = true)
     val showSongVipBadge by settingsPreferences.showSongVipBadge.collectAsStateWithLifecycle(initialValue = true)
     val browsePlatform by viewModel.browsePlatform.collectAsStateWithLifecycle()
-    val isKugouEnabled by viewModel.isKugouEnabled.collectAsStateWithLifecycle()
-    val kugouAccount by viewModel.kugouAccount.collectAsStateWithLifecycle()
-    val platformCapabilities = com.lin0721.linmusic.core.platform.PlatformCapabilities.of(browsePlatform)
+    val enabledPlatforms by viewModel.enabledPlatforms.collectAsStateWithLifecycle()
+    val platformAccounts by viewModel.platformAccounts.collectAsStateWithLifecycle()
+    val platformCapabilities = PlatformCapabilities.of(browsePlatform)
     // 播放队列和状态走 RoutingPlaybackController，系统播放器特有属性（ffmpeg 提示、首选输出设备）保留 PlayerManager
     val playerManager: PlayerManager = koinInject()
     val routingController: RoutingPlaybackController = koinInject()
@@ -439,7 +443,7 @@ fun MelodiaApp() {
     val currentAccountId by userPreferences.currentAccountId.collectAsStateWithLifecycle(initialValue = null)
     val accountSwitchController = rememberAccountSwitchController()
     var showAddAccountPicker by remember { mutableStateOf(false) }
-    var kugouLoginAddAccount by remember { mutableStateOf(false) }
+    var platformLoginAddAccount by remember { mutableStateOf(false) }
     val conversationPreview by conversationPreviewStore.state.collectAsStateWithLifecycle()
     val sessionMonitor: SessionMonitor = koinInject()
     val kugouConfig: KugouConfig = koinInject()
@@ -447,7 +451,7 @@ fun MelodiaApp() {
     LaunchedEffect(kugouClientMode) {
         kugouClientMode?.let(kugouConfig::updateMode)
     }
-    var showKugouLoginSheet by remember { mutableStateOf(false) }
+    var platformLoginSheet by remember { mutableStateOf<MusicPlatform?>(null) }
     LaunchedEffect(sessionMonitor) {
         sessionMonitor.watch {}
     }
@@ -465,17 +469,20 @@ fun MelodiaApp() {
     }
     LaunchedEffect(sessionMonitor) {
         sessionMonitor.platformExpiredNotices.collect { notice ->
-            if (notice.platform == MusicPlatform.KUGOU) {
+            val platform = notice.platform
+            if (platform == MusicPlatform.KUGOU || platform == MusicPlatform.QQ) {
                 val nextAccount = notice.nextAccount
                 if (nextAccount != null) {
                     ToastManager.showToast(
-                        AppI18n.current.common.kugouExpiredSwitched(
-                            nextAccount.nickname.ifBlank { nextAccount.effectivePlatformUid }
+                        PlatformMessages.sessionExpiredSwitchedToast(
+                            platform = platform,
+                            name = nextAccount.nickname.ifBlank { nextAccount.effectivePlatformUid }
                         )
                     )
                 } else {
-                    ToastManager.showToast(AppI18n.current.common.kugouExpiredRelogin)
-                    showKugouLoginSheet = true
+                    ToastManager.showToast(PlatformMessages.sessionExpiredReloginToast(platform))
+                    platformLoginAddAccount = false
+                    platformLoginSheet = platform
                 }
             }
         }
@@ -1070,19 +1077,29 @@ fun MelodiaApp() {
                     alpha = 0.5f + (0.5f * sidebar.progress)
                 }
         ) {
-            val isLocalMode = browsePlatform == com.lin0721.linmusic.core.source.MusicPlatform.LOCAL
-            val kugouActive = isKugouEnabled && kugouAccount != null
-            val isKugouBrowseMode = isKugouEnabled && browsePlatform == com.lin0721.linmusic.core.source.MusicPlatform.KUGOU
+            val isLocalMode = browsePlatform == MusicPlatform.LOCAL
+            val isExternalBrowseActive = browsePlatform != MusicPlatform.NETEASE &&
+                browsePlatform != MusicPlatform.LOCAL &&
+                browsePlatform in enabledPlatforms &&
+                platformAccounts[browsePlatform] != null
+            val hasCloudAccount = userProfile != null || enabledPlatforms.any { platform ->
+                platform != MusicPlatform.NETEASE &&
+                    PlatformCapabilities.of(platform).supportsCloudDisk &&
+                    platformAccounts[platform] != null
+            }
+            val visibleAccounts = remember(allAccounts, enabledPlatforms) {
+                allAccounts.filter { !it.platform.hasPublicFallback || it.platform in enabledPlatforms }
+            }
             ProfileSidebar(
                 userProfile = userProfile,
-                allAccounts = allAccounts,
+                allAccounts = visibleAccounts,
                 currentAccountId = currentAccountId,
                 // 无活跃网易账号即可切回网易游客
                 showGuestEntry = userProfile == null,
                 showMessageSection = !isLocalMode && sidebarMessageEnabled && platformCapabilities.supportsPrivateMessage,
-                showListenDataEntry = browsePlatform == com.lin0721.linmusic.core.source.MusicPlatform.NETEASE,
-                canOpenRecentPlay = !isLocalMode && (userProfile != null || (isKugouBrowseMode && kugouActive)),
-                canOpenCloud = !isLocalMode && (userProfile != null || kugouActive),
+                showListenDataEntry = browsePlatform == MusicPlatform.NETEASE,
+                canOpenRecentPlay = !isLocalMode && (userProfile != null || isExternalBrowseActive),
+                canOpenCloud = !isLocalMode && hasCloudAccount,
                 isLocalMode = isLocalMode,
                 onSelectLocal = accountSwitchController::requestLocal,
                 privateUnreadCount = privateUnreadCount,
@@ -1099,8 +1116,10 @@ fun MelodiaApp() {
                 onDismiss = { sidebar.close() },
                 // 先收起侧栏再跳转，侧栏动画与页面切换动画叠加会明显掉帧
                 onNavigateToProfile = { uid -> sidebar.closeThen { navigation.openProfile(uid) } },
-                canOpenKugouProfile = kugouActive,
-                onNavigateToKugouProfile = { sidebar.closeThen { navigation.openKugouProfile() } },
+                canOpenPlatformProfile = isExternalBrowseActive,
+                onNavigateToPlatformProfile = { platform ->
+                    sidebar.closeThen { navigation.openPlatformProfile(platform) }
+                },
                 onNavigateToRecentPlay = {
                     sidebar.closeThen { navigation.openRecentPlay() }
                 },
@@ -1211,8 +1230,8 @@ fun MelodiaApp() {
                                     onNavigateToArtistEntity = { entityId -> navigation.openArtistEntity(entityId) },
                                     onNavigateToRadio = { id -> navigation.openRadio(id) },
                                     onNavigateToPlaylistCategory = { category -> navigation.openPlaylistCategory(category) },
-                                    onNavigateToKugouCategory = { id, name, parentId, parentName, colorIndex ->
-                                        navigation.openKugouCategory(id, name, parentId, parentName, colorIndex)
+                                    onNavigateToPlatformCategory = { platform, id, name, parentId, parentName, colorIndex ->
+                                        navigation.openPlatformCategory(platform, id, name, parentId, parentName, colorIndex)
                                     },
                                     onNavigateToProfile = { uid -> navigation.openProfile(uid) },
                                     onNavigateToFollowList = { uid, mode -> navigation.openFollowList(uid, mode) },
@@ -1247,7 +1266,6 @@ fun MelodiaApp() {
                             isPlaying = miniPlayerShowPause,
                             currentPositionProvider = currentPositionProvider,
                             duration = duration,
-                            hazeState = hazeState,
                             onTogglePlay = { viewModel.togglePlayPause() },
                             onNext = { viewModel.playerManager.playNext() },
                             onMiniPlayerClick = {
@@ -1431,6 +1449,10 @@ fun MelodiaApp() {
                             isPanelFullscreen = false
                             navigation.openPrivateChat(uid)
                         },
+                        onOpenAiGuideSettings = {
+                            isPanelFullscreen = false
+                            navigation.navigateTo(Screen.AiGuideSettings)
+                        },
                         isFullscreen = isPanelFullscreen,
                         onToggleFullscreen = { isPanelFullscreen = !isPanelFullscreen },
                         fullscreenProgress = { panelFullscreen.value },
@@ -1517,6 +1539,12 @@ fun MelodiaApp() {
                 }
                 playerSheet.animateTo(false, 0f)
             },
+            onOpenAiGuideSettings = {
+                navigation.navigateFromPlayer(currentTrack?.mediaId) {
+                    navigation.navigateTo(Screen.AiGuideSettings)
+                }
+                playerSheet.animateTo(false, 0f)
+            },
             onLyricsFullScreenChange = {
                 isLyricsFullScreen = it
                 if (!it) isLyricsControlsVisible = true
@@ -1593,34 +1621,36 @@ fun MelodiaApp() {
 
         if (showAddAccountPicker) {
             AddAccountPlatformSheet(
-                showKugou = isKugouEnabled,
+                enabledPlatforms = enabledPlatforms,
                 onDismiss = { showAddAccountPicker = false },
                 onPick = { platform ->
                     showAddAccountPicker = false
-                    if (platform == MusicPlatform.KUGOU) {
-                        kugouLoginAddAccount = allAccounts.any { it.platform == MusicPlatform.KUGOU }
-                        showKugouLoginSheet = true
-                    } else {
+                    if (platform == MusicPlatform.NETEASE) {
                         sidebarLoginAddAccount = allAccounts.any { it.platform == MusicPlatform.NETEASE }
                         showSidebarLoginSheet = true
+                    } else {
+                        platformLoginAddAccount = allAccounts.any { it.platform == platform }
+                        platformLoginSheet = platform
                     }
                 }
             )
         }
 
-        if (showKugouLoginSheet) {
-            KugouLoginBottomSheet(
-                addAccount = kugouLoginAddAccount,
+        platformLoginSheet?.let { platform ->
+            PlatformLoginBottomSheet(
+                platform = platform,
+                addAccount = platformLoginAddAccount,
                 onDismiss = {
-                    showKugouLoginSheet = false
-                    kugouLoginAddAccount = false
+                    platformLoginSheet = null
+                    platformLoginAddAccount = false
                 },
                 onLoginSuccess = { account ->
-                    showKugouLoginSheet = false
-                    kugouLoginAddAccount = false
+                    platformLoginSheet = null
+                    platformLoginAddAccount = false
                     ToastManager.showToast(
-                        AppI18n.current.common.kugouLoggedInToast(
-                            account.nickname.ifBlank { account.effectivePlatformUid }
+                        PlatformMessages.platformLoggedInToast(
+                            platform = platform,
+                            name = account.nickname.ifBlank { account.effectivePlatformUid }
                         )
                     )
                 }
@@ -1784,7 +1814,7 @@ fun MelodiaApp() {
                 componentState = ffmpegState,
                 catalogInfo = ffmpegCatalogInfo,
                 onDownloadOrRetry = {
-                    if (ffmpegState !is FfmpegComponentState.Downloading) {
+                    if (ffmpegState !is NativeComponentState.Downloading) {
                         ffmpegDownloadJob = scope.launch {
                             try {
                                 if (ffmpegComponentManager.installOrUpdate()) {
@@ -1816,7 +1846,7 @@ private fun FfmpegInstallPromptDialog(
     onCancel: () -> Unit
 ) {
     val common = S.common
-    val isDownloading = componentState is FfmpegComponentState.Downloading
+    val isDownloading = componentState is NativeComponentState.Downloading
     val sizeText = catalogInfo.remoteSizeBytes?.let(::formatComponentSize)
 
     AlertDialog(
@@ -1837,7 +1867,7 @@ private fun FfmpegInstallPromptDialog(
                     lineHeight = 20.sp
                 )
                 when (componentState) {
-                    is FfmpegComponentState.Downloading -> {
+                    is NativeComponentState.Downloading -> {
                         val progress = componentState.progress
                         if (progress != null) {
                             LinearProgressIndicator(
@@ -1862,7 +1892,7 @@ private fun FfmpegInstallPromptDialog(
                             )
                         }
                     }
-                    is FfmpegComponentState.Failed -> {
+                    is NativeComponentState.Failed -> {
                         Text(
                             text = componentState.reason,
                             color = MelodiaColors.Error,
@@ -1880,8 +1910,8 @@ private fun FfmpegInstallPromptDialog(
                 onClick = onDownloadOrRetry
             ) {
                 val actionText = when (componentState) {
-                    is FfmpegComponentState.Downloading -> common.downloading
-                    is FfmpegComponentState.Failed -> common.retry
+                    is NativeComponentState.Downloading -> common.downloading
+                    is NativeComponentState.Failed -> common.retry
                     else -> common.download
                 }
                 Text(

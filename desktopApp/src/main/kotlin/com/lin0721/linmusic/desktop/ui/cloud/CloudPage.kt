@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.desktop.ui.cloud
 
 import androidx.compose.animation.AnimatedVisibility
+import com.lin0721.linmusic.core.download.CLOUD_ORIGINAL_LEVEL
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.icons.Edit
@@ -53,8 +54,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lin0721.linmusic.core.model.Album
-import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.UnifiedCloudQuota
@@ -100,6 +99,7 @@ import com.lin0721.linmusic.desktop.ui.track.rememberTrackActions
 import com.lin0721.linmusic.desktop.ui.track.rememberTrackColumnState
 import com.lin0721.linmusic.feature.cloud.domain.CloudSong
 import com.lin0721.linmusic.feature.cloud.domain.formatFileSize
+import com.lin0721.linmusic.feature.cloud.domain.toTrack
 import com.lin0721.linmusic.feature.cloud.ui.PlatformCloudUiState
 import com.lin0721.linmusic.feature.playlist.presentation.PlaylistSortKey
 import com.lin0721.linmusic.feature.playlist.presentation.PlaylistSortOrder
@@ -115,6 +115,7 @@ import com.lin0721.linmusic.core.ui.icons.CloudSync
 import com.lin0721.linmusic.core.ui.icons.Queue
 import com.lin0721.linmusic.core.ui.icons.Shuffle
 import com.lin0721.linmusic.core.ui.icons.Delete
+import com.lin0721.linmusic.core.ui.icons.Info
 import com.lin0721.linmusic.core.ui.icons.MoreHoriz
 import com.lin0721.linmusic.core.ui.icons.Refresh
 import com.lin0721.linmusic.core.ui.icons.Upload
@@ -131,17 +132,9 @@ private val QuotaBarWidth = 280.dp
 private class CloudRow(val sortKey: Track, val display: Track, val song: CloudSong)
 
 private fun CloudSong.toRow(): CloudRow {
-    val sortKey = toTrack(songId)
-    return CloudRow(sortKey, sortKey.copy(id = playSongId), this)
+    val display = toTrack()
+    return CloudRow(display.copy(id = songId), display, this)
 }
-
-private fun CloudSong.toTrack(id: Long): Track = Track(
-    id = id,
-    name = name,
-    ar = artist.split(" / ").filter { it.isNotBlank() }.map { Artist(name = it) },
-    al = Album(name = album, picUrl = coverUrl.orEmpty()),
-    dt = durationMs
-)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -617,6 +610,7 @@ private fun CloudSongList(
     var order by remember { mutableStateOf(PlaylistSortOrder()) }
     var deleting by remember { mutableStateOf<CloudSong?>(null) }
     var matching by remember { mutableStateOf<CloudSong?>(null) }
+    var detailSong by remember { mutableStateOf<CloudSong?>(null) }
     var selection by remember { mutableStateOf(TrackSelection()) }
     var importState by remember { mutableStateOf(PlaylistImportState()) }
     var showBatchCreate by remember { mutableStateOf(false) }
@@ -691,10 +685,20 @@ private fun CloudSongList(
                 songActions.collect.createAndAdd(name, songId, songActions.likes.likedSongIds.value) { navigator.showMessage(it) }
             }
         },
+        onDownloadAt = { track, level ->
+            songsByTrack[track]?.let { song ->
+                actions.downloadNetease(song, level) { navigator.showMessage(it) }
+            }
+        },
+        directDownloadLevel = CLOUD_ORIGINAL_LEVEL,
         extraMenuItems = { track, dismiss ->
             val song = songsByTrack[track]
             if (song != null) {
                 MenuDivider()
+                MenuItem(S.cloud.actionSongInfo, icon = MelodiaIcons.Info, onClick = {
+                    dismiss()
+                    detailSong = song
+                })
                 MenuItem(S.podcast.multiSelect, icon = MelodiaIcons.Checklist, onClick = {
                     dismiss()
                     selection = selection.enter(song.songId)
@@ -849,7 +853,8 @@ private fun CloudSongList(
                                     }
                                 },
                                 onRemove = { if (selectedRows.isNotEmpty()) batchDeleting = true },
-                                onExit = { selection = TrackSelection() }
+                                onExit = { selection = TrackSelection() },
+                                directDownloadLevel = CLOUD_ORIGINAL_LEVEL
                             )
                         }
                         TrackColumnHeader(order, showAdded = true, columns = columnState) { order = order.toggled(it) }
@@ -995,6 +1000,9 @@ private fun CloudSongList(
             onDismiss = { if (!busy) matching = null },
             busy = busy
         )
+    }
+    detailSong?.let { song ->
+        CloudSongDetailDialog(song = song, onDismiss = { detailSong = null })
     }
 }
 

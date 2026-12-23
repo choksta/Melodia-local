@@ -76,6 +76,15 @@ class AudioDeviceTest {
     }
 
     @Test
+    fun macOsPrefersCoreAudioAndKeepsSystemDefault() {
+        val json = """[{"name":"coreaudio/usb"},{"name":"auto"},{"name":"openal"}]"""
+
+        assertEquals(listOf(AUTO_AUDIO_DEVICE, "coreaudio/usb"), parseAudioDevices(json, "Mac OS X").map { it.name })
+        val fallback = """[{"name":"auto"},{"name":"openal"}]"""
+        assertEquals(listOf(AUTO_AUDIO_DEVICE, "openal"), parseAudioDevices(fallback, "Mac OS X").map { it.name })
+    }
+
+    @Test
     fun skipsMalformedEntriesAndDuplicates() {
         val json = """[{"description":"无名称"},{"name":""},"字符串",{"name":"wasapi/{a}"},{"name":"wasapi/{a}"}]"""
 

@@ -19,6 +19,12 @@ import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.ArtistId
+import com.lin0721.linmusic.core.platform.BrowsablePlatforms
+import com.lin0721.linmusic.core.platform.ExternalBrowsablePlatforms
+import com.lin0721.linmusic.core.platform.PlatformEnablement
+import com.lin0721.linmusic.core.platform.PlatformMessages
+import com.lin0721.linmusic.core.platform.observeActiveAccounts
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
@@ -75,7 +81,8 @@ class ArtistViewModel(
     private val songQualityCache: SongQualityCache? = null,
     private val platformArtistRouter: PlatformArtistRouter? = null,
     private val settingsPreferences: SettingsPreferences? = null,
-    private val libraryListStore: LibraryListStore? = null
+    private val libraryListStore: LibraryListStore? = null,
+    private val platformEnablement: PlatformEnablement = PlatformEnablement(settingsPreferences)
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<ArtistUiState>(ArtistUiState.Loading)
@@ -108,11 +115,12 @@ class ArtistViewModel(
     private val _unifiedTracks = MutableStateFlow<Map<Long, UnifiedTrack>>(emptyMap())
     val unifiedTracks: StateFlow<Map<Long, UnifiedTrack>> = _unifiedTracks.asStateFlow()
 
-    val isKugouEnabled: StateFlow<Boolean> = (settingsPreferences?.kugouPlatformEnabled ?: flowOf(true))
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val enabledPlatforms: StateFlow<Set<MusicPlatform>> = platformEnablement.observeEnabledPlatforms()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BrowsablePlatforms.toSet())
 
-    val kugouAccount: StateFlow<StoredAccount?> = userPreferences.activeAccountOf(MusicPlatform.KUGOU)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val platformAccounts: StateFlow<Map<MusicPlatform, StoredAccount?>> =
+        userPreferences.observeActiveAccounts(BrowsablePlatforms)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val userProfile = userPreferences.userProfile.stateIn(
         scope = viewModelScope,
@@ -151,7 +159,7 @@ class ArtistViewModel(
 
     init {
         loadLikedSongIds()
-        observeKugouLifecycle()
+        observePlatformLifecycle()
         viewModelScope.launch {
             AppI18n.stringsFlow.collect { strings ->
                 errorResolver?.let { resolver ->
@@ -163,27 +171,29 @@ class ArtistViewModel(
         }
     }
 
-    private fun observeKugouLifecycle() {
-        settingsPreferences?.kugouPlatformEnabled
-            ?.drop(1)
-            ?.onEach { enabled ->
-                if (!enabled && currentEntityId?.platform == MusicPlatform.KUGOU) {
+    private fun observePlatformLifecycle() {
+        platformEnablement.observeEnabledPlatforms()
+            .drop(1)
+            .onEach { enabled ->
+                val activePlatform = currentEntityId?.platform ?: return@onEach
+                if (activePlatform.usesPlatformRepository && activePlatform !in enabled) {
                     loadJob?.cancel()
                     allSongsJob?.cancel()
                     _unifiedTracks.value = emptyMap()
-                    setSyntheticError { it.artist.errorKugouDisabled }
+                    setSyntheticError { PlatformMessages.artistDisabledError(activePlatform, it) }
                 }
             }
-            ?.launchIn(viewModelScope)
+            .launchIn(viewModelScope)
 
-        userPreferences.activeAccountOf(MusicPlatform.KUGOU)
-            .map { it?.accountId }
+        userPreferences.observeActiveAccounts(ExternalBrowsablePlatforms)
+            .map { map -> map.mapValues { it.value?.accountId } }
             .distinctUntilChanged()
             .drop(1)
-            .onEach { accountId ->
+            .onEach { accounts ->
                 val entityId = currentEntityId ?: return@onEach
-                if (entityId.platform != MusicPlatform.KUGOU) return@onEach
-                if (!(settingsPreferences?.kugouPlatformEnabled?.first() ?: true)) return@onEach
+                if (!entityId.platform.usesPlatformRepository) return@onEach
+                if (!platformEnablement.isEnabled(entityId.platform)) return@onEach
+                val accountId = accounts[entityId.platform]
                 val state = _uiState.value as? ArtistUiState.Success ?: return@onEach
                 val followed = if (accountId == null) {
                     false
@@ -257,10 +267,11 @@ class ArtistViewModel(
         if (parsed.platform == MusicPlatform.NETEASE) {
             parsed.neteaseIdOrNull()?.let { loadArtistData(it); return }
         }
-        if (parsed.platform != MusicPlatform.KUGOU) {
+        if (!parsed.platform.usesPlatformRepository) {
             setSyntheticError { it.artist.errorUnsupportedPlatform }
             return
         }
+        val targetPlatform = parsed.platform
         val router = platformArtistRouter
         if (router == null) {
             setSyntheticError { it.artist.errorRouterNotReady }
@@ -281,8 +292,8 @@ class ArtistViewModel(
         allSongsJob?.cancel()
 
         loadJob = viewModelScope.launch {
-            if (!(settingsPreferences?.kugouPlatformEnabled?.first() ?: true)) {
-                setSyntheticError { it.artist.errorKugouDisabled }
+            if (!platformEnablement.isEnabled(targetPlatform)) {
+                setSyntheticError { PlatformMessages.artistDisabledError(targetPlatform, it) }
                 return@launch
             }
             try {
@@ -303,7 +314,7 @@ class ArtistViewModel(
                     val topUnified = topSongsResult.getOrDefault(emptyList())
                     val topSongs = registerUnifiedTracks(topUnified, reset = true)
                     val trackIdMap = topSongs.indices.associate { idx -> topSongs[idx].id to topUnified[idx].id }
-                    songQualityCache?.prefetchTracks(MusicPlatform.KUGOU, topUnified)
+                    songQualityCache?.prefetchTracks(targetPlatform, topUnified)
                     val albumsPage = albumsResult.getOrNull()
                     val albums = albumsPage?.albums?.map { it.toDisplayArtistAlbum() }.orEmpty()
                     val albumEntityIds = albumsPage?.albums
@@ -327,7 +338,7 @@ class ArtistViewModel(
                             albumsHasMore = albumsPage?.hasMore ?: false,
                             similarArtists = similar,
                             artistEntityId = parsed.canonical,
-                            platform = MusicPlatform.KUGOU,
+                            platform = targetPlatform,
                             albumEntityIds = albumEntityIds,
                             similarArtistEntityIds = similarIds,
                             trackIdByLegacyId = trackIdMap
@@ -342,7 +353,7 @@ class ArtistViewModel(
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                AppLogger.e(TAG, "酷狗歌手详情加载失败 entityId=${parsed.canonical}", e)
+                AppLogger.e(TAG, "平台歌手详情加载失败 entityId=${parsed.canonical}", e)
                 setUiError(e.toUserMessage(resourceProvider))
             }
         }
@@ -424,7 +435,7 @@ class ArtistViewModel(
         if (!state.albumsHasMore || state.albumsLoadingMore) return
         _uiState.value = state.copy(albumsLoadingMore = true)
         val entityId = currentEntityId
-        if (entityId != null && entityId.platform == MusicPlatform.KUGOU && platformArtistRouter != null) {
+        if (entityId != null && entityId.platform.usesPlatformRepository && platformArtistRouter != null) {
             viewModelScope.launch {
                 platformArtistRouter.getArtistAlbums(entityId, offset = albumOffset, limit = ALBUMS_PAGE_SIZE)
                     .first()
@@ -491,14 +502,14 @@ class ArtistViewModel(
         val requestArtistId = currentArtistId
         allSongsJob?.cancel()
         allSongsJob = viewModelScope.launch {
-            if (requestEntityId != null && requestEntityId.platform == MusicPlatform.KUGOU && platformArtistRouter != null) {
+            if (requestEntityId != null && requestEntityId.platform.usesPlatformRepository && platformArtistRouter != null) {
                 platformArtistRouter.getArtistAllSongs(requestEntityId, offset = offset, limit = ALL_SONGS_PAGE_SIZE)
                     .first()
                     .onSuccess { page ->
                         if (currentEntityId != requestEntityId || currentArtistId != requestArtistId) return@onSuccess
                         val songs = registerUnifiedTracks(page.songs)
                         val addedIds = songs.indices.associate { idx -> songs[idx].id to page.songs[idx].id }
-                        songQualityCache?.prefetchTracks(MusicPlatform.KUGOU, page.songs)
+                        songQualityCache?.prefetchTracks(requestEntityId.platform, page.songs)
                         allSongsOffset = if (isInitial) songs.size else offset + songs.size
                         val latest = _uiState.value as? ArtistUiState.Success ?: return@onSuccess
                         _uiState.value = latest.copy(
@@ -560,16 +571,16 @@ class ArtistViewModel(
         } else {
             null
         }
-        if (entityId != null && entityId.platform == MusicPlatform.KUGOU && platformArtistRouter != null) {
+        if (entityId != null && entityId.platform.usesPlatformRepository && platformArtistRouter != null) {
             viewModelScope.launch {
-                val kugouAcc = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
-                if (kugouAcc == null) {
-                    _toastEvent.emit(AppI18n.current.artist.toastLoginKugouFirst)
+                val account = userPreferences.activeAccountOf(entityId.platform).first()
+                if (account == null) {
+                    _toastEvent.emit(PlatformMessages.loginPlatformFirstArtistToast(entityId.platform))
                     return@launch
                 }
                 val result = if (libraryListStore != null) {
                     libraryListStore.setArtistFollowed(
-                        accountId = kugouAcc.accountId,
+                        accountId = account.accountId,
                         artistId = entityId,
                         follow = targetSubscribe,
                         optimisticItem = buildOptimisticArtist(entityId)
@@ -666,7 +677,7 @@ class ArtistViewModel(
     fun savePlaylistCollection(songId: Long, items: List<PlaylistCollectItem>, silent: Boolean = false) {
         viewModelScope.launch {
             val unified = resolveTrackForCollect(songId)
-            if (unified != null && (unified.platform != MusicPlatform.NETEASE || items.any { it.platform == MusicPlatform.KUGOU })) {
+            if (unified != null && (unified.platform != MusicPlatform.NETEASE || items.any { it.platform.usesPlatformRepository })) {
                 songCollectDelegate.saveUnified(
                     track = unified,
                     items = items,
@@ -692,14 +703,14 @@ class ArtistViewModel(
 
     fun createPlaylistAndAddSong(name: String, songId: Long) {
         val defaultPlatform = _unifiedTracks.value[songId]?.platform
-            ?.takeIf { it == MusicPlatform.KUGOU } ?: MusicPlatform.NETEASE
+            ?.takeIf { it.usesPlatformRepository } ?: MusicPlatform.NETEASE
         createPlaylistAndAddSongForPlatform(defaultPlatform, name, songId)
     }
 
     fun createPlaylistAndAddSongForPlatform(platform: MusicPlatform, name: String, songId: Long) {
         viewModelScope.launch {
             val unified = resolveTrackForCollect(songId)
-            if ((unified != null && unified.platform != MusicPlatform.NETEASE) || platform == MusicPlatform.KUGOU) {
+            if ((unified != null && unified.platform != MusicPlatform.NETEASE) || platform.usesPlatformRepository) {
                 val targetUnified = unified ?: UnifiedTrack(id = TrackId.netease(songId), name = "")
                 songCollectDelegate.createAndAddUnified(
                     name = name,
@@ -762,7 +773,7 @@ class ArtistViewModel(
             return
         }
         val state = _uiState.value as? ArtistUiState.Success
-        if (state?.platform == MusicPlatform.KUGOU) {
+        if (state?.platform?.usesPlatformRepository == true) {
             val q = query.trim().lowercase()
             val matches = (state.allSongs + state.topSongs)
                 .distinctBy { it.id }
@@ -789,7 +800,7 @@ class ArtistViewModel(
     fun loadMoreSongSearch() {
         val state = _songSearch.value
         if (!state.active || !state.hasMore || state.isLoading || state.loadingMore) return
-        if ((_uiState.value as? ArtistUiState.Success)?.platform == MusicPlatform.KUGOU) return
+        if ((_uiState.value as? ArtistUiState.Success)?.platform?.usesPlatformRepository == true) return
         _songSearch.value = state.copy(loadingMore = true, errorMessage = null)
         songSearchJob = viewModelScope.launch { fetchSongSearchPage(state.query, append = true) }
     }
@@ -867,8 +878,10 @@ class ArtistViewModel(
         if (tracks.isEmpty()) return
         viewModelScope.launch {
             val hasNetease = userPreferences.userProfile.first() != null
-            val hasKugou = isKugouEnabled.value && userPreferences.activeAccountOf(MusicPlatform.KUGOU).first() != null
-            if (needLogin && !hasNetease && !hasKugou) {
+            val hasExternal = ExternalBrowsablePlatforms.any { platform ->
+                platform in enabledPlatforms.value && userPreferences.activeAccountOf(platform).first() != null
+            }
+            if (needLogin && !hasNetease && !hasExternal) {
                 _toastEvent.emit(AppI18n.current.artist.toastLoginRequired)
                 return@launch
             }
