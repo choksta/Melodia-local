@@ -1,9 +1,9 @@
 package com.lin0721.linmusic.feature.home.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -30,7 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -525,20 +527,20 @@ private fun RadarCardVisual(
     val coverSize = scale * 46f
     val centerY = scale * 60f
 
-    val sweepAngle = if (shouldAnimate) {
-        val transition = rememberInfiniteTransition(label = "radar_sweep")
-        val angle by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 5000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "radar_angle"
-        )
-        angle
-    } else {
-        -55f
+    // 雷达扫光只在首次可见时扫一圈就停（停在 305 度也就是静态角 -55 度）。
+    // 之前是 infiniteRepeatable 常驻旋转：首页空闲时仍按屏幕刷新率连续重绘，
+    // 实测 RenderThread 约 30% CPU；把卡片滑出屏幕后渲染帧归零，可确认就是这个动画。
+    var sweepAngle by remember { mutableFloatStateOf(-55f) }
+    var hasSwept by remember { mutableStateOf(false) }
+    LaunchedEffect(shouldAnimate) {
+        if (shouldAnimate && !hasSwept) {
+            hasSwept = true
+            animate(
+                initialValue = 0f,
+                targetValue = 360f - 55f,
+                animationSpec = tween(durationMillis = 1400, easing = FastOutSlowInEasing)
+            ) { value, _ -> sweepAngle = value }
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
