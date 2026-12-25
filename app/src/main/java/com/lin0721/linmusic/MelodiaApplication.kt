@@ -151,13 +151,13 @@ class MelodiaApplication : Application() {
         currentAppLanguage = runCatching {
             runBlocking { settingsPreferences.appLanguage.first() }
         }.getOrDefault(AppLanguage.SYSTEM)
-
-        // 旧「音效调节」下线：一次性把旧曲线迁进新五段均衡器（仅在新均衡器从未配置过时生效）。
-        // 放 IO 后台跑，不在冷启动首帧路径上等 DataStore 编辑（迁移完成后 eq 配置流会自行刷新）
-        appScope.launch {
-            runCatching { settingsPreferences.migrateLegacyAudioEffectToEqualizer() }
-        }
         AppI18n.update(currentAppLanguage, currentSystemLanguageTag())
+
+        // 回退到本地「音效调节」：把 2.1.75 迁进上游均衡器的曲线还原回旧键，并关闭上游均衡器。
+        // 放 IO 后台，不在冷启动首帧路径上等 DataStore 编辑
+        appScope.launch {
+            runCatching { settingsPreferences.restoreLegacyAudioEffectFromEqualizer() }
+        }
 
         // 持续监听语言偏好变更并联动刷新桌面小组件与快捷磁贴
         appScope.launch {

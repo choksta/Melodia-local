@@ -35,11 +35,8 @@ import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.download.DownloadFolderScanner
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.player.AudioEffectSettings
 import com.lin0721.linmusic.core.player.CrossfadePolicy
-import com.lin0721.linmusic.core.player.equalizer.EqualizerConfig
-import com.lin0721.linmusic.core.player.equalizer.EqualizerPresets
-import com.lin0721.linmusic.core.player.equalizer.EqualizerProfile
-import com.lin0721.linmusic.core.player.equalizer.EqualizerRepository
 import com.lin0721.linmusic.core.player.component.NativeComponentState
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegCatalogInfo
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentState
@@ -91,8 +88,7 @@ private fun resolveInitialFolderUri(uriString: String?): Uri {
 
 @Composable
 fun PlaybackSettingsView(
-    viewModel: SettingsViewModel,
-    onOpenEqualizer: () -> Unit = {}
+    viewModel: SettingsViewModel
 ) {
     val autoPlayNext by viewModel.autoPlayNext.collectAsStateWithLifecycle()
     val localMode by viewModel.isLocalMode.collectAsStateWithLifecycle()
@@ -105,6 +101,10 @@ fun PlaybackSettingsView(
     val crossfadeEnabled by viewModel.crossfadeEnabled.collectAsStateWithLifecycle()
     val pauseOnHeadsetDisconnect by viewModel.pauseOnHeadsetDisconnect.collectAsStateWithLifecycle()
     val crossfadeDurationMs by viewModel.crossfadeDurationMs.collectAsStateWithLifecycle()
+    val audioEffectEnabled by viewModel.audioEffectEnabled.collectAsStateWithLifecycle()
+    val audioEffectPreset by viewModel.audioEffectPreset.collectAsStateWithLifecycle()
+    val audioEffectBands by viewModel.audioEffectBands.collectAsStateWithLifecycle()
+    val bassBoostStrength by viewModel.bassBoostStrength.collectAsStateWithLifecycle()
     val streamCacheEnabled by viewModel.streamCacheEnabled.collectAsStateWithLifecycle()
     val downloadFolderUri by viewModel.downloadFolderUri.collectAsStateWithLifecycle()
     val downloadLyricsEnabled by viewModel.downloadLyricsEnabled.collectAsStateWithLifecycle()
@@ -117,9 +117,6 @@ fun PlaybackSettingsView(
     val notificationButtons by viewModel.notificationButtons.collectAsStateWithLifecycle()
     val playerButtonLayout by viewModel.playerButtonLayout.collectAsStateWithLifecycle()
     val playbackController: com.lin0721.linmusic.core.player.PlaybackController = koinInject()
-    val equalizerRepository: EqualizerRepository = koinInject()
-    val eqConfig by equalizerRepository.config.collectAsStateWithLifecycle(initialValue = EqualizerConfig())
-    val eqProfile by equalizerRepository.activeProfile.collectAsStateWithLifecycle(initialValue = EqualizerProfile())
     val playMode by playbackController.playMode.collectAsStateWithLifecycle()
     val ffmpegState by viewModel.ffmpegComponentState.collectAsStateWithLifecycle()
     val ffmpegCatalogInfo by viewModel.ffmpegCatalogInfo.collectAsStateWithLifecycle()
@@ -234,21 +231,6 @@ fun PlaybackSettingsView(
                     checked = loudnessNormalizationEnabled,
                     onCheckedChange = { viewModel.updateLoudnessNormalizationEnabled(it) }
                 )
-                HorizontalDivider(color = MelodiaColors.Divider)
-                val eqAudio = S.player.audio
-                val eqSubtitle = if (eqConfig.enabled) {
-                    eqAudio.eqEntrySubtitleOn(
-                        EqualizerPresets.displayName(eqProfile.presetId, eqConfig.customPresets)
-                    )
-                } else {
-                    eqAudio.eqEntrySubtitleOff
-                }
-                SettingsRow(
-                    title = eqAudio.eqTitle,
-                    subtitle = eqSubtitle,
-                    onClick = onOpenEqualizer
-                )
-                HorizontalDivider(color = MelodiaColors.Divider)
                 SettingsSwitchRow(
                     title = pd.crossfadeTitle,
                     subtitle = pd.crossfadeSubtitle,
@@ -288,6 +270,25 @@ fun PlaybackSettingsView(
                         subtitle = pd.smartCrossfadeSubtitle,
                         checked = smartCrossfadeEnabled,
                         onCheckedChange = { viewModel.updateSmartCrossfadeEnabled(it) }
+                    )
+                }
+
+                HorizontalDivider(color = MelodiaColors.Divider)
+                SettingsSwitchRow(
+                    title = "音效调节",
+                    subtitle = "均衡器与低音增强，蓝牙与扬声器均生效；开启后会自动关闭硬件音频解码",
+                    checked = audioEffectEnabled,
+                    onCheckedChange = { viewModel.updateAudioEffectEnabled(it) }
+                )
+                if (audioEffectEnabled) {
+                    // 控件本体与播放页弹层共用，避免两处各维护一套
+                    AudioEffectControls(
+                        preset = audioEffectPreset,
+                        bands = audioEffectBands,
+                        bassStrength = bassBoostStrength,
+                        onPresetSelected = viewModel::updateAudioEffectPreset,
+                        onBandChanged = viewModel::updateAudioEffectBand,
+                        onBassChanged = viewModel::updateBassBoostStrength
                     )
                 }
 
@@ -720,3 +721,4 @@ fun DownloadSettingsView(viewModel: SettingsViewModel) {
     }
 }
 
+// 频段与增益的显示格式化已移到 AudioEffectControls.kt，与播放页弹层共用

@@ -111,6 +111,7 @@ import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.ui.theme.playerBackdrop
 import com.lin0721.linmusic.core.ui.theme.themedCoverBase
 import com.lin0721.linmusic.feature.player.share.LyricShareSheet
+import com.lin0721.linmusic.feature.settings.ui.AudioEffectSheet
 import com.lin0721.linmusic.core.ui.theme.FallbackBackdropPalette
 import com.lin0721.linmusic.core.ui.theme.MelodiaOrientationClass
 import com.lin0721.linmusic.core.ui.theme.PaletteMemoryCache
@@ -387,6 +388,7 @@ private fun FullPlayerScreenContent(
         }
     }
     var showMoreOptionsSheet by remember { mutableStateOf(false) }
+    var showAudioEffectSheet by remember { mutableStateOf(false) }
     var showShareCard by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
     val sleepTimerRequests: com.lin0721.linmusic.core.player.SleepTimerRequests = koinInject()
@@ -1825,6 +1827,7 @@ private fun FullPlayerScreenContent(
             },
             onShareClick = { shareCurrentSong() },
             onDownloadClick = { showDownloadQualitySheet = true },
+            onAudioEffectClick = { showAudioEffectSheet = true },
             onDefaultDownloadClick = {
                 val songId = currentTrack.mediaId.toLongOrNull() ?: 0L
                 val artistNames = if (podcast.isPodcast) {
@@ -1864,6 +1867,14 @@ private fun FullPlayerScreenContent(
         val currentCommentUserId = commentViewerId(commentPlatform, userProfile?.uid, platformAccounts)
         val requireCommentLogin = {
             ToastManager.showToast(PlatformMessages.loginPlatformFirstHomeToast(commentPlatform))
+        }
+
+        // 音效调节：从「更多」菜单进来，不离开播放页就能调（本地定制）
+        if (showAudioEffectSheet) {
+            AudioEffectSheet(
+                settingsPreferences = settingsPreferences,
+                onDismiss = { showAudioEffectSheet = false }
+            )
         }
 
         AnimatedVisibility(

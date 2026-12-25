@@ -449,7 +449,6 @@ object EnStrings : MelodiaStrings {
             SettingsSearchEntryText("playback_exclusive_usb", "PLAYBACK", 0, "USB Exclusive Output", "usb dac exclusive external audio"),
             SettingsSearchEntryText("playback_resume_interrupt", "PLAYBACK", 0, "Resume After External Audio", "interruption pause resume"),
             SettingsSearchEntryText("playback_loudness", "PLAYBACK", 0, "Loudness Normalization", "volume balance replaygain"),
-            SettingsSearchEntryText("playback_equalizer", "PLAYBACK", 0, "Equalizer", "eq audio frequency curve preset bass treble"),
             SettingsSearchEntryText("playback_crossfade", "PLAYBACK", 0, "Crossfade", "crossfade transition smart silence"),
             SettingsSearchEntryText("playback_notification_buttons", "PLAYBACK", 0, "Notification Controls", "media notification custom order like dislike play mode lyrics sleep timer close seek"),
             SettingsSearchEntryText("playback_ffmpeg", "PLAYBACK", 0, "ffmpeg Decoder", "alac flac ac3 dts codec component"),

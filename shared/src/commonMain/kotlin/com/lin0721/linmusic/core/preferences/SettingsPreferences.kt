@@ -17,6 +17,7 @@ import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackMode
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackModeState
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackModeStore
 import com.lin0721.linmusic.core.log.AppLogger
+import com.lin0721.linmusic.core.player.AudioEffectSettings
 import com.lin0721.linmusic.core.player.CrossfadePolicy
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PodcastSpeedPolicy
@@ -28,7 +29,6 @@ import com.lin0721.linmusic.core.player.floatinglyric.FloatingLyricShadow
 import com.lin0721.linmusic.core.player.floatinglyric.FloatingLyricStyle
 import com.lin0721.linmusic.core.player.domain.LyricFilterConfig
 import com.lin0721.linmusic.core.player.domain.LyricFilterRules
-import com.lin0721.linmusic.core.player.equalizer.EqualizerBands
 import com.lin0721.linmusic.core.player.equalizer.EqualizerConfig
 import com.lin0721.linmusic.core.player.equalizer.EqualizerJson
 import com.lin0721.linmusic.core.player.equalizer.EqualizerPreset
@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlin.math.roundToInt
 
 private const val TAG = "SettingsPreferences"
 
@@ -126,12 +127,14 @@ class SettingsPreferences(
         private val KEY_PAUSE_ON_HEADSET_DISCONNECT = booleanPreferencesKey("pause_on_headset_disconnect")
         // 自动切歌交叉淡化时长 (ms)，默认 3000
         private val KEY_CROSSFADE_DURATION_MS = intPreferencesKey("crossfade_duration_ms")
-        // 旧「音效调节」遗留键（2026-12-23 下线，由上游五段参量均衡器取代）：
-        // 仅在启动时一次性迁移到新均衡器时读取，迁移后即移除，不再有读写方
-        private val KEY_LEGACY_AUDIO_EFFECT_ENABLED = booleanPreferencesKey("audio_effect_enabled")
-        private val KEY_LEGACY_AUDIO_EFFECT_PRESET = intPreferencesKey("audio_effect_preset")
-        private val KEY_LEGACY_AUDIO_EFFECT_BANDS = stringPreferencesKey("audio_effect_bands")
-        private val KEY_LEGACY_BASS_BOOST_STRENGTH = intPreferencesKey("bass_boost_strength")
+        // 音效调节（均衡器 + 低音增强），默认关闭
+        private val KEY_AUDIO_EFFECT_ENABLED = booleanPreferencesKey("audio_effect_enabled")
+        // 音效预设序号，-1 表示自定义
+        private val KEY_AUDIO_EFFECT_PRESET = intPreferencesKey("audio_effect_preset")
+        // 自定义频段增益（毫贝，逗号分隔，顺序对应 AudioEffectSettings.REFERENCE_FREQS_HZ）
+        private val KEY_AUDIO_EFFECT_BANDS = stringPreferencesKey("audio_effect_bands")
+        // 低音增强强度 0~1000
+        private val KEY_BASS_BOOST_STRENGTH = intPreferencesKey("bass_boost_strength")
         // 智能过渡（跳过首尾静音），默认 false
         private val KEY_SMART_CROSSFADE_ENABLED = booleanPreferencesKey("smart_crossfade_enabled")
         // 音量平衡（整曲响度归一化），默认 false
@@ -551,54 +554,78 @@ class SettingsPreferences(
         }
     }
 
-    // 一次性迁移：旧「音效调节」已由上游五段参量均衡器取代。
-    // 仅当新均衡器从未配置过（eq_enabled / eq_custom_presets / eq_profiles 都为空）且旧音效
-    // 当时处于开启状态时执行：把旧五段曲线（毫贝）转成新自定义预设并设为当前配置；
-    // 之后清掉旧键。返回是否实际迁移。
-    suspend fun migrateLegacyAudioEffectToEqualizer(): Boolean {
-        var migrated = false
+    // 音效调节开关；音频卸载会绕过 AudioEffect，两者不能同时生效
+    val audioEffectEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_AUDIO_EFFECT_ENABLED] ?: false
+    }
+
+    val audioEffectPreset: Flow<Int> = dataStore.data.map { prefs ->
+        prefs[KEY_AUDIO_EFFECT_PRESET] ?: AudioEffectSettings.DEFAULT_PRESET
+    }
+
+    val audioEffectBands: Flow<List<Int>> = dataStore.data.map { prefs ->
+        AudioEffectSettings.parseBands(prefs[KEY_AUDIO_EFFECT_BANDS])
+    }
+
+    val bassBoostStrength: Flow<Int> = dataStore.data.map { prefs ->
+        prefs[KEY_BASS_BOOST_STRENGTH] ?: 0
+    }
+
+    suspend fun saveAudioEffectEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
-            if (prefs[KEY_LEGACY_AUDIO_EFFECT_ENABLED] != true) return@edit
-            val eqConfigured = prefs[KEY_EQ_ENABLED] != null ||
-                prefs[KEY_EQ_CUSTOM_PRESETS] != null ||
-                prefs[KEY_EQ_PROFILES] != null
-            if (!eqConfigured) {
-                val legacyParts = prefs[KEY_LEGACY_AUDIO_EFFECT_BANDS]?.split(',')
-                val gains = EqualizerBands.normalizeGains(
-                    List(EqualizerBands.BAND_COUNT) { index ->
-                        (legacyParts?.getOrNull(index)?.trim()?.toIntOrNull() ?: 0) / 100f
-                    }
-                )
-                // 旧五段频点 60/230/910/3600/14000Hz（新默认第 4 段是 4k），保留旧频点更贴近原听感；
-                // 旧峰值段 Q 固定 1.0，架形段沿用新默认 0.707
-                val frequencies = EqualizerBands.normalizeFrequencies(listOf(60, 230, 910, 3600, 14000))
-                val qs = EqualizerBands.normalizeQs(listOf(0.707f, 1.0f, 1.0f, 1.0f, 0.707f))
-                // 旧低音增强是 0~1000 映射到 0~12dB，当时实际强度仅 3/1000（约 0.04dB），忽略
-                val presetId = "legacy_audio_effect"
-                val preset = EqualizerPreset(
-                    id = presetId,
-                    name = "原音效调节",
-                    gains = gains,
-                    frequencies = frequencies,
-                    qs = qs
-                )
-                val profile = EqualizerProfile(
-                    presetId = presetId,
-                    gains = gains,
-                    frequencies = frequencies,
-                    qs = qs
-                )
-                prefs[KEY_EQ_ENABLED] = true
-                prefs[KEY_EQ_CUSTOM_PRESETS] = EqualizerJson.encodeCustomPresets(listOf(preset))
-                prefs[KEY_EQ_PROFILES] = EqualizerJson.encodeProfilesPayload(profile, emptyMap())
-                migrated = true
-            }
-            prefs.remove(KEY_LEGACY_AUDIO_EFFECT_ENABLED)
-            prefs.remove(KEY_LEGACY_AUDIO_EFFECT_PRESET)
-            prefs.remove(KEY_LEGACY_AUDIO_EFFECT_BANDS)
-            prefs.remove(KEY_LEGACY_BASS_BOOST_STRENGTH)
+            prefs[KEY_AUDIO_EFFECT_ENABLED] = enabled
+            // 卸载通道不支持软件音效，开启音效时自动关掉，避免开关打开但没有效果
+            if (enabled) prefs[KEY_AUDIO_OFFLOAD] = false
         }
-        return migrated
+    }
+
+    // 预设与频段一起写入：切换预设时频段要保持一致，否则从预设回到自定义会拿到旧曲线
+    suspend fun saveAudioEffectPreset(preset: Int, bands: List<Int>) {
+        dataStore.edit { prefs ->
+            prefs[KEY_AUDIO_EFFECT_PRESET] = preset
+            prefs[KEY_AUDIO_EFFECT_BANDS] = AudioEffectSettings.formatBands(bands)
+        }
+    }
+
+    suspend fun saveBassBoostStrength(strength: Int) {
+        dataStore.edit { prefs ->
+            prefs[KEY_BASS_BOOST_STRENGTH] = strength
+        }
+    }
+
+    /**
+     * 回退到本地「音效调节」为唯一均衡器（2026-12-24）。
+     *
+     * 2.1.75 曾把旧曲线迁进上游五段均衡器：写入自定义预设「原音效调节」
+     * （id = legacy_audio_effect）并清掉旧键。这里做反向恢复：
+     * 旧键不存在且能找回那条预设时，写回旧键并关闭上游均衡器；旧键已存在时只关闭上游均衡器。
+     * 幂等，可重复执行。
+     */
+    suspend fun restoreLegacyAudioEffectFromEqualizer() {
+        dataStore.edit { prefs ->
+            // 上游均衡器不再作为入口与生效通道
+            if (prefs[KEY_EQ_ENABLED] == true) prefs[KEY_EQ_ENABLED] = false
+            if (prefs[KEY_AUDIO_EFFECT_ENABLED] != null) return@edit
+
+            val legacy = prefs[KEY_EQ_CUSTOM_PRESETS]
+                ?.let { EqualizerJson.decodeCustomPresetsOrNull(it) }
+                .orEmpty()
+                .firstOrNull { it.id == "legacy_audio_effect" }
+            if (legacy == null) {
+                prefs[KEY_AUDIO_EFFECT_ENABLED] = false
+                return@edit
+            }
+            // 新均衡器 gains 是 dB，旧系统频段增益是毫贝
+            val bands = legacy.gains.map { (it * 100f).roundToInt() }
+            val electronicPreset = AudioEffectSettings.PRESET_LABELS.indexOf("电子")
+            val isElectronic = electronicPreset >= 0 &&
+                bands == AudioEffectSettings.levelsForPreset(electronicPreset)
+            prefs[KEY_AUDIO_EFFECT_PRESET] = if (isElectronic) electronicPreset else AudioEffectSettings.PRESET_CUSTOM
+            prefs[KEY_AUDIO_EFFECT_BANDS] = AudioEffectSettings.formatBands(bands)
+            prefs[KEY_AUDIO_EFFECT_ENABLED] = true
+            // 开启软件音效时硬件卸载不能同时生效（与 saveAudioEffectEnabled 一致）
+            prefs[KEY_AUDIO_OFFLOAD] = false
+        }
     }
 
     // 外部音视频停止后自动恢复 Flow

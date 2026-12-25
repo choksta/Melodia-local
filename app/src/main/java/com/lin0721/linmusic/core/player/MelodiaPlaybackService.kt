@@ -210,6 +210,7 @@ class MelodiaPlaybackService : MediaSessionService() {
 
     private var player: Player? = null
     private var crossfadePlayer: CrossfadePlayer? = null
+    private var audioEffectController: AudioEffectController? = null
     // 局域网联动的远端会话播放器（lanlink）
     private var remoteSessionPlayer: RemoteSessionPlayer? = null
     private var dlnaSessionPlayer: DlnaSessionPlayer? = null
@@ -409,14 +410,18 @@ class MelodiaPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .setUsage(C.USAGE_MEDIA)
             .build()
+        // 音效控制器要在播放器之前建好：渲染器工厂要用它给每个音频 sink 造处理器
+        val effectController = AudioEffectController()
+        audioEffectController = effectController
+
         // USB 独占输出：设备插拔由它自己跟踪，拔出 DAC 时同样要暂停，避免改从扬声器外放
         val usbAudio = UsbAudioDeviceManager(this).also { manager ->
             manager.start()
             manager.onDeviceDetached = { crossfadePlayer?.pause() }
             this.usbAudio = manager
         }
-        // 渲染器工厂挂两样：输出层 TrackGain（音量平衡 + 五段均衡器）→ USB 独占
-        // 均衡器在 TrackGainAudioOutputProvider 里运行，处理解码后的浮点采样
+        // 渲染器工厂挂三样：输出层 TrackGain 音量平衡 → USB 独占 → sink 内 PCM 均衡器
+        // 音效跑在解码后的 PCM 上，不再依赖 audio session，也不需要预分配/固定 session
         // 两台播放器各持一份 gainState：交叉淡化时同时在跑，共用会把增益斜坡搅在一起
         val primaryGainState = TrackGainState(equalizerState = equalizerState)
         val secondaryGainState = TrackGainState(equalizerState = equalizerState)
@@ -428,7 +433,7 @@ class MelodiaPlaybackService : MediaSessionService() {
         // 系统广播 + 输出设备变化，再走 sessionPlayer.pause() 过同一套状态机
         val primaryPlayer = ExoPlayer.Builder(
             this,
-            MelodiaRenderersFactory(this, usbAudio, primaryGainState)
+            MelodiaRenderersFactory(this, usbAudio, primaryGainState) { effectController.newProcessor() }
         )
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(buildMelodiaLoadControl())
@@ -436,7 +441,7 @@ class MelodiaPlaybackService : MediaSessionService() {
             .build()
         val secondaryPlayer = ExoPlayer.Builder(
             this,
-            MelodiaRenderersFactory(this, usbAudio, secondaryGainState)
+            MelodiaRenderersFactory(this, usbAudio, secondaryGainState) { effectController.newProcessor() }
         )
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(buildMelodiaLoadControl())
@@ -517,10 +522,22 @@ class MelodiaPlaybackService : MediaSessionService() {
             }.distinctUntilChanged().collect { enabled ->
                 primaryPlayer.setAudioOffloadEnabled(enabled)
                 secondaryPlayer.setAudioOffloadEnabled(enabled)
-                // 卸载通道直达硬件，软件均衡器插不进去；均衡器开启时上面的 eqEnabled 已把卸载关掉
+                // 卸载通道直达硬件，软件音效插不进去（设置页已保证「开音效就关卸载」）
             }
         }
 
+        serviceScope.launch {
+            combine(
+                settingsPreferences.audioEffectEnabled,
+                settingsPreferences.audioEffectPreset,
+                settingsPreferences.audioEffectBands,
+                settingsPreferences.bassBoostStrength
+            ) { effectEnabled, preset, bands, bassStrength ->
+                AudioEffectState(effectEnabled, preset, bands, bassStrength)
+            }.distinctUntilChanged().collect { state ->
+                effectController.update(state.enabled, state.preset, state.bands, state.bassStrength)
+            }
+        }
         val refreshActiveDevice = {
             val (key, name) = resolveCurrentEqualizerDevice(
                 audioManager = audioManager,
@@ -1011,6 +1028,8 @@ class MelodiaPlaybackService : MediaSessionService() {
             release()
             mediaSession = null
         }
+        // 音效控制器本身没有要释放的资源（均衡器随音频 sink 一起销毁），置空即可
+        audioEffectController = null
         remoteSessionPlayer?.release()
         remoteSessionPlayer = null
         dlnaSessionPlayer?.release()
@@ -1667,6 +1686,14 @@ private fun ExoPlayer.setAudioOffloadEnabled(enabled: Boolean) {
         .setAudioOffloadPreferences(AudioOffloadPreferences.Builder().setAudioOffloadMode(mode).build())
         .build()
 }
+
+// 音效设置四元组：combine 后先做结构比较再下发，避免无关的设置变更反复重写频段
+private data class AudioEffectState(
+    val enabled: Boolean,
+    val preset: Int,
+    val bands: List<Int>,
+    val bassStrength: Int
+)
 
 // 本地默认 1s 才续载，卸载休眠时播放线程常错过这个窗口导致周期性欠载卡顿；下限拉到与上限一致，任何一次唤醒都会补满
 @OptIn(UnstableApi::class)

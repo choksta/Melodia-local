@@ -251,7 +251,6 @@ fun MelodiaNavHost(
                 is Screen.Settings -> {
                     com.lin0721.linmusic.feature.settings.ui.SettingsScreen(
                         onBack = onBack,
-                        onOpenEqualizer = { onNavigateToScreen(Screen.Equalizer) },
                         onOpenAiGuideSettings = { onNavigateToScreen(Screen.AiGuideSettings) }
                     )
                 }

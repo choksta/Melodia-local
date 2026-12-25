@@ -107,6 +107,8 @@ fun SongMoreOptionsSheet(
     onCollectClick: () -> Unit,
     onShareClick: () -> Unit,
     onDownloadClick: () -> Unit,
+    // 音效属于听感层面的调整，放在播放页手边比藏在设置两级菜单里合适（本地定制）
+    onAudioEffectClick: () -> Unit,
     onDefaultDownloadClick: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onListenTogetherClick: () -> Unit = {},
@@ -559,6 +561,19 @@ fun SongMoreOptionsSheet(
                             sheetState.hide()
                             onDismiss()
                             onShowTimerClick()
+                        }
+                    }
+                )
+
+                // 10. 音效调节
+                OptionRow(
+                    icon = MelodiaIcons.Tune,
+                    text = "音效调节",
+                    onClick = {
+                        scope.launch {
+                            sheetState.hide()
+                            onDismiss()
+                            onAudioEffectClick()
                         }
                     }
                 )

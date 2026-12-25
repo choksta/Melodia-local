@@ -36,7 +36,7 @@ python .github/scripts/publish_local.py v2.1.NN               # 构建+门禁+�
 
 ## 技术栈与目录
 
-Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（五段参量均衡器在 TrackGain 输出层）；Koin；Retrofit。
+Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（自研 PCM 均衡器注入 AudioProcessor）；Koin；Retrofit。
 `app/` Android UI，`shared/` 跨平台核心，`desktopApp/` 桌面端（不维护），`plugin-api/` 与 `site/` 为插件与官网。
 
 ## 性能基线（2026-12-23，2.1.76 / fe082c2f）
