@@ -44,6 +44,7 @@ import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.platform.BrowsablePlatforms
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.sizedCoverUrl
 import com.lin0721.linmusic.desktop.ui.home.CardTile
 import com.lin0721.linmusic.desktop.ui.home.CardWidth
@@ -241,7 +242,7 @@ fun PlaylistCategoryPage(
             val shouldLoadMore by remember(s) {
                 derivedStateOf {
                     val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    s.hasMore && !s.isLoadingMore &&
+                    s.hasMore && !s.isLoadingMore && s.loadMoreError == null &&
                         lastVisible >= gridState.layoutInfo.totalItemsCount - CATEGORY_LOAD_MORE_THRESHOLD
                 }
             }
@@ -268,6 +269,11 @@ fun PlaylistCategoryPage(
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = DesktopColors.Accent)
                             }
+                        }
+                    }
+                    s.loadMoreError?.let { message ->
+                        item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                            LoadMoreError(message, viewModel::loadMore)
                         }
                     }
                 }

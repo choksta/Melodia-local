@@ -30,9 +30,6 @@ data class DownloadTrackInfo(
     // 网易云盘文件 id，非空时按云盘原文件下载，不区分音质
     val cloudFileId: Long? = null
 ) {
-    val downloadUrlSongId: Long
-        get() = cloudFileId ?: songId
-
     val effectiveTrackId: TrackId
         get() = trackId ?: TrackId.netease(songId.coerceAtLeast(0L))
 

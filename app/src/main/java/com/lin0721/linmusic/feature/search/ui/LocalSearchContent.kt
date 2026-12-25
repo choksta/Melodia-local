@@ -130,7 +130,8 @@ internal fun LocalSearchResultsContent(
                         durationText = matchedTrack?.durationMs?.takeIf { it > 0 }?.let(::formatTime),
                         copyArtist = displayArtist,
                         qualitySongId = matchedTrack?.songId,
-                        localQualityLevel = matchedTrack?.qualityLevel
+                        localQualityLevel = matchedTrack?.qualityLevel,
+                        checkAvailability = false
                     ),
                     isActive = matchedTrack != null && currentTrackId == matchedTrack.queueSongId.toString(),
                     isPlaying = isPlaying,

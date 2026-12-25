@@ -5,6 +5,7 @@ import com.lin0721.linmusic.desktop.ui.plugin.DesktopPluginPageUi
 import com.lin0721.linmusic.core.plugin.PluginCardContext
 import com.lin0721.linmusic.core.plugin.LocalPluginCards
 import com.lin0721.linmusic.core.plugin.LocalPluginCommands
+import com.lin0721.linmusic.core.songavailability.LocalSongAvailabilityCache
 import com.lin0721.linmusic.core.songquality.LocalDownloadedQualities
 import com.lin0721.linmusic.core.songquality.LocalSongQualityCache
 import com.lin0721.linmusic.desktop.ui.plugin.PluginConfirmDialog
@@ -19,10 +20,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -56,6 +60,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowScope
 import androidx.compose.ui.window.WindowState
@@ -80,7 +85,12 @@ import com.lin0721.linmusic.core.ui.theme.LocalCoverColorMemory
 import com.lin0721.linmusic.core.ui.theme.skinBackdropRoot
 import com.lin0721.linmusic.desktop.player.AudioOutputControl
 import com.lin0721.linmusic.desktop.player.RoutingDesktopPlaybackController
+import com.lin0721.linmusic.desktop.player.decrypt.DesktopEncryptedAudioComponentManager
+import com.lin0721.linmusic.desktop.player.decrypt.EncryptedAudioComponentState
+import com.lin0721.linmusic.desktop.player.decrypt.formatEncryptedComponentSize
 import com.lin0721.linmusic.desktop.ui.components.CoverPreviewOverlay
+import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
+import com.lin0721.linmusic.desktop.ui.components.DialogButton
 import com.lin0721.linmusic.desktop.ui.components.LocalWindowEffects
 import com.lin0721.linmusic.desktop.ui.components.readTextFromClipboard
 import com.lin0721.linmusic.desktop.ui.components.registerClipboardCopyObserver
@@ -176,7 +186,6 @@ fun WindowScope.MelodiaDesktopApp(
         }
     }
     val browsePlatform by deps.homeViewModel.browsePlatform.collectAsState()
-    val downloadLevel by deps.settingsPreferences.wifiQuality.collectAsState(initial = "standard")
     val defaultPlaylistPrivate by deps.settingsPreferences.defaultPlaylistPrivate.collectAsState(initial = false)
     val hasNowPlaying by remember(controller) {
         controller.nowPlaying.map { it != null }.distinctUntilChanged()
@@ -215,7 +224,9 @@ fun WindowScope.MelodiaDesktopApp(
         deps.sessionMonitor.expiredNotices.collect { notice ->
             val common = AppI18n.current.common
             val nextProfile = notice.nextProfile
-            if (nextProfile != null) {
+            if (!notice.wasActive) {
+                state.showMessage(common.accountExpiredRemoved(notice.expiredProfile.nickname))
+            } else if (nextProfile != null) {
                 state.showMessage(common.accountExpiredSwitched(nextProfile.nickname))
             } else {
                 state.showMessage(common.accountExpiredRelogin)
@@ -228,7 +239,14 @@ fun WindowScope.MelodiaDesktopApp(
             val platform = notice.platform
             if (platform == MusicPlatform.KUGOU || platform == MusicPlatform.QQ) {
                 val nextAccount = notice.nextAccount
-                if (nextAccount != null) {
+                if (!notice.wasActive) {
+                    val expired = notice.expiredAccount
+                    state.showMessage(
+                        AppI18n.current.common.accountExpiredRemoved(
+                            expired.nickname.ifBlank { expired.effectivePlatformUid }
+                        )
+                    )
+                } else if (nextAccount != null) {
                     val nextName = nextAccount.nickname.ifBlank { nextAccount.effectivePlatformUid }
                     state.showMessage(PlatformMessages.sessionExpiredSwitchedToast(platform, nextName))
                 } else {
@@ -282,7 +300,6 @@ fun WindowScope.MelodiaDesktopApp(
         state = state,
         deps = deps,
         isLoggedIn = userProfile != null,
-        downloadLevel = downloadLevel,
         defaultPlaylistPrivate = defaultPlaylistPrivate,
         isKugouLoggedIn = kugouAccount != null,
         isKugouEnabled = isKugouEnabled,
@@ -332,6 +349,7 @@ fun WindowScope.MelodiaDesktopApp(
         LocalPluginCards provides pluginCards,
         LocalPluginCommands provides deps.pluginCommands,
         LocalSongQualityCache provides deps.songQuality,
+        LocalSongAvailabilityCache provides deps.songAvailability,
         LocalDownloadedQualities provides deps.downloadedQualities,
         LocalListenTogetherViewModel provides deps.listenTogether,
         LocalCoverColorMemory provides deps.coverColorMemory,
@@ -561,6 +579,7 @@ fun WindowScope.MelodiaDesktopApp(
     }
 
     DesktopUpdateDialogHost(state, deps)
+    DesktopDecryptInstallDialogHost(deps, appScope)
     DesktopLoginDialogsHost(state, deps, appScope)
 }
 
@@ -804,6 +823,132 @@ private fun DesktopUpdateDialogHost(state: DesktopAppState, deps: DesktopAppDepe
             onIgnore = deps.updateChecker::ignoreCurrentVersion,
             onMessage = state::showMessage
         )
+    }
+}
+
+@Composable
+private fun DesktopDecryptInstallDialogHost(deps: DesktopAppDependencies, appScope: CoroutineScope) {
+    val manager = remember {
+        runCatching {
+            KoinPlatform.getKoin().getOrNull<DesktopEncryptedAudioComponentManager>()
+        }.getOrNull()
+    } ?: return
+    val prompt by deps.playbackController.decryptInstallPrompt.collectAsState()
+    val currentPrompt = prompt ?: return
+    val componentState by manager.state.collectAsState()
+    val catalogInfo by manager.catalogInfo.collectAsState()
+    var downloadJob by remember(currentPrompt) { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(currentPrompt, manager) {
+        if (manager.isPlatformSupported && catalogInfo.remoteSizeBytes == null && !catalogInfo.checking) {
+            manager.refreshCatalog()
+        }
+    }
+
+    val isDownloading = componentState is EncryptedAudioComponentState.Downloading
+    val sizeText = catalogInfo.remoteSizeBytes?.takeIf { it > 0L }?.let(::formatEncryptedComponentSize)
+    val errorText = (componentState as? EncryptedAudioComponentState.Failed)?.reason
+    val startDownload: () -> Unit = {
+        if (!isDownloading && manager.isPlatformSupported && downloadJob?.isActive != true) {
+            downloadJob = appScope.launch {
+                try {
+                    if (manager.installOrUpdate()) {
+                        deps.playbackController.replayAfterDecryptInstall()
+                    }
+                } finally {
+                    downloadJob = null
+                }
+            }
+        }
+    }
+
+    // 弹窗打开即自动触发一次下载，避免重组重复启动；不支持的平台按取消处理
+    LaunchedEffect(currentPrompt) {
+        if (manager.isPlatformSupported) {
+            startDownload()
+        } else {
+            deps.playbackController.dismissDecryptInstallPrompt()
+        }
+    }
+    if (!manager.isPlatformSupported) return
+
+    DesktopDialog(
+        title = S.common.decryptDialogTitle,
+        onDismiss = {
+            if (!isDownloading) {
+                downloadJob?.cancel()
+                downloadJob = null
+                deps.playbackController.dismissDecryptInstallPrompt()
+            }
+        },
+        actions = {
+            DialogButton(
+                text = S.common.cancel,
+                onClick = {
+                    downloadJob?.cancel()
+                    downloadJob = null
+                    deps.playbackController.dismissDecryptInstallPrompt()
+                }
+            )
+            if (errorText != null) {
+                DialogButton(
+                    text = S.desktop.encryptedAudioRetryButton,
+                    primary = true,
+                    enabled = manager.isPlatformSupported,
+                    onClick = startDownload
+                )
+            }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = S.common.decryptDialogMessage(sizeText),
+                color = DesktopColors.TextGray,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+            when (val current = componentState) {
+                is EncryptedAudioComponentState.Downloading -> {
+                    val progress = current.progress
+                    val downloaded = formatEncryptedComponentSize(current.downloadedBytes)
+                    if (progress != null && current.totalBytes > 0L) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = S.desktop.encryptedAudioDownloading(
+                                (progress * 100).toInt(),
+                                downloaded,
+                                formatEncryptedComponentSize(current.totalBytes)
+                            ),
+                            color = DesktopColors.TextGray,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = if (current.downloadedBytes > 0L) {
+                                S.desktop.encryptedAudioDownloadingIndeterminate(downloaded)
+                            } else {
+                                S.common.ffmpegConnecting
+                            },
+                            color = DesktopColors.TextGray,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                is EncryptedAudioComponentState.Failed -> {
+                    Text(
+                        text = current.reason,
+                        color = DesktopColors.Error,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+                else -> Unit
+            }
+        }
     }
 }
 

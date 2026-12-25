@@ -75,6 +75,7 @@ import com.lin0721.linmusic.core.preferences.NotificationButtonSetting
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.songlike.SongLikeRepository
 import com.lin0721.linmusic.core.widget.WidgetUpdateCoordinator
+import com.lin0721.linmusic.feature.recognition.service.ProjectionConsentActivity
 import com.google.common.util.concurrent.FutureCallback
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -110,6 +111,7 @@ private const val ACTION_SEEK_FORWARD_15 = "ACTION_SEEK_FORWARD_15"
 private const val ACTION_TOGGLE_HEART_MODE = "ACTION_TOGGLE_HEART_MODE"
 private const val REQUEST_CODE_SLEEP_TIMER = 1003
 private const val SEEK_STEP_SECONDS = 15L
+private const val REMOTE_SHUTDOWN_TIMEOUT_MS = 800L
 private const val ACTION_PREPARE_FOREGROUND = "com.lin0721.linmusic.action.PREPARE_FOREGROUND"
 private const val ACTION_STOP_PENDING_FOREGROUND = "com.lin0721.linmusic.action.STOP_PENDING_FOREGROUND"
 private const val ACTION_ENSURE_LANLINK_KEEPALIVE = "com.lin0721.linmusic.action.ENSURE_LANLINK_KEEPALIVE"
@@ -199,6 +201,7 @@ class MelodiaPlaybackService : MediaSessionService() {
     private var isPodcast = false
     private var currentPlayMode = PlayMode.LIST_LOOP
     private var isPendingForegroundActive = false
+    private var isShuttingDown = false
     private var isLanLinkKeepaliveEnabled = true
     private var isKeepaliveForegroundActive = false
     private var currentKeepalivePeerName: String? = null
@@ -287,6 +290,9 @@ class MelodiaPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         AppLogger.i(TAG, "Service onCreate instanceId=${System.identityHashCode(this)}")
+
+        // 上次退出时互联客户端已停，进程仍存活时需重新启动
+        lanLinkClient.start()
 
         ensureNotificationChannel()
         setMediaNotificationProvider(MelodiaNotificationProvider())
@@ -815,15 +821,10 @@ class MelodiaPlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val keepAlive = shouldKeepServiceOnTaskRemoved(
-            mediaPlaybackForegroundActive = isMediaPlaybackForegroundActive(),
-            keepaliveEnabled = isLanLinkKeepaliveEnabled,
-            lanLinkEnabled = lanLinkClient.enabled.value,
-            hasConnectedPeer = lanLinkClient.connectedDevice.value != null,
-            hasPairedDevices = lanLinkClient.pairedDevices.value.isNotEmpty()
-        )
-        if (keepAlive) return
-        super.onTaskRemoved(rootIntent)
+        // 录屏授权跳板页有独立任务，它被移除不代表用户划掉应用
+        if (rootIntent?.component?.className == ProjectionConsentActivity::class.java.name) return
+        AppLogger.i(TAG, "应用卡片被划掉，停止播放并退出服务")
+        shutdownPlayback()
     }
 
     // 系统「继续播放」卡片只取元数据，不需要播放地址
@@ -1271,14 +1272,25 @@ class MelodiaPlaybackService : MediaSessionService() {
     }
 
     private fun closeAppFromNotification() {
-        serviceScope.launch {
-            runCatching {
-                withTimeoutOrNull(800L) {
-                    lanLinkClient.shutdownWithBye("user_close_app")
-                }
+        shutdownPlayback {
+            getSystemService(ActivityManager::class.java)?.appTasks?.forEach { task ->
+                runCatching { task.finishAndRemoveTask() }
             }
-            playerManager.pause()
-            crossfadePlayer?.pause()
+        }
+    }
+
+    private fun shutdownPlayback(beforeStop: () -> Unit = {}) {
+        if (isShuttingDown) return
+        isShuttingDown = true
+        playerManager.pause()
+        crossfadePlayer?.pause()
+        // 投屏停止与互联告别是阻塞网络调用，放到独立作用域，超时后不再等待
+        val remoteShutdown = CoroutineScope(Dispatchers.IO).launch {
+            launch { runCatching { dlnaCastManager.stopCasting() } }
+            launch { runCatching { lanLinkClient.shutdownWithBye("user_close_app") } }
+        }
+        serviceScope.launch {
+            withTimeoutOrNull(REMOTE_SHUTDOWN_TIMEOUT_MS) { remoteShutdown.join() }
             playerManager.saveStateNowAndDisconnect()
             playerManager.release()
             crossfadePlayer?.stop()
@@ -1289,10 +1301,10 @@ class MelodiaPlaybackService : MediaSessionService() {
             val manager = getSystemService(NotificationManager::class.java)
             manager?.cancel(CONNECTED_NOTIFICATION_ID)
             manager?.cancel(NOTIFICATION_ID)
-            getSystemService(ActivityManager::class.java)?.appTasks?.forEach { task ->
-                runCatching { task.finishAndRemoveTask() }
-            }
+            beforeStop()
             stopSelf()
+            // 外部控制器仍绑定时实例不会销毁，需允许再次退出
+            isShuttingDown = false
         }
     }
 

@@ -17,6 +17,7 @@ import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackMode
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackModeState
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackModeStore
 import com.lin0721.linmusic.core.log.AppLogger
+import com.lin0721.linmusic.core.model.PlatformQualityOptions
 import com.lin0721.linmusic.core.player.AudioEffectSettings
 import com.lin0721.linmusic.core.player.CrossfadePolicy
 import com.lin0721.linmusic.core.player.PersonalFmMode
@@ -65,14 +66,21 @@ class SettingsPreferences(
 ) : LanLinkPlaybackModeStore {
 
     companion object {
-        // Wi-Fi 播放音质 KEY，默认 "lossless"
+        // 旧全局音质键仅作首次迁移回退，不再写入
         private val KEY_WIFI_QUALITY = stringPreferencesKey("wifi_quality")
-        // 移动网络播放音质 KEY，默认 "standard"
         private val KEY_MOBILE_QUALITY = stringPreferencesKey("mobile_quality")
         // 播客专属记忆倍速，默认 1.0x
         private val KEY_PODCAST_SPEED = floatPreferencesKey("podcast_speed")
-        // 默认下载音质 KEY，默认 "lossless"
         private val KEY_DOWNLOAD_QUALITY = stringPreferencesKey("download_quality")
+
+        private fun wifiQualityKeyFor(platform: MusicPlatform) =
+            stringPreferencesKey("wifi_quality_${PlatformQualityOptions.normalizePlatform(platform).key}")
+
+        private fun mobileQualityKeyFor(platform: MusicPlatform) =
+            stringPreferencesKey("mobile_quality_${PlatformQualityOptions.normalizePlatform(platform).key}")
+
+        private fun downloadQualityKeyFor(platform: MusicPlatform) =
+            stringPreferencesKey("download_quality_${PlatformQualityOptions.normalizePlatform(platform).key}")
         // 下载前是否每次弹出音质选择，默认 true（保持原有询问行为）
         private val KEY_ASK_DOWNLOAD_QUALITY = booleanPreferencesKey("ask_download_quality")
         // 所选下载音质不可用时，是否自动匹配可用最高音质下载，默认 false（保持原有高音质校验/换源行为）
@@ -328,6 +336,8 @@ class SettingsPreferences(
         private val KEY_KUGOU_CLIENT_MODE = stringPreferencesKey("kugou_client_mode")
         // QQ 音乐平台启用开关（默认关闭）
         private val KEY_QQ_PLATFORM_ENABLED = booleanPreferencesKey("qq_platform_enabled")
+        // 是否不再弹窗提示下载加密音频解码组件，默认 false
+        private val KEY_DECRYPT_COMPONENT_PROMPT_SUPPRESSED = booleanPreferencesKey("decrypt_component_prompt_suppressed")
         // 分享图片时是否附带歌曲链接，默认 false
         private val KEY_SHARE_IMAGE_WITH_LINK = booleanPreferencesKey("share_image_with_link")
         // 应用语言偏好，默认跟随系统
@@ -337,25 +347,37 @@ class SettingsPreferences(
             stringPreferencesKey(if (uid != null) "personal_fm_mode_$uid" else "personal_fm_mode_anon")
     }
 
-    // Wi-Fi 音质设置 Flow
-    val wifiQuality: Flow<String> = dataStore.data.map { prefs ->
-        prefs[KEY_WIFI_QUALITY] ?: "lossless"
+    fun wifiQuality(platform: MusicPlatform): Flow<String> {
+        val target = PlatformQualityOptions.normalizePlatform(platform)
+        val key = wifiQualityKeyFor(target)
+        return dataStore.data.map { prefs ->
+            val raw = prefs[key] ?: prefs[KEY_WIFI_QUALITY]
+            PlatformQualityOptions.normalize(target, raw, PlatformQualityOptions.DEFAULT_WIFI_QUALITY)
+        }.distinctUntilChanged()
     }
 
-    suspend fun saveWifiQuality(quality: String) {
+    suspend fun saveWifiQuality(platform: MusicPlatform, quality: String) {
+        val target = PlatformQualityOptions.normalizePlatform(platform)
+        val normalized = PlatformQualityOptions.normalize(target, quality, PlatformQualityOptions.DEFAULT_WIFI_QUALITY)
         dataStore.edit { prefs ->
-            prefs[KEY_WIFI_QUALITY] = quality
+            prefs[wifiQualityKeyFor(target)] = normalized
         }
     }
 
-    // 移动网络音质设置 Flow
-    val mobileQuality: Flow<String> = dataStore.data.map { prefs ->
-        prefs[KEY_MOBILE_QUALITY] ?: "standard"
+    fun mobileQuality(platform: MusicPlatform): Flow<String> {
+        val target = PlatformQualityOptions.normalizePlatform(platform)
+        val key = mobileQualityKeyFor(target)
+        return dataStore.data.map { prefs ->
+            val raw = prefs[key] ?: prefs[KEY_MOBILE_QUALITY]
+            PlatformQualityOptions.normalize(target, raw, PlatformQualityOptions.DEFAULT_MOBILE_QUALITY)
+        }.distinctUntilChanged()
     }
 
-    suspend fun saveMobileQuality(quality: String) {
+    suspend fun saveMobileQuality(platform: MusicPlatform, quality: String) {
+        val target = PlatformQualityOptions.normalizePlatform(platform)
+        val normalized = PlatformQualityOptions.normalize(target, quality, PlatformQualityOptions.DEFAULT_MOBILE_QUALITY)
         dataStore.edit { prefs ->
-            prefs[KEY_MOBILE_QUALITY] = quality
+            prefs[mobileQualityKeyFor(target)] = normalized
         }
     }
 
@@ -371,14 +393,20 @@ class SettingsPreferences(
         }
     }
 
-    // 默认下载音质设置 Flow
-    val downloadQuality: Flow<String> = dataStore.data.map { prefs ->
-        prefs[KEY_DOWNLOAD_QUALITY] ?: "lossless"
-    }.distinctUntilChanged()
+    fun downloadQuality(platform: MusicPlatform): Flow<String> {
+        val target = PlatformQualityOptions.normalizePlatform(platform)
+        val key = downloadQualityKeyFor(target)
+        return dataStore.data.map { prefs ->
+            val raw = prefs[key] ?: prefs[KEY_DOWNLOAD_QUALITY]
+            PlatformQualityOptions.normalize(target, raw, PlatformQualityOptions.DEFAULT_DOWNLOAD_QUALITY)
+        }.distinctUntilChanged()
+    }
 
-    suspend fun saveDownloadQuality(quality: String) {
+    suspend fun saveDownloadQuality(platform: MusicPlatform, quality: String) {
+        val target = PlatformQualityOptions.normalizePlatform(platform)
+        val normalized = PlatformQualityOptions.normalize(target, quality, PlatformQualityOptions.DEFAULT_DOWNLOAD_QUALITY)
         dataStore.edit { prefs ->
-            prefs[KEY_DOWNLOAD_QUALITY] = quality
+            prefs[downloadQualityKeyFor(target)] = normalized
         }
     }
 
@@ -1742,6 +1770,17 @@ class SettingsPreferences(
         }
         if (!enabled) {
             SongCollectDelegate.clearPlatformCache(MusicPlatform.QQ)
+        }
+    }
+
+    // 是否不再弹窗提示下载加密音频解码组件，默认 false
+    val decryptComponentPromptSuppressed: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_DECRYPT_COMPONENT_PROMPT_SUPPRESSED] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun setDecryptComponentPromptSuppressed(suppressed: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DECRYPT_COMPONENT_PROMPT_SUPPRESSED] = suppressed
         }
     }
 

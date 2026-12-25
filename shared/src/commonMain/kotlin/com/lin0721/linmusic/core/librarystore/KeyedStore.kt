@@ -35,6 +35,8 @@ private data class DiskEnvelope<V>(
 class KeyedStore<K : Any, V : Any>(
     private val serializer: KSerializer<V>,
     private val diskKey: (K) -> String,
+    // 数据所属账号的缓存目录
+    private val diskScope: suspend (K) -> String,
     private val fetcher: suspend (K) -> Result<V>,
     private val merge: (old: V, new: V) -> V = { _, new -> new },
     private val metadataCache: MetadataCache? = null,
@@ -533,10 +535,12 @@ class KeyedStore<K : Any, V : Any>(
         var job: Job? = null
         job = scope.launch(ioDispatcher) {
             try {
+                // 先定目录再等去抖，等待期间切换账号也不会写进新账号目录
+                val cacheScope = diskScope(key)
                 if (diskWriteDebounceMs > 0L) delay(diskWriteDebounceMs)
                 val stillValid = synchronized(stateLock) { epoch == writeEpoch }
                 if (!stillValid) return@launch
-                cache.write(diskKey(key), envelopeSerializer, DiskEnvelope(data, fetchedAt))
+                cache.write(diskKey(key), envelopeSerializer, DiskEnvelope(data, fetchedAt), scope = cacheScope)
             } finally {
                 synchronized(stateLock) {
                     if (diskWriteJobs[key] === job) {
@@ -551,7 +555,7 @@ class KeyedStore<K : Any, V : Any>(
     private suspend fun readDiskIfAvailable(key: K): DiskEnvelope<V>? {
         val cache = metadataCache ?: return null
         return withContext(ioDispatcher) {
-            cache.read(diskKey(key), envelopeSerializer)
+            cache.read(diskKey(key), envelopeSerializer, scope = diskScope(key))
         }
     }
 

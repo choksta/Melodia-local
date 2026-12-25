@@ -3,6 +3,7 @@ package com.lin0721.linmusic.core.librarystore
 import com.lin0721.linmusic.core.cache.MetadataCache
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.network.OnlineStateProvider
+import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.PlatformCapabilities
 import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformCloudRouter
@@ -102,6 +103,7 @@ class CloudStore(
         serializer = CloudContent.serializer(),
         // v2：CloudSong 新增歌手、专辑 id，旧缓存的分页尾部刷新不到，换键弃用
         diskKey = { key -> "cloud_v2_${key.diskSuffix}" },
+        diskScope = { key -> accountCacheScope(key.platform, AccountId.parseOrNull(key.accountKey)) },
         fetcher = ::fetchCloud,
         merge = ::mergeCloudContent,
         metadataCache = metadataCache,

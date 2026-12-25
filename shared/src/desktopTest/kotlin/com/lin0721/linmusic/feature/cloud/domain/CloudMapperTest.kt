@@ -25,24 +25,24 @@ class CloudMapperTest {
     }
 
     @Test
-    fun matchedQueueItemFetchesUrlByCloudId() {
+    fun matchedQueueItemKeepsBothIds() {
         val item = CloudSongItem(songId = 900, matchType = "matched", simpleSong = CloudSimpleSong(id = 186016)).toDomain(0).toQueueItem()
         assertEquals(186016L, item.songId)
-        assertEquals(900L, item.playbackUrlSongId)
+        assertEquals(900L, item.cloudFileId)
     }
 
     @Test
-    fun matchedDownloadFetchesUrlByCloudId() {
+    fun matchedDownloadKeepsBothIds() {
         val info = CloudSongItem(songId = 900, matchType = "matched", simpleSong = CloudSimpleSong(id = 186016)).toDomain(0).toDownloadTrackInfo()
         assertEquals(186016L, info.songId)
-        assertEquals(900L, info.downloadUrlSongId)
+        assertEquals(900L, info.cloudFileId)
     }
 
     @Test
-    fun unmatchedQueueItemFetchesUrlByCloudId() {
+    fun unmatchedQueueItemUsesCloudId() {
         val item = CloudSongItem(songId = 900, matchType = "unmatched").toDomain(0).toQueueItem()
+        assertEquals(900L, item.songId)
         assertEquals(900L, item.cloudFileId)
-        assertEquals(900L, item.playbackUrlSongId)
     }
 
     @Test

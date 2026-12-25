@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
 import java.text.Collator
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
@@ -70,7 +72,7 @@ class LocalLibraryRepository(
     private val jsonImporter: DesktopJsonImporter,
     private val matchService: LocalMatchService,
     private val scanner: LocalScanner,
-    downloadPreferences: DesktopDownloadPreferences,
+    private val downloadPreferences: DesktopDownloadPreferences,
     private val onlineState: OnlineStateProvider,
     private val scope: CoroutineScope,
     private val legacyJsonFile: File? = null,
@@ -102,13 +104,13 @@ class LocalLibraryRepository(
         .catch { reportDbFailure(it); emit(emptyList()) }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    private val sharedPlaylistsFlow: StateFlow<List<SharedLocalPlaylist>> = sharedPlaylists.observePlaylists()
+    val playlists: StateFlow<List<SharedLocalPlaylist>> = sharedPlaylists.observePlaylists()
         .catch { reportDbFailure(it); emit(emptyList()) }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val data: StateFlow<LocalLibraryData> = combine(
         sharedTracksFlow,
-        sharedPlaylistsFlow,
+        playlists,
         sharedLibrary.scanFilter,
         _builtinStates
     ) { tracks, playlists, filter, builtins ->
@@ -122,7 +124,7 @@ class LocalLibraryRepository(
 
     private val view: StateFlow<LibraryView> = combine(
         sharedTracksFlow,
-        sharedPlaylistsFlow,
+        playlists,
         records,
         _builtinStates
     ) { tracks, playlists, downloadRecords, builtins ->
@@ -303,6 +305,70 @@ class LocalLibraryRepository(
         }
     }
 
+    // 返回 true 表示已移出，false 表示已加入
+    suspend fun togglePlaylistMembership(playlist: SharedLocalPlaylist, path: String): Result<Boolean> =
+        writeResult("修改本地歌单失败") {
+            val existing = playlist.trackAt(path)
+            if (existing != null) {
+                sharedPlaylists.removeTrack(playlist.id, existing.location)
+            } else {
+                val location = normalizePath(path)
+                ensureIndexed(location)
+                sharedPlaylists.addTracks(playlist.id, listOf(location))
+            }
+            existing != null
+        }
+
+    suspend fun createPlaylistWithTrack(name: String, path: String): Result<Unit> =
+        writeResult("新建本地歌单失败") {
+            val location = normalizePath(path)
+            // 先确认能入库再建歌单，避免失败后留下空歌单
+            ensureIndexed(location)
+            sharedPlaylists.addTracks(createPlaylist(name), listOf(location))
+        }
+
+    // 歌单条目外键指向曲库，未入库的下载歌曲要先补扫
+    private suspend fun ensureIndexed(location: String) {
+        if (trackDao.getByLocation(location) != null) return
+        indexPaths(listOf(location))
+        checkNotNull(trackDao.getByLocation(location)) { "歌曲无法入库 $location" }
+    }
+
+    private suspend fun <T> writeResult(failureLog: String, block: suspend () -> T): Result<T> = try {
+        ready.await()
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLogger.e(TAG, failureLog, e)
+        Result.failure(e)
+    }
+
+    // 文件删掉（或本就不存在）才清理记录；中途离开页面也要清理完
+    suspend fun deleteTrackFile(path: String): Boolean = withContext(ioDispatcher + NonCancellable) {
+        ready.await()
+        val location = normalizePath(path)
+        val file = File(location)
+        val deleted = runCatching {
+            check(!file.isDirectory) { "目标是目录" }
+            Files.deleteIfExists(file.toPath())
+        }.onFailure { AppLogger.w(TAG, "删除本地文件失败 $location", it) }.isSuccess
+        if (!deleted) return@withContext false
+        runCatching {
+            downloadPreferences.removeRecords { samePath(normalizePath(it.mediaStoreUri), location) }
+        }.onFailure { AppLogger.w(TAG, "清理下载记录失败 $location", it) }
+        guardDb { trackDao.deleteByLocations(listOf(location)) }
+        // 进行中的扫描可能把旧条目写回，扫完再清一次
+        if (scanMutex.isLocked) {
+            scope.launch {
+                scanMutex.withLock {
+                    if (!file.exists()) guardDb { trackDao.deleteByLocations(listOf(location)) }
+                }
+            }
+        }
+        true
+    }
+
     fun isLiked(path: String, liked: Set<String> = likedLocations.value): Boolean = normalizePath(path) in liked
 
     suspend fun ensureLikedPlaylist(): Long {
@@ -348,30 +414,32 @@ class LocalLibraryRepository(
 
     fun refreshPaths(paths: List<String>) {
         if (paths.isEmpty()) return
-        scope.launch {
-            ready.await()
-            val normalized = paths.map(::normalizePath).distinctBy { it.lowercase() }
-            val existingByLoc = guardDb { trackDao.getAll() }?.associateBy { it.location.lowercase() } ?: return@launch
-            val downloads = records.value.associateBy { normalizePath(it.mediaStoreUri).lowercase() }
-            val items = withContext(ioDispatcher) {
-                normalized.mapNotNull { path ->
-                    if (!File(path).isFile) return@mapNotNull null
-                    ScanItem(path, existingByLoc[path.lowercase()]?.toDesktopTrack())
-                }
+        scope.launch { indexPaths(paths) }
+    }
+
+    private suspend fun indexPaths(paths: List<String>) {
+        ready.await()
+        val normalized = paths.map(::normalizePath).distinctBy { it.lowercase() }
+        val existingByLoc = guardDb { trackDao.getAll() }?.associateBy { it.location.lowercase() } ?: return
+        val downloads = records.value.associateBy { normalizePath(it.mediaStoreUri).lowercase() }
+        val items = withContext(ioDispatcher) {
+            normalized.mapNotNull { path ->
+                if (!File(path).isFile) return@mapNotNull null
+                ScanItem(path, existingByLoc[path.lowercase()]?.toDesktopTrack())
             }
-            if (items.isEmpty()) return@launch
-            val scanned = scanRunner.scan(items).tracks
-            val upserts = scanned.map { track ->
-                val dl = downloads[track.path.lowercase()]
-                track.toEntity(
-                    source = if (dl != null) LocalTrackSource.DOWNLOAD else LocalTrackSource.EXTERNAL,
-                    overrideSongId = dl?.songId ?: track.songId,
-                    overrideMatchState = if (dl != null) SharedMatchState.MANUAL else track.matchState.toShared()
-                )
-            }
-            if (upserts.isNotEmpty() && guardDb { trackDao.upsert(upserts) } == null) return@launch
-            if (onlineState.isOnline()) startAutoMatch()
         }
+        if (items.isEmpty()) return
+        val scanned = scanRunner.scan(items).tracks
+        val upserts = scanned.map { track ->
+            val dl = downloads[track.path.lowercase()]
+            track.toEntity(
+                source = if (dl != null) LocalTrackSource.DOWNLOAD else LocalTrackSource.EXTERNAL,
+                overrideSongId = dl?.songId ?: track.songId,
+                overrideMatchState = if (dl != null) SharedMatchState.MANUAL else track.matchState.toShared()
+            )
+        }
+        if (upserts.isNotEmpty() && guardDb { trackDao.upsert(upserts) } == null) return
+        if (onlineState.isOnline()) startAutoMatch()
     }
 
     private suspend fun scanAll() {
@@ -522,6 +590,11 @@ class LocalLibraryRepository(
             }
         }
     }
+}
+
+internal fun SharedLocalPlaylist.trackAt(path: String): SharedLocalTrack? {
+    val location = normalizePath(path)
+    return tracks.firstOrNull { samePath(it.location, location) }
 }
 
 internal fun SharedLocalTrack.toDesktopTrack(): LocalTrack = LocalTrack(

@@ -72,24 +72,114 @@ class LanLinkMediaRouteStateTest {
     }
 
     @Test
-    fun keepaliveGateControlsRemoteSessionAndTaskRemovedBehavior() {
+    fun keepaliveGateControlsRemoteSession() {
         val remoteTarget = PlaybackTarget.Remote(ConnectedPeerInfo("pc-1", "PC"))
 
         assertTrue(shouldUseRemoteSessionPlayer(true, remoteTarget))
         assertFalse(shouldUseRemoteSessionPlayer(false, remoteTarget))
         assertFalse(shouldUseRemoteSessionPlayer(true, PlaybackTarget.Local))
         assertFalse(shouldUseRemoteSessionPlayer(false, PlaybackTarget.Local))
-
-        assertTrue(shouldKeepServiceOnTaskRemoved(true, false, false, false, false))
-        assertTrue(shouldKeepServiceOnTaskRemoved(false, true, true, true, false))
-        assertTrue(shouldKeepServiceOnTaskRemoved(false, true, true, false, true))
-        assertFalse(shouldKeepServiceOnTaskRemoved(false, false, true, true, true))
-        assertFalse(shouldKeepServiceOnTaskRemoved(false, true, false, true, true))
     }
 
     @Test
     fun settingsSearchIndexContainsBackgroundKeepaliveEntry() {
-        val results = SettingsSearchIndex.search("后台保持连接")
+        val results = SettingsSearchIndex.search("后台保持连接").entries
         assertTrue(results.any { it.title == "后台保持连接" })
+    }
+
+    @Test
+    fun selfReleasedControllerIgnoresDelayedTransferAndStopCallbacks() {
+        val tracker = LanLinkMediaRouteReleaseTracker()
+        tracker.onControllerActivated("ctrl-1")
+        tracker.markSelfReleasedController("ctrl-1")
+
+        // 先 onTransfer 后 onStop
+        assertFalse(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-1"))
+        assertFalse(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-1"))
+
+        // 自释放后滞后激活不应恢复旧控制器，且应保持已处理标记避免复用释放中的控制器
+        tracker.onControllerActivated("ctrl-1")
+        assertTrue(tracker.isControllerHandled("ctrl-1"))
+        assertFalse(tracker.isControllerHandled("ctrl-fresh"))
+        assertFalse(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-1"))
+    }
+
+    @Test
+    fun reconnectProtectsNewControllerFromStaleControllerReleaseAndDeduplicates() {
+        val tracker = LanLinkMediaRouteReleaseTracker()
+        tracker.onControllerActivated("ctrl-old")
+        tracker.markSelfReleasedController("ctrl-old")
+        tracker.onControllerActivated("ctrl-new")
+
+        // 旧控制器滞后回调不应影响新控制器
+        assertFalse(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-old"))
+
+        // 用户主动释放新控制器应切回本机，且重复回调不再触发
+        assertTrue(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-new"))
+        assertFalse(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-new"))
+
+        // 未被主动标记的过期旧控制器在存在活跃新控制器时同样不得误切
+        tracker.onControllerActivated("ctrl-latest")
+        assertFalse(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-untracked-old"))
+        assertTrue(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-latest"))
+    }
+
+    @Test
+    fun providerSessionIdsAreUniqueAndIgnoreStaleOrDuplicateReleases() {
+        val tracker = LanLinkMediaRouteReleaseTracker()
+        val firstSessionId = tracker.allocateSessionId("pc-1")
+        tracker.markActiveSessionSelfReleased()
+        val secondSessionId = tracker.allocateSessionId("pc-1")
+
+        assertTrue(firstSessionId != secondSessionId)
+        assertTrue(firstSessionId.startsWith("${lanLinkSessionIdFor("pc-1")}_"))
+        assertTrue(secondSessionId.startsWith("${lanLinkSessionIdFor("pc-1")}_"))
+
+        // 旧会话滞后回调不得影响新会话
+        assertFalse(tracker.shouldSwitchToLocalOnProviderRelease(firstSessionId))
+        // 活跃会话首次手动释放触发切换，重复回调忽略
+        assertTrue(tracker.shouldSwitchToLocalOnProviderRelease(secondSessionId))
+        assertFalse(tracker.shouldSwitchToLocalOnProviderRelease(secondSessionId))
+
+        // 自身主动释放后无活跃会话，对应回调忽略
+        val thirdSessionId = tracker.allocateSessionId("pc-1")
+        tracker.markActiveSessionSelfReleased()
+        assertFalse(tracker.shouldSwitchToLocalOnProviderRelease(thirdSessionId))
+    }
+
+    @Test
+    fun releaseTrackerEvictsOldIdsWhenExceedingCapacity() {
+        val tracker = LanLinkMediaRouteReleaseTracker(maxTrackedIds = 2)
+
+        tracker.markSelfReleasedController("ctrl-1")
+        tracker.markSelfReleasedController("ctrl-2")
+        tracker.markSelfReleasedController("ctrl-3")
+
+        // ctrl-1 已被淘汰，ctrl-2 与 ctrl-3 仍在记录中
+        assertFalse(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-2"))
+        assertFalse(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-3"))
+        assertTrue(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-1"))
+
+        val sessionIds = (1..4).map {
+            tracker.allocateSessionId("pc-1").also {
+                tracker.markActiveSessionSelfReleased()
+            }
+        }
+        sessionIds.forEach { oldId ->
+            assertFalse(tracker.shouldSwitchToLocalOnProviderRelease(oldId))
+        }
+        val activeId = tracker.allocateSessionId("pc-1")
+        assertTrue(tracker.shouldSwitchToLocalOnProviderRelease(activeId))
+    }
+
+    @Test
+    fun clearActiveControllerAllowsFreshExternalReleaseWithoutLeakingPreviousActive() {
+        val tracker = LanLinkMediaRouteReleaseTracker()
+        tracker.onControllerActivated("ctrl-1")
+        tracker.clearActiveController()
+
+        // 清除活跃控制器后，未标记自释放的外部释放仍可生效
+        assertTrue(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-2"))
+        assertFalse(tracker.shouldSwitchToLocalOnControllerRelease("ctrl-2"))
     }
 }

@@ -38,4 +38,7 @@ interface HomeRepository {
 
     // 保存每日推荐风格标签选择（需登录）
     fun saveDailySongCategoryTags(categoryId: Long, tagIds: List<Long>): Flow<Result<Unit>>
+
+    // 缓存或读取首页雷达歌单（按账号隔离）；current 非空时写入并优先返回
+    fun resolveRadarPlaylist(current: PersonalizedPlaylist?): Flow<Result<PersonalizedPlaylist?>>
 }

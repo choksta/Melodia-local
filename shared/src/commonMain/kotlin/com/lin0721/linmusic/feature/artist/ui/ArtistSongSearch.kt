@@ -9,7 +9,8 @@ data class ArtistSongSearchState(
     val isLoading: Boolean = false,
     val loadingMore: Boolean = false,
     val hasMore: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val loadMoreError: String? = null
 ) {
     val active: Boolean get() = query.isNotBlank()
 }

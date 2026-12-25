@@ -346,7 +346,7 @@ class KugouParityPhase2SharedTest {
                 val body = request.body.readUtf8()
                 if ("Concern.ConcernSystemServer" in body) concernRequests += body
                 val data = when {
-                    "get_song_detail_yqq" in body -> """{"track_info":{"mid":"SONG_MID","singer":[{"mid":"SINGER_MID","name":"歌手"}]}}"""
+                    "get_song_detail_yqq" in body -> """{"track_info":{"mid":"SONG_MID","singer":[{"mid":"SINGER_MID","name":"歌手"}],"album":{"mid":"ALBUM_MID","name":"专辑"}}}"""
                     "GetSingerDetail" in body -> """{"singer_list":[{"basic_info":{"name":"歌手","singer_mid":"SINGER_MID"}}]}"""
                     "cgi_qry_concern_status" in body -> """{"map_singer_status":{"SINGER_MID":1}}"""
                     "cgi_concern_user_v2" in body -> """{"code":$concernCode}"""
@@ -433,6 +433,8 @@ class KugouParityPhase2SharedTest {
             ArtistId.of(MusicPlatform.QQ, "SINGER_MID").canonical,
             vm.songDetailState.value.artistEntityIds[card.artistId]
         )
+        assertEquals(AlbumId.of(MusicPlatform.QQ, "ALBUM_MID").canonical, vm.songDetailState.value.albumEntityId)
+        assertEquals("专辑", vm.songDetailState.value.resolvedAlbumName)
 
         assertFalse(card.isFollowed)
         assertTrue(concernRequests.isEmpty())
@@ -1482,6 +1484,8 @@ class KugouParityPhase2SharedTest {
                 libraryPreferences = object : LibraryPreferences {
                     override fun pinnedIds(uid: Long) = emptySet<String>()
                     override fun setPinnedIds(uid: Long, ids: Set<String>) = Unit
+                    override fun localOnlyPinnedIds(uid: Long) = emptySet<String>()
+                    override fun setLocalOnlyPinnedIds(uid: Long, ids: Set<String>) = Unit
                     override fun customPlaylistOrder(uid: Long) = emptyList<String>()
                     override fun setCustomPlaylistOrder(uid: Long, order: List<String>) = Unit
                     override fun sortOrderName() = null

@@ -48,8 +48,8 @@ class AccountIsolationPreferencesTest {
         // 切回账户 1 与匿名态均保留各自配置
         userPrefs.switchTo(1L)
         assertEquals(PersonalFmMode.NIGHT_EMO, settings.personalFmMode.first())
-        userPrefs.removeAccount(1L)
-        userPrefs.removeAccount(2L)
+        userPrefs.removePlatformAccount(AccountId.netease(1L))
+        userPrefs.removePlatformAccount(AccountId.netease(2L))
         assertEquals(PersonalFmMode.FAMILIAR, settings.personalFmMode.first())
     }
 
@@ -122,7 +122,7 @@ class AccountIsolationPreferencesTest {
         assertEquals(listOf("酷狗词1", "旧全局词"), searchHistory.history.first())
 
         // 全部退出登录回到匿名态
-        userPrefs.removeAccount(10L)
+        userPrefs.removePlatformAccount(AccountId.netease(10L))
         userPrefs.removePlatformAccount(AccountId.kugou("5001"))
         userPrefs.removePlatformAccount(AccountId.kugou("5002"))
         assertEquals(emptyList<String>(), searchHistory.history.first())

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.model.QualityBadge
 import com.lin0721.linmusic.core.ui.theme.LocalUiMotion
+import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 
 // 最高音质徽标出现/切换淡入淡出过渡，尊重减少动画设置
@@ -73,4 +74,22 @@ fun SongQualityBadgeTag(badge: QualityBadge, modifier: Modifier = Modifier) {
             softWrap = false
         )
     }
+}
+
+// 会员标签：不描边，和同为金色的超清母带标签区分开
+@Composable
+fun SongVipBadgeTag(modifier: Modifier = Modifier) {
+    val color = MelodiaColors.Vip
+    Text(
+        text = "VIP",
+        color = color,
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 11.sp,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+            .background(color.copy(alpha = 0.18f), RoundedCornerShape(3.dp))
+            .padding(horizontal = MelodiaSpacing.xs, vertical = 1.dp)
+    )
 }

@@ -179,8 +179,7 @@ class SearchViewModel(
         searchProviders = searchProviders,
         songQualityCache = songQualityCache,
         platformSearchRouter = platformSearchRouter,
-        enabledPlatforms = enabledPlatforms,
-        onToast = { _toastEvent.emit(it) }
+        enabledPlatforms = enabledPlatforms
     )
 
     private val inputStore = SearchInputStore(

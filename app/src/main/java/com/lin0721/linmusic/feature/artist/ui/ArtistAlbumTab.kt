@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.ArtistAlbum
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 
@@ -20,6 +21,8 @@ import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 fun LazyListScope.artistAlbumTab(
     albums: List<ArtistAlbum>,
     loadingMore: Boolean,
+    loadMoreError: String?,
+    onRetryLoadMore: () -> Unit,
     onAlbumClick: (Long) -> Unit,
     albumEntityIds: Map<Long, String> = emptyMap(),
     onAlbumEntityClick: ((String) -> Unit)? = null
@@ -57,6 +60,9 @@ fun LazyListScope.artistAlbumTab(
                     )
                 }
             }
+        }
+        loadMoreError?.let { message ->
+            item(key = "albums_more_error") { LoadMoreError(message, onRetryLoadMore) }
         }
     }
 }

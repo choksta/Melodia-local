@@ -238,7 +238,7 @@ class AiGuideSettingsViewModel internal constructor(
             }
             return
         }
-        if (apiKey.isBlank()) {
+        if (provider.requiresApiKey && apiKey.isBlank()) {
             _uiState.update {
                 it.copy(fetchModelsState = AiGuideFetchModelsState.MissingField(AiGuideConfigField.API_KEY))
             }

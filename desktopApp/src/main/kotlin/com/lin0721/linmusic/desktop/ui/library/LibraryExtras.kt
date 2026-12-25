@@ -38,7 +38,7 @@ class LibraryExtrasEntry(
     private val localProvider: () -> LocalMusicActions,
     private val cloudProvider: () -> CloudMusicActions,
     val selected: LibraryExtraFilter?,
-    val onToggle: (LibraryExtraFilter) -> Unit,
+    val onSelect: (LibraryExtraFilter) -> Unit,
     val onOpenLocal: (id: Long, name: String) -> Unit,
     val onOpenCloud: () -> Unit
 ) {
@@ -46,10 +46,10 @@ class LibraryExtrasEntry(
         local: LocalMusicActions,
         cloud: CloudMusicActions,
         selected: LibraryExtraFilter?,
-        onToggle: (LibraryExtraFilter) -> Unit,
+        onSelect: (LibraryExtraFilter) -> Unit,
         onOpenLocal: (id: Long, name: String) -> Unit,
         onOpenCloud: () -> Unit
-    ) : this({ local }, { cloud }, selected, onToggle, onOpenLocal, onOpenCloud)
+    ) : this({ local }, { cloud }, selected, onSelect, onOpenLocal, onOpenCloud)
 
     val local: LocalMusicActions get() = localProvider()
     val cloud: CloudMusicActions get() = cloudProvider()

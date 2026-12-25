@@ -49,6 +49,7 @@ import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.player.playSourceText
 import com.lin0721.linmusic.core.player.resolveQueueSourceDestination
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.songavailability.availabilityLookupId
 import com.lin0721.linmusic.core.songquality.qualitySongId
 import com.lin0721.linmusic.core.player.formatSleepTimerRemaining
 import com.lin0721.linmusic.core.player.rememberQueueItemCoverUrl
@@ -977,6 +978,7 @@ private fun rememberQueueSongRowData(
         coverUrl = rememberQueueItemCoverUrl(item.coverUrl, item.songId, item.localUri),
         platform = item.effectivePlatform.takeIf { it != MusicPlatform.NETEASE },
         qualitySongId = if (isPodcastItem) null else item.qualitySongId(),
+        checkAvailability = item.availabilityLookupId() != null && !isPodcastItem,
         subtitleSuffix = podcastMetaText
     )
 }

@@ -2,6 +2,7 @@ package com.lin0721.linmusic.desktop.ui.components
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.positionChange
@@ -16,6 +17,7 @@ suspend fun PointerInputScope.detectLongPressReorder(
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
         val slop = viewConfiguration.touchSlop
         val longPressed = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
             while (true) {
@@ -33,9 +35,13 @@ suspend fun PointerInputScope.detectLongPressReorder(
         onDragStart()
         try {
             while (true) {
-                val event = awaitPointerEvent()
+                // Main 通道内层 clickable 先收到抬起，须在 Initial 通道抢先消费
+                val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed || !event.buttons.isPrimaryPressed) break
+                if (!change.pressed || !event.buttons.isPrimaryPressed) {
+                    change.consume()
+                    break
+                }
                 val deltaY = change.positionChange().y
                 if (deltaY != 0f) {
                     change.consume()

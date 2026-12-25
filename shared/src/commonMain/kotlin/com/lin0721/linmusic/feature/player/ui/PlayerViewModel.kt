@@ -94,7 +94,10 @@ import com.lin0721.linmusic.core.platform.repository.PlatformArtistRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformCommentRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRouter
 import com.lin0721.linmusic.core.qq.QqPlaybackService
+import com.lin0721.linmusic.core.model.PlatformQualityOptions
 import com.lin0721.linmusic.core.source.MusicPlatform
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
 
 // 单个艺人的完整状态数据
 data class ArtistCardItem(
@@ -136,7 +139,9 @@ data class PlayerSongDetailState(
     // 酷狗曲目的专辑与歌手规范 id，供歌名、歌手跳转
     val kugouLinks: KugouTrackLinks? = null,
     // QQ 歌手卡片 id 到规范 id 的映射，QQ 歌手 MID 无法还原自数字 id
-    val artistEntityIds: Map<Long, String> = emptyMap()
+    val artistEntityIds: Map<Long, String> = emptyMap(),
+    // QQ 曲目所属专辑的规范 id
+    val albumEntityId: String? = null
 ) {
     val resolvedAlbumName: String
         get() = songDetail?.al?.name?.takeIf { it.isNotBlank() }
@@ -190,19 +195,36 @@ class PlayerViewModel(
     private val qqPlaybackService: QqPlaybackService? = null
 ) : ViewModel() {
 
-    // 监听 WiFi 下的播放音质设置
-    val wifiQuality = settingsPreferences.wifiQuality.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = "lossless"
-    )
+    // 当前正在播放曲目所属的音质设置平台（非三大平台统一归到网易云）
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val currentQualityPlatform: StateFlow<MusicPlatform> = playerManager.currentQueueItem
+        .map { item -> PlatformQualityOptions.normalizePlatform(item?.effectivePlatform) }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = MusicPlatform.NETEASE
+        )
 
-    // 监听移动网络下的播放音质设置
-    val mobileQuality = settingsPreferences.mobileQuality.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = "standard"
-    )
+    // 监听 WiFi 下的播放音质设置（跟随当前歌曲所属平台）
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val wifiQuality = currentQualityPlatform
+        .flatMapLatest { settingsPreferences.wifiQuality(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = PlatformQualityOptions.DEFAULT_WIFI_QUALITY
+        )
+
+    // 监听移动网络下的播放音质设置（跟随当前歌曲所属平台）
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val mobileQuality = currentQualityPlatform
+        .flatMapLatest { settingsPreferences.mobileQuality(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = PlatformQualityOptions.DEFAULT_MOBILE_QUALITY
+        )
 
     // 判断当前是否连接 WiFi
     fun isWifiConnected(): Boolean = networkStateProvider.isWifiConnected()
@@ -213,22 +235,29 @@ class PlayerViewModel(
         initialValue = PersonalFmMode.DEFAULT
     )
 
-    // 根据网络状态动态获取并组合成当前的活动播放音质 Flow
-    val activeQuality: StateFlow<String> = settingsPreferences.wifiQuality
-        .combine(settingsPreferences.mobileQuality) { wifi, mobile ->
-            if (isWifiConnected()) wifi else mobile
+    // 根据网络状态与当前歌曲平台动态组合活动播放音质 Flow
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeQuality: StateFlow<String> = currentQualityPlatform
+        .flatMapLatest { platform ->
+            settingsPreferences.wifiQuality(platform)
+                .combine(settingsPreferences.mobileQuality(platform)) { wifi, mobile ->
+                    if (isWifiConnected()) wifi else mobile
+                }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = "standard"
+            initialValue = PlatformQualityOptions.DEFAULT_MOBILE_QUALITY
         )
 
-    // 监听默认下载音质与下载前询问开关
-    val defaultDownloadQuality: StateFlow<String> = settingsPreferences.downloadQuality.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = "lossless"
-    )
+    // 监听默认下载音质与下载前询问开关（跟随当前歌曲所属平台）
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val defaultDownloadQuality: StateFlow<String> = currentQualityPlatform
+        .flatMapLatest { settingsPreferences.downloadQuality(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = PlatformQualityOptions.DEFAULT_DOWNLOAD_QUALITY
+        )
 
     val askDownloadQuality: StateFlow<Boolean> = settingsPreferences.askDownloadQuality.stateIn(
         scope = viewModelScope,
@@ -436,13 +465,14 @@ class PlayerViewModel(
         initialValue = false
     )
 
-    // 更新当前环境的音质设置并重新加载当前歌曲播放
+    // 更新当前歌曲所属平台在当前网络环境下的音质设置并重载播放
     fun updateQuality(quality: String) {
         viewModelScope.launch {
+            val platform = currentQualityPlatform.value
             if (isWifiConnected()) {
-                settingsPreferences.saveWifiQuality(quality)
+                settingsPreferences.saveWifiQuality(platform, quality)
             } else {
-                settingsPreferences.saveMobileQuality(quality)
+                settingsPreferences.saveMobileQuality(platform, quality)
             }
             playerManager.reloadCurrentTrack()
         }
@@ -831,7 +861,7 @@ class PlayerViewModel(
                             if (platformEnabled) {
                                 when (routedPlatform) {
                                     MusicPlatform.KUGOU -> launch { loadKugouTrackSidebar(currentItem!!) }
-                                    MusicPlatform.QQ -> launch { loadQqArtistCards(currentItem!!) }
+                                    MusicPlatform.QQ -> launch { loadQqTrackSidebar(currentItem!!) }
                                     else -> Unit
                                 }
                             }
@@ -1162,12 +1192,18 @@ class PlayerViewModel(
         }
     }
 
-    // 队列项不带 QQ 歌手 MID，从歌曲详情取
-    private suspend fun loadQqArtistCards(item: QueueItem) {
+    // 队列项不带 QQ 歌手与专辑 MID，从歌曲详情取
+    private suspend fun loadQqTrackSidebar(item: QueueItem) {
         val service = qqPlaybackService ?: return
+        val detail = service.getSongDetail(item.effectiveTrackId.rawId).getOrNull() ?: return
+        _songDetailState.update { state ->
+            state.copy(
+                albumEntityId = detail.albumId?.canonical,
+                albumName = state.albumName.ifBlank { detail.albumName }
+            )
+        }
         val router = platformArtistRouter ?: return
-        val targets = service.getSongDetail(item.effectiveTrackId.rawId).getOrNull()?.artists.orEmpty()
-            .mapNotNull { artist -> artist.id?.let { it to artist.name } }
+        val targets = detail.artists.mapNotNull { artist -> artist.id?.let { it to artist.name } }
         if (targets.isEmpty()) return
         _songDetailState.update { state ->
             state.copy(

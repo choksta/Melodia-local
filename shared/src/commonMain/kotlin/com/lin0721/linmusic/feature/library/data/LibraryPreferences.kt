@@ -4,6 +4,10 @@ package com.lin0721.linmusic.feature.library.data
 interface LibraryPreferences {
     fun pinnedIds(uid: Long): Set<String>
     fun setPinnedIds(uid: Long, ids: Set<String>)
+
+    // 云端置顶名额用完后只在本机置顶的歌单，是 pinnedIds 的子集
+    fun localOnlyPinnedIds(uid: Long): Set<String>
+    fun setLocalOnlyPinnedIds(uid: Long, ids: Set<String>)
     fun customPlaylistOrder(uid: Long): List<String>
     fun setCustomPlaylistOrder(uid: Long, order: List<String>)
 

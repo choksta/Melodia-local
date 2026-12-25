@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
 import com.lin0721.linmusic.core.ui.theme.rememberMelodiaGridColumns
 import com.lin0721.linmusic.feature.home.ui.ErrorContent
@@ -58,7 +59,7 @@ private fun CategoryContent(
 ) {
     val radioColumns = rememberMelodiaGridColumns(compact = 3, expandedPortrait = 5, expandedLandscape = 7)
     val listState = rememberLazyListState()
-    LoadMoreEffect(listState, enabled = state.hasMore && !state.isLoadingMore, onLoadMore = onLoadMore)
+    LoadMoreEffect(listState, enabled = state.hasMore && !state.isLoadingMore && state.loadMoreError == null, onLoadMore = onLoadMore)
 
     LazyColumn(
         state = listState,
@@ -83,6 +84,9 @@ private fun CategoryContent(
                     )
                 }
             }
+        }
+        state.loadMoreError?.let { message ->
+            item(key = "load_more_error") { LoadMoreError(message, onLoadMore) }
         }
     }
 }

@@ -5,6 +5,7 @@ import com.lin0721.linmusic.core.player.PlaybackTrackMeta
 import com.lin0721.linmusic.core.player.PlaybackPreferences
 import com.lin0721.linmusic.core.player.PlaySource
 import com.lin0721.linmusic.core.platform.PlatformEnablement
+import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.UserPreferences
@@ -178,6 +179,82 @@ class QqPlaybackServiceTest {
                 "C400MEDIA_MID_1.m4a"
             ),
             filenames
+        )
+    }
+
+    @Test
+    fun `会员账号对缺失文件也下发链接时按详情尺寸跳过不存在的档位`() = runTest {
+        loginQqAccount()
+        var requestedFilenames = emptyList<String>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = request.body.readUtf8()
+                val req0 = json.parseToJsonElement(body).jsonObject["req_0"]!!.jsonObject
+                return when (req0["method"]!!.jsonPrimitive.content) {
+                    "get_song_detail_yqq" -> MockResponse().setBody(
+                        """
+                        {
+                          "code": 0,
+                          "req_0": {
+                            "code": 0,
+                            "data": {
+                              "track_info": {
+                                "mid": "SONG_NO_HIRES",
+                                "file": {
+                                  "media_mid": "MEDIA_NO_HIRES",
+                                  "size_hires": 0,
+                                  "size_flac": 0,
+                                  "size_320mp3": "10792943",
+                                  "size_128mp3": 4317292,
+                                  "size_96aac": 3283546,
+                                  "size_new": [1, 2]
+                                }
+                              }
+                            }
+                          }
+                        }
+                        """.trimIndent()
+                    )
+                    "UrlGetVkey" -> {
+                        requestedFilenames = req0["param"]!!.jsonObject["filename"]!!.jsonArray
+                            .map { it.jsonPrimitive.content }
+                        MockResponse().setBody(
+                            """
+                            {
+                              "code": 0,
+                              "req_0": {
+                                "code": 0,
+                                "data": {
+                                  "sip": ["https://isure.stream.qqmusic.qq.com/"],
+                                  "midurlinfo": [
+                                    {"filename": "RS01MEDIA_NO_HIRES.flac", "purl": "RS01MEDIA_NO_HIRES.flac?vkey=R", "result": 0},
+                                    {"filename": "F000MEDIA_NO_HIRES.flac", "purl": "F000MEDIA_NO_HIRES.flac?vkey=F", "result": 0},
+                                    {"filename": "M800MEDIA_NO_HIRES.mp3", "purl": "M800MEDIA_NO_HIRES.mp3?vkey=M", "result": 0}
+                                  ]
+                                }
+                              }
+                            }
+                            """.trimIndent()
+                        )
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val result = playbackService.getSongUrl("SONG_NO_HIRES", UnifiedAudioQuality.HIRES).getOrThrow()
+
+        assertEquals(QqFileType.MP3_320, result.fileType)
+        assertEquals("https://isure.stream.qqmusic.qq.com/M800MEDIA_NO_HIRES.mp3?vkey=M", result.url)
+        assertEquals(
+            listOf(
+                "M800MEDIA_NO_HIRES.mp3",
+                "O800MEDIA_NO_HIRES.ogg",
+                "M500MEDIA_NO_HIRES.mp3",
+                "C400MEDIA_NO_HIRES.m4a"
+            ),
+            requestedFilenames
         )
     }
 
@@ -438,11 +515,12 @@ class QqPlaybackServiceTest {
     }
 
     @Test
-    fun `歌曲详情带出歌手 MID`() {
+    fun `歌曲详情带出歌手与专辑 MID`() {
         val detail = QqPlaybackService.parseSongDetail(
             "SONG_MID",
-            json.parseToJsonElement("""{"mid":"SONG_MID","singer":[{"mid":"SINGER_MID","name":"歌手"}]}""").jsonObject
+            json.parseToJsonElement("""{"mid":"SONG_MID","singer":[{"mid":"SINGER_MID","name":"歌手"}],"album":{"id":1,"mid":"ALBUM_MID","name":"专辑"}}""").jsonObject
         )
+        assertEquals(AlbumId.of(MusicPlatform.QQ, "ALBUM_MID"), detail.albumId)
         assertEquals(listOf(ArtistId.of(MusicPlatform.QQ, "SINGER_MID")), detail.artists.map { it.id })
         assertEquals(listOf("歌手"), detail.singers)
     }

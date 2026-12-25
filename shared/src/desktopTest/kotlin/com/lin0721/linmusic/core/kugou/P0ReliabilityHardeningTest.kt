@@ -98,13 +98,7 @@ class P0ReliabilityHardeningTest {
         prefs.upsertPlatformAccount(account, activate = true)
 
         val provider = FakeKugouAuthProvider(
-            refreshResult = Result.success(
-                PlatformAuthResult(
-                    platform = MusicPlatform.KUGOU,
-                    accountId = refreshed.accountId,
-                    account = refreshed
-                )
-            )
+            refreshResult = Result.success(PlatformAuthResult(refreshed))
         )
         val registry = PlatformSessionRegistry(listOf(provider))
         val monitor = SessionMonitor(

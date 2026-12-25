@@ -134,7 +134,8 @@ class StyleDetailViewModel(
             selectedChildId = childId,
             isContentLoading = true,
             isSongsLoading = false,
-            isLoadingMore = false
+            isLoadingMore = false,
+            loadMoreError = null
         )
         _uiState.value = StyleDetailUiState.Success(next)
 
@@ -172,7 +173,7 @@ class StyleDetailViewModel(
         songsJob?.cancel()
         val previousSort = current.sort
         _uiState.value = StyleDetailUiState.Success(
-            current.copy(sort = sort, isSongsLoading = true, isLoadingMore = false)
+            current.copy(sort = sort, isSongsLoading = true, isLoadingMore = false, loadMoreError = null)
         )
 
         val requestTagId = current.activeTagId
@@ -195,7 +196,8 @@ class StyleDetailViewModel(
                     isSongsLoading = false,
                     songs = page.songs,
                     nextCursor = page.nextCursor,
-                    hasMoreSongs = page.hasMore
+                    hasMoreSongs = page.hasMore,
+                    loadMoreError = null
                 )
             )
         }
@@ -205,25 +207,32 @@ class StyleDetailViewModel(
         val current = currentData() ?: return
         if (!current.hasMoreSongs || current.isLoadingMore || current.isContentLoading || current.isSongsLoading) return
 
-        _uiState.value = StyleDetailUiState.Success(current.copy(isLoadingMore = true))
+        _uiState.value = StyleDetailUiState.Success(current.copy(isLoadingMore = true, loadMoreError = null))
         val requestTagId = current.activeTagId
         val requestSort = current.sort
         val requestCursor = current.nextCursor
         songsJob = viewModelScope.launch {
-            val page = musicRepository.getStyleSongs(requestTagId, requestCursor, requestSort).awaitResult().getOrNull()
+            val result = musicRepository.getStyleSongs(requestTagId, requestCursor, requestSort).awaitResult()
+            val page = result.getOrNull()
             if (page != null) songQualityCache?.prefetch(page.songs)
             val latest = currentData() ?: return@launch
             if (latest.activeTagId != requestTagId || latest.sort != requestSort || latest.nextCursor != requestCursor) return@launch
 
-            // 失败时保留 hasMore，滚到底会再次触发
             if (page == null) {
-                _uiState.value = StyleDetailUiState.Success(latest.copy(isLoadingMore = false))
+                _uiState.value = StyleDetailUiState.Success(
+                    latest.copy(
+                        isLoadingMore = false,
+                        loadMoreError = result.exceptionOrNull()?.toUserMessage(resourceProvider)
+                            ?: resourceProvider.getString(AppString.ErrorBizDefault)
+                    )
+                )
                 return@launch
             }
             val knownIds = latest.songs.mapTo(HashSet()) { it.id }
             _uiState.value = StyleDetailUiState.Success(
                 latest.copy(
                     isLoadingMore = false,
+                    loadMoreError = null,
                     songs = latest.songs + page.songs.filter { knownIds.add(it.id) },
                     nextCursor = page.nextCursor,
                     hasMoreSongs = page.hasMore

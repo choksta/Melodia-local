@@ -24,25 +24,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lin0721.linmusic.core.aiguide.AiGuideFollowEffect
 import com.lin0721.linmusic.core.aiguide.AiGuideRevealText
 import com.lin0721.linmusic.core.aiguide.AiGuideSection
 import com.lin0721.linmusic.core.aiguide.AiGuideSectionParser
 import com.lin0721.linmusic.core.aiguide.AiGuideState
 import com.lin0721.linmusic.core.aiguide.AiGuideWaiting
-import com.lin0721.linmusic.core.aiguide.aiGuidePressTracker
 import com.lin0721.linmusic.core.aiguide.rememberAiGuideReveal
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.font.LocalMelodiaFonts
@@ -210,21 +205,11 @@ private fun AiGuideCardArticle(
         )
     } else {
         val scrollState = rememberScrollState()
-        var articleHeight by remember { mutableIntStateOf(0) }
         val scrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
-        AiGuideFollowEffect(
-            state = reveal,
-            scrollState = scrollState,
-            completed = completed,
-            animate = motion.enabled,
-            anchorFraction = 1f,
-            contentEnd = { articleHeight }
-        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = StreamMaxHeight)
-                .aiGuidePressTracker(reveal)
                 .verticalEdgeFade(top = if (scrolled) FadeHeight else 0.dp, bottom = 0.dp)
                 .verticalScroll(scrollState)
         ) {
@@ -233,8 +218,7 @@ private fun AiGuideCardArticle(
                 titleStyle = bodyStyle,
                 bodyStyle = bodyStyle,
                 sectionSpacing = 0.dp,
-                titleSpacing = 0.dp,
-                modifier = Modifier.onSizeChanged { articleHeight = it.height }
+                titleSpacing = 0.dp
             )
         }
     }

@@ -119,6 +119,7 @@ class DesktopAppState(
         showNewWorks = showNewWorks,
         libraryMode = pane.libraryMode,
         libraryViewMode = pane.libraryViewMode,
+        libraryExpandedViewMode = pane.libraryExpandedViewMode,
         libraryFilter = library.filter,
         libraryExtra = library.extra,
         librarySortOrder = library.sortOrder,
@@ -161,7 +162,8 @@ class DesktopAppState(
         homeTab = ui.homeTab
         showNewWorks = ui.showNewWorks
         applyLibraryMode(ui.libraryMode)
-        pane.updateViewMode(ui.libraryViewMode)
+        pane.updateViewMode(ui.libraryViewMode, LibraryMode.DEFAULT)
+        pane.updateViewMode(ui.libraryExpandedViewMode, LibraryMode.EXPANDED)
         if (library.filter != ui.libraryFilter) library.selectFilter(ui.libraryFilter)
         if (library.extra != ui.libraryExtra) library.selectExtra(ui.libraryExtra)
         if (library.sortOrder != ui.librarySortOrder) library.updateSortOrder(ui.librarySortOrder)
@@ -298,14 +300,21 @@ class DesktopAppState(
         absorbUiChange()
     }
 
-    fun setLibraryViewMode(mode: LibraryViewMode) = record { pane.updateViewMode(mode) }
+    fun setLibraryViewMode(mode: LibraryViewMode, targetLibraryMode: LibraryMode = pane.libraryMode) {
+        if (targetLibraryMode == LibraryMode.RAIL) return
+        record { pane.updateViewMode(mode, targetLibraryMode) }
+    }
 
-    fun toggleLibraryFilter(filter: LibraryFilter) = record { library.toggleFilter(filter) }
+    fun selectLibraryFilter(filter: LibraryFilter) {
+        if (library.filter == filter) return
+        record { library.selectFilter(filter) }
+    }
 
     val libraryExtra: LibraryExtraFilter? get() = library.extra
 
-    fun toggleLibraryExtra(extra: LibraryExtraFilter) = record {
-        library.selectExtra(if (library.extra == extra) null else extra)
+    fun selectLibraryExtra(extra: LibraryExtraFilter) {
+        if (library.extra == extra) return
+        record { library.selectExtra(extra) }
     }
 
     fun openLocalPlaylist(id: Long, name: String) = record(DesktopRoute.LocalPlaylist(id, name)) {

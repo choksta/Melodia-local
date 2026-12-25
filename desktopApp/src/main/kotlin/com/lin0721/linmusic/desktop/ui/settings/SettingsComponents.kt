@@ -22,6 +22,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,16 +35,33 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.desktop.ui.components.DesktopMenu
 import com.lin0721.linmusic.desktop.ui.components.SimpleMenuItem
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
+import com.lin0721.linmusic.feature.settings.ui.SettingsSearchMatcher
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Check
 import com.lin0721.linmusic.core.ui.icons.ChevronDown
 
 private val RowMinHeight = 56.dp
+
+// 设置搜索命中的词，只在搜索结果分区内提供
+internal val LocalSettingsHighlightTerms = compositionLocalOf<List<String>> { emptyList() }
+
+@Composable
+internal fun SettingsHighlightedText(
+    text: String,
+    color: Color,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null
+) {
+    val highlighted = SettingsSearchMatcher.highlight(text, LocalSettingsHighlightTerms.current, DesktopColors.AccentText)
+    Text(text = highlighted, color = color, fontSize = fontSize, fontWeight = fontWeight, modifier = modifier)
+}
 
 @Composable
 internal fun SettingRow(
@@ -57,8 +75,8 @@ internal fun SettingRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(title, color = DesktopColors.TextPrimary, fontSize = 14.sp)
-            if (subtitle != null) Text(subtitle, color = subtitleColor, fontSize = 12.sp)
+            SettingsHighlightedText(title, color = DesktopColors.TextPrimary, fontSize = 14.sp)
+            if (subtitle != null) SettingsHighlightedText(subtitle, color = subtitleColor, fontSize = 12.sp)
         }
         trailing()
     }
@@ -81,8 +99,8 @@ internal fun SettingSwitch(checked: Boolean, enabled: Boolean = true, onChange: 
 
 @Composable
 internal fun SettingsSectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
+    SettingsHighlightedText(
+        text = text,
         color = DesktopColors.TextPrimary,
         fontSize = 18.sp,
         fontWeight = FontWeight.Bold,
@@ -92,7 +110,12 @@ internal fun SettingsSectionTitle(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun SettingsGroupTitle(text: String) {
-    Text(text, color = DesktopColors.TextGray, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 2.dp))
+    SettingsHighlightedText(
+        text = text,
+        color = DesktopColors.TextGray,
+        fontSize = 12.sp,
+        modifier = Modifier.padding(top = 16.dp, bottom = 2.dp)
+    )
 }
 
 // 胶囊下拉：当前项带勾，选中后立即关闭菜单

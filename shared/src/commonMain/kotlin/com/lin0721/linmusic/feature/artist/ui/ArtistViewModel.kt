@@ -433,7 +433,7 @@ class ArtistViewModel(
     fun loadMoreAlbums() {
         val state = _uiState.value as? ArtistUiState.Success ?: return
         if (!state.albumsHasMore || state.albumsLoadingMore) return
-        _uiState.value = state.copy(albumsLoadingMore = true)
+        _uiState.value = state.copy(albumsLoadingMore = true, albumsLoadMoreError = null)
         val entityId = currentEntityId
         if (entityId != null && entityId.platform.usesPlatformRepository && platformArtistRouter != null) {
             viewModelScope.launch {
@@ -456,7 +456,10 @@ class ArtistViewModel(
                     .onFailure { e ->
                         AppLogger.w(TAG, "加载更多酷狗专辑失败 artistId=${entityId.canonical}", e)
                         val latest = _uiState.value as? ArtistUiState.Success ?: return@onFailure
-                        _uiState.value = latest.copy(albumsLoadingMore = false)
+                        _uiState.value = latest.copy(
+                            albumsLoadingMore = false,
+                            albumsLoadMoreError = e.toUserMessage(resourceProvider)
+                        )
                     }
             }
             return
@@ -476,7 +479,10 @@ class ArtistViewModel(
                 .onFailure { e ->
                     AppLogger.w(TAG, "加载更多专辑失败 artistId=$currentArtistId", e)
                     val latest = _uiState.value as? ArtistUiState.Success ?: return@onFailure
-                    _uiState.value = latest.copy(albumsLoadingMore = false)
+                    _uiState.value = latest.copy(
+                        albumsLoadingMore = false,
+                        albumsLoadMoreError = e.toUserMessage(resourceProvider)
+                    )
                 }
         }
     }
@@ -495,9 +501,17 @@ class ArtistViewModel(
         fetchAllSongsPage(offset = allSongsOffset, isInitial = false)
     }
 
+    // 首页失败时 hasMore 仍为 false，重试不能走 loadMoreAllSongs
+    fun retryAllSongs() {
+        val state = _uiState.value as? ArtistUiState.Success ?: return
+        if (state.allSongsLoadingMore) return
+        val isInitial = state.allSongs.isEmpty()
+        fetchAllSongsPage(offset = if (isInitial) 0 else allSongsOffset, isInitial = isInitial)
+    }
+
     private fun fetchAllSongsPage(offset: Int, isInitial: Boolean) {
         val state = _uiState.value as? ArtistUiState.Success ?: return
-        _uiState.value = state.copy(allSongsLoadingMore = true)
+        _uiState.value = state.copy(allSongsLoadingMore = true, allSongsLoadMoreError = null)
         val requestEntityId = currentEntityId
         val requestArtistId = currentArtistId
         allSongsJob?.cancel()
@@ -526,7 +540,8 @@ class ArtistViewModel(
                         val latest = _uiState.value as? ArtistUiState.Success ?: return@onFailure
                         _uiState.value = latest.copy(
                             allSongsLoadingMore = false,
-                            allSongsLoaded = latest.allSongsLoaded || isInitial
+                            allSongsLoaded = latest.allSongsLoaded || isInitial,
+                            allSongsLoadMoreError = e.toUserMessage(resourceProvider)
                         )
                     }
                 return@launch
@@ -551,7 +566,8 @@ class ArtistViewModel(
                     val latest = _uiState.value as? ArtistUiState.Success ?: return@onFailure
                     _uiState.value = latest.copy(
                         allSongsLoadingMore = false,
-                        allSongsLoaded = latest.allSongsLoaded || isInitial
+                        allSongsLoaded = latest.allSongsLoaded || isInitial,
+                        allSongsLoadMoreError = e.toUserMessage(resourceProvider)
                     )
                 }
         }
@@ -801,7 +817,7 @@ class ArtistViewModel(
         val state = _songSearch.value
         if (!state.active || !state.hasMore || state.isLoading || state.loadingMore) return
         if ((_uiState.value as? ArtistUiState.Success)?.platform?.usesPlatformRepository == true) return
-        _songSearch.value = state.copy(loadingMore = true, errorMessage = null)
+        _songSearch.value = state.copy(loadingMore = true, errorMessage = null, loadMoreError = null)
         songSearchJob = viewModelScope.launch { fetchSongSearchPage(state.query, append = true) }
     }
 
@@ -818,8 +834,16 @@ class ArtistViewModel(
                 .getOrElse { e ->
                     AppLogger.w(TAG, "歌手歌曲搜索失败 artistId=${artist.id}", e)
                     _songSearch.update {
-                        if (it.query != query) it
-                        else it.copy(isLoading = false, loadingMore = false, errorMessage = e.toUserMessage(resourceProvider))
+                        when {
+                            it.query != query -> it
+                            // 偏移已推进，失败前取到的结果要并入，否则重试会跳过
+                            append -> it.copy(
+                                results = (it.results + collected).distinctBy { track -> track.id },
+                                loadingMore = false,
+                                loadMoreError = e.toUserMessage(resourceProvider)
+                            )
+                            else -> it.copy(isLoading = false, loadingMore = false, errorMessage = e.toUserMessage(resourceProvider))
+                        }
                     }
                     return
                 }

@@ -34,7 +34,6 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -84,7 +83,6 @@ class QqAuthLayerTest {
         authService = QqAuthService(cgiClient = cgiClient, nowMs = { clockMs })
         authProvider = QqAuthProvider(
             authService = authService,
-            userPreferences = userPreferences,
             nowMs = { clockMs }
         )
     }
@@ -220,7 +218,7 @@ class QqAuthLayerTest {
         assertEquals(PlatformQrPollResult.Waiting, authProvider.pollQrLogin(qrKey.key).getOrThrow())
         assertEquals(PlatformQrPollResult.Confirming(), authProvider.pollQrLogin(qrKey.key).getOrThrow())
         val authorized = authProvider.pollQrLogin(qrKey.key).getOrThrow() as PlatformQrPollResult.Authorized
-        assertEquals(AccountId.qq("987654321"), authorized.auth.accountId)
+        assertEquals(AccountId.qq("987654321"), authorized.auth.account.accountId)
 
         assertTrue(capturedAuthorizeCookie.contains("p_skey=PSKEY_TEST"))
         assertTrue(capturedAuthorizeCookie.contains("p_uin=o010086"))
@@ -234,15 +232,15 @@ class QqAuthLayerTest {
         assertEquals("QQLogin", req0["method"]!!.jsonPrimitive.content)
         assertEquals("OAUTH_CODE_123", req0["param"]!!.jsonObject["code"]!!.jsonPrimitive.content)
 
-        val stored = userPreferences.activeAccountOf(MusicPlatform.QQ).first()
-        assertNotNull(stored)
-        assertEquals(MusicPlatform.QQ, stored?.platform)
-        assertEquals("987654321", stored?.effectivePlatformUid)
-        assertEquals("QQ测试用户", stored?.nickname)
-        assertEquals("https://y.qq.com/avatar.jpg", stored?.avatarUrl)
-        assertEquals("Q_H_L_TEST_KEY", stored?.credentials?.get("musickey"))
-        assertEquals("REF_KEY_1", stored?.credentials?.get("refresh_key"))
-        assertEquals("2", stored?.credentials?.get("loginType"))
+        val account = authorized.auth.account
+        assertEquals(MusicPlatform.QQ, account.platform)
+        assertEquals("987654321", account.effectivePlatformUid)
+        assertEquals("QQ测试用户", account.nickname)
+        assertEquals("https://y.qq.com/avatar.jpg", account.avatarUrl)
+        assertEquals("Q_H_L_TEST_KEY", account.credentials["musickey"])
+        assertEquals("REF_KEY_1", account.credentials["refresh_key"])
+        assertEquals("2", account.credentials["loginType"])
+        assertTrue(userPreferences.accountsOf(MusicPlatform.QQ).first().isEmpty())
     }
 
     @Test
@@ -309,7 +307,7 @@ class QqAuthLayerTest {
         assertEquals(PlatformQrPollResult.Waiting, authProvider.pollQrLogin(qrKey.key).getOrThrow())
         assertEquals(PlatformQrPollResult.Confirming(), authProvider.pollQrLogin(qrKey.key).getOrThrow())
         val authorized = authProvider.pollQrLogin(qrKey.key).getOrThrow() as PlatformQrPollResult.Authorized
-        assertEquals(AccountId.qq("11223344"), authorized.auth.accountId)
+        assertEquals(AccountId.qq("11223344"), authorized.auth.account.accountId)
 
         val cgiJson = json.parseToJsonElement(capturedWxCgi).jsonObject
         assertEquals("1", cgiJson["comm"]!!.jsonObject["tmeLoginType"]!!.jsonPrimitive.content)
@@ -318,6 +316,13 @@ class QqAuthLayerTest {
         val param = cgiJson["req_0"]!!.jsonObject["param"]!!.jsonObject
         assertEquals("WX_AUTH_CODE_88", param["code"]!!.jsonPrimitive.content)
         assertEquals(QqConfig.WX_APP_ID, param["strAppid"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `扫码成功但缺少用户 ID 时按登录失败处理`() = runTest {
+        server.enqueue(MockResponse().setBody("window.wx_errcode=405;window.wx_code='CODE';"))
+        server.enqueue(MockResponse().setBody("""{"code":0,"req_0":{"code":0,"data":{"musickey":"W_X_KEY"}}}"""))
+        assertEquals(AppError.ParseError, authProvider.pollQrLogin("wx:UUID").exceptionOrNull())
     }
 
     @Test

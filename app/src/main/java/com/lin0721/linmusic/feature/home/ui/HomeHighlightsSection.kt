@@ -79,7 +79,7 @@ private val SpotlightCoverSize = 64.dp
 fun HomeHighlightsSection(
     dailySongs: List<DailySong>,
     toplists: List<ToplistInfo>,
-    recommendPlaylists: List<PersonalizedPlaylist>,
+    radarPlaylist: PersonalizedPlaylist?,
     personalFmMode: PersonalFmMode,
     fmCoverUrls: List<String>,
     isFmPlaying: Boolean,
@@ -97,7 +97,7 @@ fun HomeHighlightsSection(
 ) {
     val entries = rememberForYouEntries(
         toplists = toplists,
-        recommendPlaylists = recommendPlaylists,
+        radarPlaylist = radarPlaylist,
         personalFmMode = personalFmMode,
         fmCoverUrls = fmCoverUrls,
         isFmPlaying = isFmPlaying,

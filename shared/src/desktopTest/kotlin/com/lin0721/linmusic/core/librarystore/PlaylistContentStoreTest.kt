@@ -286,4 +286,27 @@ class PlaylistContentStoreTest {
         assertNull(flow.value.data)
         coordinator.close()
     }
+
+    @Test
+    fun `歌单内容写入所属平台活跃账号的缓存目录`() = runBlocking {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        prefs.upsertAccount(StoredAccount(uid = 100L, nickname = "A", cookies = "MUSIC_U=a"))
+        val repo = object : StubRepo() {
+            override fun getPlaylistDetail(id: Long): Flow<Result<PlaylistDetail>> =
+                flowOf(Result.success(PlaylistDetail(id = id, name = "歌单")))
+        }
+        val store = PlaylistContentStore(
+            playlistRepository = repo,
+            userPreferences = prefs,
+            metadataCache = testMetadataCache(dir) { 999L },
+            onlineState = FakeOnlineState(true),
+            diskWriteDebounceMs = 0L,
+            nowMs = { nowMs },
+            scope = storeScope
+        )
+        store.observe(PlaylistContentKey.Playlist(PlaylistId.netease(10L)))
+
+        val file = waitUntil { dir.walkTopDown().firstOrNull { it.extension == "json" } }
+        assertEquals("100", file.parentFile.name)
+    }
 }

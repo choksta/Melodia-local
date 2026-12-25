@@ -85,6 +85,7 @@ class RecentStore(
     private val store = KeyedStore(
         serializer = RecentContent.serializer(),
         diskKey = { key -> "recent_${key.diskSuffix}" },
+        diskScope = { key -> accountCacheScope(key.platform, AccountId.parseOrNull(key.accountKey)) },
         fetcher = ::fetchRecent,
         merge = ::mergeRecentContent,
         metadataCache = metadataCache,

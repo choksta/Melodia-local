@@ -25,8 +25,8 @@ import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
 import com.lin0721.linmusic.core.ui.components.FilterChipsRow
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
-import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -45,10 +45,6 @@ fun MessageScreen(
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val songNames by viewModel.songNames.collectAsStateWithLifecycle()
     val privateUnreadCount by unreadMonitor.unreadCount.collectAsStateWithLifecycle()
-
-    LaunchedEffect(viewModel) {
-        viewModel.toastEvent.collect { ToastManager.showToast(it) }
-    }
 
     LaunchedEffect(isLoggedIn, selectedTab) {
         if (isLoggedIn == true) viewModel.ensureLoaded(selectedTab)
@@ -157,10 +153,10 @@ private fun <T> MessageList(
                 }
             } else {
                 val listState = rememberLazyListState()
-                val shouldLoadMore by remember(current.hasMore, current.isLoadingMore, current.items.size) {
+                val shouldLoadMore by remember(current.hasMore, current.isLoadingMore, current.loadMoreError, current.items.size) {
                     derivedStateOf {
                         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                        lastVisible >= current.items.size - 3 && current.hasMore && !current.isLoadingMore
+                        lastVisible >= current.items.size - 3 && current.hasMore && !current.isLoadingMore && current.loadMoreError == null
                     }
                 }
 
@@ -189,6 +185,9 @@ private fun <T> MessageList(
                                 )
                             }
                         }
+                    }
+                    current.loadMoreError?.let { message ->
+                        item(key = "load_more_error") { LoadMoreError(message, pager::loadMore) }
                     }
                 }
             }

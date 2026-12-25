@@ -70,7 +70,7 @@ class AiGuideSettingsViewModelTest {
     }
 
     @Test
-    fun `缺少必填字段时不发起测试连接或获取模型请求`() = runTest(testDispatcher) {
+    fun `缺少必填字段时不发请求_自定义服务商可不填Key`() = runTest(testDispatcher) {
         val dataStore = InMemoryPreferencesDataStore()
         val store = AiGuideConfigStore(dataStore)
         var listCalls = 0
@@ -106,6 +106,17 @@ class AiGuideSettingsViewModelTest {
         vm.fetchModels()
         assertEquals(AiGuideFetchModelsState.MissingField(AiGuideConfigField.BASE_URL), vm.uiState.value.fetchModelsState)
         assertEquals(0, listCalls)
+
+        vm.updateBaseUrl("http://localhost:11434/v1")
+        vm.fetchModels()
+        advanceUntilIdle()
+        assertEquals(1, listCalls)
+        assertEquals("m1", vm.uiState.value.model)
+
+        vm.testConnection()
+        advanceUntilIdle()
+        assertEquals(1, testCalls)
+        assertEquals(AiGuideTestState.Success, vm.uiState.value.testState)
     }
 
     @Test

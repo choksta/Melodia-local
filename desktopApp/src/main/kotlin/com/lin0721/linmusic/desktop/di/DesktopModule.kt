@@ -178,7 +178,8 @@ private fun createPlaybackController(
     dlnaCastManager: DlnaCastManager? = null,
     podcastProgressPreferences: PodcastProgressPreferences? = null,
     equalizerRepository: EqualizerRepository? = null,
-    localDecryptProxy: LocalDecryptProxy? = null
+    localDecryptProxy: LocalDecryptProxy? = null,
+    encryptedAudioDecryptor: EncryptedAudioDecryptor = UnavailableAudioDecryptor
 ): DesktopPlaybackController = try {
     MpvPlaybackController(
         repository, settingsPreferences, playbackPreferences, desktopPreferences,
@@ -200,7 +201,8 @@ private fun createPlaybackController(
         dlnaCastManager = dlnaCastManager,
         podcastProgressPreferences = podcastProgressPreferences,
         equalizerRepository = equalizerRepository,
-        localDecryptProxy = localDecryptProxy
+        localDecryptProxy = localDecryptProxy,
+        encryptedAudioDecryptor = encryptedAudioDecryptor
     )
 } catch (e: LinkageError) {
     AppLogger.e(TAG, "libmpv 加载失败，播放不可用", e)
@@ -354,7 +356,8 @@ val desktopPlatformModule = module {
             getOrNull(), getOrNull(), getOrNull(), getOrNull<DlnaCastManager>(),
             getOrNull<PodcastProgressPreferences>(),
             getOrNull<EqualizerRepository>(),
-            getOrNull<LocalDecryptProxy>()
+            getOrNull<LocalDecryptProxy>(),
+            getOrNull<EncryptedAudioDecryptor>() ?: UnavailableAudioDecryptor
         )
     }
     single { DesktopVolumeBridge(get(named("local"))) }
@@ -708,7 +711,7 @@ val desktopViewModelModule = module {
     factoryOf(::PrivateChatViewModel)
     factoryOf(::ShareToFriendViewModel)
     factoryOf(::ArtistViewModel)
-    single { CommonSettingsViewModel(get(), get(), get(), getOrNull()) }
+    single { CommonSettingsViewModel(get(), get(), get(), getOrNull(), getOrNull()) }
     singleOf(::EqualizerViewModel)
     singleOf(::LxPluginSettingsViewModel)
     single { DesktopSettingsViewModel(get(), get(), get(), get(), get(), get()) }

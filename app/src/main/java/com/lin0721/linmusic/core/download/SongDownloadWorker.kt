@@ -220,7 +220,7 @@ class SongDownloadWorker(
             val platform = trackId.platform
             val query = PluginTrackQuery(trackId.rawId, songName, artistName, albumName, durationMs, platform)
             val outcome = if (platform == MusicPlatform.NETEASE) {
-                urlResolver.resolve(cloudFileId ?: songId, level, query, preferPlayerFallback = isPodcast, cloudOriginal = cloudFileId != null)
+                urlResolver.resolve(songId, level, query, preferPlayerFallback = isPodcast, cloudFileId = cloudFileId)
             } else {
                 urlResolver.resolvePlatform(trackId, level, query, kugouMeta)
             }

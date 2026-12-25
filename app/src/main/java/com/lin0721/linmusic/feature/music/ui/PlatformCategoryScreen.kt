@@ -57,6 +57,7 @@ import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
 import com.lin0721.linmusic.core.ui.components.DiscoverySectionSkeleton
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.platform.PlatformMessages
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.components.FilterChipsRow
@@ -207,9 +208,8 @@ fun PlatformCategoryScreen(
                                 info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - LOAD_MORE_THRESHOLD
                             }
                         }
-                        // 只随触底与列表长度触发，加载失败后不会自动连续重试
                         LaunchedEffect(nearEnd, state.playlists.size) {
-                            if (nearEnd) viewModel.loadMore()
+                            if (nearEnd && state.loadMoreError == null) viewModel.loadMore()
                         }
 
                         var initialBatchLimit by remember(catId) { mutableIntStateOf(-1) }
@@ -254,6 +254,11 @@ fun PlatformCategoryScreen(
                                 }
                             }
 
+                            state.loadMoreError?.let { message ->
+                                item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                                    LoadMoreError(message, viewModel::loadMore)
+                                }
+                            }
                             if (state.isLoadingMore) {
                                 item(key = "loading_more", span = { GridItemSpan(maxLineSpan) }) {
                                     Box(

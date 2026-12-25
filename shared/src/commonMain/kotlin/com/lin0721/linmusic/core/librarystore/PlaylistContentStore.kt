@@ -11,6 +11,7 @@ import com.lin0721.linmusic.core.network.OnlineStateProvider
 import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverMeta
 import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverResolver
 import com.lin0721.linmusic.core.playlistexternal.PlaylistExternalTrackStore
+import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
@@ -35,17 +36,22 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable
 sealed interface PlaylistContentKey {
     val diskSuffix: String
+    val platform: MusicPlatform
 
     @Serializable
     data class Playlist(val playlistId: PlaylistId) : PlaylistContentKey {
         override val diskSuffix: String
             get() = "playlist_${playlistId.canonical}"
+        override val platform: MusicPlatform
+            get() = playlistId.platform
     }
 
     @Serializable
     data class Album(val albumId: AlbumId) : PlaylistContentKey {
         override val diskSuffix: String
             get() = "album_${albumId.canonical}"
+        override val platform: MusicPlatform
+            get() = albumId.platform
     }
 }
 
@@ -143,6 +149,7 @@ class PlaylistContentStore(
     private val store = KeyedStore(
         serializer = PlaylistContent.serializer(),
         diskKey = { key -> "playlist_content_${key.diskSuffix}" },
+        diskScope = { key -> accountCacheScope(key.platform, activeAccountIdOf(key.platform)) },
         fetcher = ::fetchContent,
         merge = ::mergePlaylistContent,
         metadataCache = metadataCache,
@@ -157,6 +164,10 @@ class PlaylistContentStore(
     )
 
     fun observe(key: PlaylistContentKey): StateFlow<Snapshot<PlaylistContent>> = store.observe(key)
+
+    // 读取失败时按游客处理，不影响歌单加载
+    private suspend fun activeAccountIdOf(platform: MusicPlatform): AccountId? =
+        runCatchingCancellable { userPreferences?.activeAccountOf(platform)?.first()?.accountId }.getOrNull()
 
     suspend fun refresh(key: PlaylistContentKey, force: Boolean = false): Result<PlaylistContent> =
         store.refresh(key, force = force)

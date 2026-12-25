@@ -741,8 +741,7 @@ class QqCatalogTest {
             searchProviders = emptyList(),
             songQualityCache = null,
             platformSearchRouter = searchRouter,
-            enabledPlatforms = MutableStateFlow(setOf(MusicPlatform.NETEASE)),
-            onToast = {}
+            enabledPlatforms = MutableStateFlow(setOf(MusicPlatform.NETEASE))
         )
 
         store.searchExternal("周杰伦", MusicPlatform.QQ, isLoadMore = false)
@@ -787,8 +786,7 @@ class QqCatalogTest {
             searchProviders = listOf(fallbackProvider),
             songQualityCache = null,
             platformSearchRouter = disabledRouter,
-            enabledPlatforms = MutableStateFlow(setOf(MusicPlatform.NETEASE)),
-            onToast = {}
+            enabledPlatforms = MutableStateFlow(setOf(MusicPlatform.NETEASE))
         )
 
         store.searchExternal("回退", MusicPlatform.QQ, isLoadMore = false)

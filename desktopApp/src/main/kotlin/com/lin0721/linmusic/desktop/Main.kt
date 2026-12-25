@@ -57,6 +57,8 @@ import com.lin0721.linmusic.core.preferences.ThemeMode
 import com.lin0721.linmusic.core.preferences.ThemeSettings
 import com.lin0721.linmusic.core.preferences.UiScale
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.desktop.app.AOT_PROBE_ARG
+import com.lin0721.linmusic.desktop.app.AotCache
 import com.lin0721.linmusic.desktop.app.AppInfo
 import com.lin0721.linmusic.desktop.app.AppVisibility
 import com.lin0721.linmusic.desktop.app.DesktopCacheMigration
@@ -128,6 +130,7 @@ import com.lin0721.linmusic.desktop.ui.shell.rememberDesktopShellSession
 import com.lin0721.linmusic.desktop.ui.shell.rememberEffectiveMaximized
 import com.lin0721.linmusic.desktop.ui.shell.rememberEffectiveMinimized
 import com.lin0721.linmusic.desktop.ui.shell.rememberFullscreenState
+import com.lin0721.linmusic.desktop.ui.shell.runAotTrainingTour
 import com.lin0721.linmusic.desktop.ui.theme.MelodiaDesktopTheme
 import com.lin0721.linmusic.desktop.ui.theme.SystemDarkTheme
 import com.lin0721.linmusic.desktop.ui.theme.rememberDesktopPalette
@@ -202,6 +205,7 @@ private data class WindowSnapshot(
 
 @OptIn(FlowPreview::class)
 fun main(args: Array<String>) {
+    if (AOT_PROBE_ARG in args) return
     DesktopLaunchOptions.safeMode = "--safe-mode" in args
     PluginHostInfo.appVersion = AppInfo.version.takeIf { AppInfo.isRelease }
     DesktopLogging.install()
@@ -611,6 +615,12 @@ fun main(args: Array<String>) {
         val fullscreen = rememberFullscreenState(windowState, windowEffects)
         val lyricsView = rememberLyricsViewState(fullscreen)
         val shellSession = rememberDesktopShellSession(appDependencies, lyricsView, desktopStartup)
+        if (AotCache.isTraining) {
+            LaunchedEffect(Unit) {
+                runAotTrainingTour(shellSession.state, appDependencies.userPreferences)
+                exit()
+            }
+        }
         DisposableEffect(appDependencies) {
             onDispose { appDependencies.aiGuideViewModel?.clear() }
         }
@@ -704,6 +714,7 @@ fun main(args: Array<String>) {
                     koin.get<LocalLibraryRepository>()
                     koin.get<CloudLibrary>()
                 }
+                scope.launch(Dispatchers.IO) { AotCache.repairJarTimes() }
                 scope.launch(Dispatchers.IO) {
                     delay(1_000L)
                     pluginRepository.warmUp()

@@ -82,6 +82,8 @@ class DailyRecommendViewModelTest {
         override fun getCategoryDailySongs(): Flow<Result<CategoryDailySongs>> = flow { emit(categorySongs()) }
         override fun saveDailySongCategoryTags(categoryId: Long, tagIds: List<Long>): Flow<Result<Unit>> =
             flow { emit(saveTags(categoryId, tagIds)) }
+        override fun resolveRadarPlaylist(current: com.lin0721.linmusic.feature.home.data.PersonalizedPlaylist?) =
+            flowOf(Result.success(current))
     }
 
     private class FakePlaybackController : PlaybackController {

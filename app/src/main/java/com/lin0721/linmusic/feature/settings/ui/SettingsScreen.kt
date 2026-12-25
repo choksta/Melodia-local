@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -246,9 +247,10 @@ private fun MainSettingsMenu(
     val localMode by viewModel.isLocalMode.collectAsStateWithLifecycle()
     val settingsStrings = S.settings
     var query by rememberSaveable { mutableStateOf("") }
-    val results = remember(query, localMode, settingsStrings) {
+    val searchResult = remember(query, localMode, settingsStrings) {
         SettingsSearchIndex.search(query, localMode, settingsStrings)
     }
+    val highlightColor = MelodiaColors.AccentText
 
     LazyColumn(
         modifier = Modifier
@@ -268,7 +270,7 @@ private fun MainSettingsMenu(
         }
 
         if (query.isNotBlank()) {
-            if (results.isEmpty()) {
+            if (searchResult.entries.isEmpty()) {
                 item {
                     Text(
                         text = settingsStrings.searchNoResult,
@@ -278,10 +280,21 @@ private fun MainSettingsMenu(
                     )
                 }
             } else {
-                items(results) { entry ->
+                if (searchResult.isApproximate) {
+                    item {
+                        Text(
+                            text = settingsStrings.searchApproximateHint,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(MelodiaSpacing.xs)
+                        )
+                    }
+                }
+                items(searchResult.entries, key = { it.id }) { entry ->
+                    val subtitle = "${entry.subMenu.text(settingsStrings).title} · ${entry.section}"
                     SettingsRow(
-                        title = entry.title,
-                        subtitle = "${entry.subMenu.text(settingsStrings).title} · ${entry.section}",
+                        title = SettingsSearchMatcher.highlight(entry.title, searchResult.highlightTerms, highlightColor),
+                        subtitle = SettingsSearchMatcher.highlight(subtitle, searchResult.highlightTerms, highlightColor),
                         onClick = { onNavigate(entry.subMenu) }
                     )
                 }
@@ -490,6 +503,19 @@ private fun SettingsMainMenuRow(
 fun SettingsRow(
     title: String,
     subtitle: String,
+    onClick: () -> Unit
+) {
+    SettingsRow(
+        title = AnnotatedString(title),
+        subtitle = AnnotatedString(subtitle),
+        onClick = onClick
+    )
+}
+
+@Composable
+fun SettingsRow(
+    title: AnnotatedString,
+    subtitle: AnnotatedString,
     onClick: () -> Unit
 ) {
     Row(

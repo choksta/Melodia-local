@@ -146,7 +146,7 @@ class AiGuideSettingsStateTest {
             h.state.uiState.value.fetchState
         )
 
-        h.state.updateBaseUrl("https://custom.example.com")
+        h.state.selectProvider(AiGuideProvider.OPENAI)
         h.state.fetchModels()
         assertTrue(h.listCalls.isEmpty())
         assertEquals(
@@ -154,13 +154,31 @@ class AiGuideSettingsStateTest {
             h.state.uiState.value.fetchState
         )
 
-        h.state.updateApiKey("sk-custom")
+        h.state.updateApiKey("sk-openai")
         h.state.testConnection()
         assertTrue(h.testCalls.isEmpty())
         assertEquals(
             TestConnectionState.Failed(strings.missingField(AiGuideConfigField.MODEL)),
             h.state.uiState.value.testState
         )
+    }
+
+    @Test
+    fun `自定义服务商不填 Key 也能获取模型与测试连接`() = runTest(UnconfinedTestDispatcher()) {
+        val h = createHarness()
+        h.settingsFlow.emit(AiGuideSettings(provider = AiGuideProvider.CUSTOM))
+        runCurrent()
+
+        h.state.updateBaseUrl("http://localhost:11434/v1")
+        h.state.fetchModels()
+        runCurrent()
+        assertEquals(listOf("http://localhost:11434/v1" to ""), h.listCalls)
+
+        h.state.selectModel("m1")
+        h.state.testConnection()
+        runCurrent()
+        assertEquals("", h.testCalls.single().apiKey)
+        assertEquals(TestConnectionState.Success, h.state.uiState.value.testState)
     }
 
     @Test

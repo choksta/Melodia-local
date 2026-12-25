@@ -52,6 +52,7 @@ import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
 import com.lin0721.linmusic.desktop.ui.components.DialogButton
 import com.lin0721.linmusic.desktop.ui.components.DialogTextField
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.shell.PageViewModelFactory
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
@@ -285,6 +286,7 @@ internal fun ShareToFriendDialog(
                                         )
                                         if (state.hasMoreFollows &&
                                             !state.isLoadingMoreFollows &&
+                                            state.loadMoreError == null &&
                                             index >= follows.size - FOLLOW_LOAD_MORE_THRESHOLD
                                         ) {
                                             LaunchedEffect(state.followUsers.size) { viewModel.loadMoreFollows() }
@@ -301,6 +303,9 @@ internal fun ShareToFriendDialog(
                                             )
                                         }
                                     }
+                                }
+                                state.loadMoreError?.let { message ->
+                                    item(key = "follow_load_more_error") { LoadMoreError(message, viewModel::loadMoreFollows) }
                                 }
                             }
                         }

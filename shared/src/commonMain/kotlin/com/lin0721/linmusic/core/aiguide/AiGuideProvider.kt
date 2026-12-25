@@ -9,6 +9,10 @@ enum class AiGuideProvider(val id: String, val baseUrl: String) {
     OPENAI("openai", "https://api.openai.com/v1"),
     CUSTOM("custom", "");
 
+    // Ollama 等本地服务没有 Key
+    val requiresApiKey: Boolean
+        get() = this != CUSTOM
+
     companion object {
         fun fromId(id: String?): AiGuideProvider? =
             entries.firstOrNull { it.id == id }

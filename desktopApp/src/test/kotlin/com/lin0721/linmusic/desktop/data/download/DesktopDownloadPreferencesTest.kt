@@ -1,11 +1,15 @@
 package com.lin0721.linmusic.desktop.data.download
 
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lin0721.linmusic.core.download.DownloadRecord
+import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.preferences.PreferencesStores
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
@@ -103,5 +107,49 @@ class DesktopDownloadPreferencesTest {
         val verified = prefs.findVerifiedRecordsForTracks(listOf(t1, t2))
         assertEquals(listOf(t2), verified.map { it.effectiveTrackId })
         assertEquals(1, prefs.records.first().size)
+    }
+
+    @Test
+    fun unknownPlatformItemsAreSkippedOnReadAndKeptOnWrite() = runTest {
+        val dataStore = PreferencesStores.get(File(dir, "download_unknown_test.preferences_pb"))
+        val prefs = DesktopDownloadPreferences(dataStore)
+        val recordsKey = stringPreferencesKey("download_records")
+        val tasksKey = stringPreferencesKey("download_tasks")
+        fun record(hash: String) = DownloadRecord(
+            songId = -1L,
+            mediaStoreUri = File(dir, "$hash.mp3").path,
+            quality = "exhigh",
+            downloadedAt = 1L,
+            fileSize = 1L,
+            trackId = TrackId.kugou(hash)
+        )
+        fun task(hash: String) = DownloadTask(
+            id = hash,
+            songId = -1L,
+            songName = hash,
+            artistName = "",
+            level = "exhigh",
+            status = DownloadTaskStatus.QUEUED,
+            createdAt = 1L,
+            trackId = TrackId.kugou(hash)
+        )
+
+        prefs.addRecords(listOf(record("aa"), record("bb")))
+        prefs.saveTasks(listOf(task("aa"), task("bb")))
+        dataStore.edit { raw ->
+            for (key in listOf(recordsKey, tasksKey)) raw[key] = raw[key]!!.replace("kugou:aa", "ytmusic:aa")
+        }
+        assertEquals(listOf(TrackId.kugou("bb")), prefs.records.first().map { it.trackId })
+        assertEquals(listOf("bb"), prefs.loadTasks().map { it.id })
+
+        prefs.addRecord(record("cc"))
+        prefs.saveTasks(emptyList())
+        assertEquals(
+            listOf(TrackId.kugou("bb"), TrackId.kugou("cc")),
+            prefs.records.first().map { it.trackId }
+        )
+        val stored = dataStore.data.first()
+        assertTrue(stored[recordsKey]!!.contains("ytmusic:aa"))
+        assertTrue(stored[tasksKey]!!.contains("ytmusic:aa"))
     }
 }

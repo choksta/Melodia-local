@@ -27,9 +27,12 @@ import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.unit.dp
 import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.model.Album
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.feature.home.data.DailySong
+import com.lin0721.linmusic.feature.home.data.PersonalizedPlaylist
 import com.lin0721.linmusic.feature.home.domain.HomeCardKind
 import com.lin0721.linmusic.feature.home.domain.HomeSection
 import com.lin0721.linmusic.feature.home.domain.HomeSectionCard
@@ -63,6 +66,7 @@ fun HomeContent(
     isFmPlaying: Boolean,
     roamingCoverUrl: String,
     hotTopCoverUrl: String,
+    radarPlaylist: PersonalizedPlaylist?,
     isRoamingPlaying: Boolean,
     showForYou: Boolean
 ) {
@@ -139,7 +143,8 @@ fun HomeContent(
                                                     section.items.mapIndexed { index, card ->
                                                         DailySong(
                                                             id = card.entityId.toLongOrNull() ?: index.toLong(),
-                                                            name = card.title
+                                                            name = card.title,
+                                                            al = Album(picUrl = card.coverUrl)
                                                         )
                                                     }
                                                 }
@@ -148,7 +153,7 @@ fun HomeContent(
                                                 modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                                                 dailySongs = dailySongs,
                                                 toplists = data.toplistItems,
-                                                recommendPlaylists = data.recommendPlaylists,
+                                                radarPlaylist = radarPlaylist,
                                                 personalFmMode = personalFmMode,
                                                 fmCoverUrls = fmCoverUrls,
                                                 isFmPlaying = isFmPlaying,
@@ -186,6 +191,9 @@ fun HomeContent(
                                 if (data.isLoadingMore) {
                                     item { HomeShelfLoadingMore() }
                                 }
+                                data.loadMoreError?.let { message ->
+                                    item(key = "load_more_error") { LoadMoreError(message, onLoadMore) }
+                                }
                             }
                         }
                     }
@@ -196,7 +204,7 @@ fun HomeContent(
 
     // 翻页条件只能进 LaunchedEffect 的 key，不能塞进 snapshotFlow 的闭包——
     // uiState 是入参而非 State，闭包会一直捕获创建时那一份，翻页将永远触发不了。
-    val canLoadMore = feed != null && feed.browsePlatform == MusicPlatform.NETEASE && feed.hasMore && !feed.isLoadingMore
+    val canLoadMore = feed != null && feed.browsePlatform == MusicPlatform.NETEASE && feed.hasMore && !feed.isLoadingMore && feed.loadMoreError == null
 
     LaunchedEffect(listState, canLoadMore) {
         if (!canLoadMore) return@LaunchedEffect

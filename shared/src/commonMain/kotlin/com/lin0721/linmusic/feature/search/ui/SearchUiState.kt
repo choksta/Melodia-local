@@ -45,6 +45,7 @@ sealed interface SearchResultsUiState {
         val totalCount: Int,
         val hasMore: Boolean,
         val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null,
         val entityIds: Map<String, String> = emptyMap(),
         val trackIdByLegacyId: Map<Long, TrackId> = emptyMap()
     ) : SearchResultsUiState
@@ -59,7 +60,8 @@ sealed interface ExternalSearchUiState {
     data class Success(
         val tracks: List<com.lin0721.linmusic.core.source.ExternalTrack>,
         val hasMore: Boolean = true,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null
     ) : ExternalSearchUiState
     data object Empty : ExternalSearchUiState
     data class Error(val message: String) : ExternalSearchUiState

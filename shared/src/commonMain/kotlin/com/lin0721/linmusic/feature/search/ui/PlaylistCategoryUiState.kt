@@ -9,7 +9,8 @@ sealed interface PlaylistCategoryUiState {
         val playlists: List<PlaylistDetail>,
         val hasMore: Boolean,
         val total: Int,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null
     ) : PlaylistCategoryUiState
     data object Empty : PlaylistCategoryUiState
     data class Error(val message: String) : PlaylistCategoryUiState

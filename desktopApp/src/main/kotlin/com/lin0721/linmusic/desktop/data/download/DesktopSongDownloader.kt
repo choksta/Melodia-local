@@ -484,7 +484,7 @@ class DesktopSongDownloader(
 
         val query = PluginTrackQuery(effectiveTrackId.rawId, track.songName, track.artistName, track.albumName, track.durationMs, platform)
         val outcome = if (platform == MusicPlatform.NETEASE) {
-            urlResolver.resolve(track.downloadUrlSongId, level, query, preferPlayerFallback = track.isPodcast, cloudOriginal = track.cloudFileId != null)
+            urlResolver.resolve(songId, level, query, preferPlayerFallback = track.isPodcast, cloudFileId = track.cloudFileId)
         } else {
             urlResolver.resolvePlatform(effectiveTrackId, level, query, track.kugouMeta)
         }

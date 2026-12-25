@@ -514,6 +514,8 @@ class PlaylistViewModelStoreTest {
         override fun getDailySongCategoryConfigs() = flowOf(Result.success(emptyList<com.lin0721.linmusic.feature.home.domain.DailySongCategory>()))
         override fun getCategoryDailySongs() = flowOf(Result.success(com.lin0721.linmusic.feature.home.domain.CategoryDailySongs(null, emptyList())))
         override fun saveDailySongCategoryTags(categoryId: Long, tagIds: List<Long>) = flowOf(Result.success(Unit))
+        override fun resolveRadarPlaylist(current: com.lin0721.linmusic.feature.home.data.PersonalizedPlaylist?) =
+            flowOf(Result.success(current))
     }
 
     private open class StubLibrary : LibraryRepository {

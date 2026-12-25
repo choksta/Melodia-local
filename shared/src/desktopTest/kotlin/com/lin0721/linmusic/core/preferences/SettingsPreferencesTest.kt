@@ -110,6 +110,73 @@ class SettingsPreferencesTest {
     }
 
     @Test
+    fun decryptComponentPromptSuppressedDefaultsToFalseAndPersists() = runBlocking {
+        assertFalse(settings.decryptComponentPromptSuppressed.first())
+
+        settings.setDecryptComponentPromptSuppressed(true)
+        assertEquals(true, settings.decryptComponentPromptSuppressed.first())
+
+        settings.setDecryptComponentPromptSuppressed(false)
+        assertFalse(settings.decryptComponentPromptSuppressed.first())
+    }
+
+    @Test
+    fun perPlatformQualityPersistsIndependentlyAndDowngrades() = runBlocking {
+        val qq = com.lin0721.linmusic.core.source.MusicPlatform.QQ
+        val kugou = com.lin0721.linmusic.core.source.MusicPlatform.KUGOU
+        val netease = com.lin0721.linmusic.core.source.MusicPlatform.NETEASE
+
+        assertEquals("lossless", settings.wifiQuality(netease).first())
+        assertEquals("lossless", settings.wifiQuality(kugou).first())
+        assertEquals("lossless", settings.wifiQuality(qq).first())
+        assertEquals("standard", settings.mobileQuality(qq).first())
+        assertEquals("lossless", settings.downloadQuality(qq).first())
+
+        settings.saveWifiQuality(netease, "dolby")
+        settings.saveWifiQuality(kugou, "dolby")
+        settings.saveWifiQuality(qq, "jymaster")
+        settings.saveMobileQuality(kugou, "higher")
+        settings.saveDownloadQuality(qq, "dolby")
+
+        assertEquals("dolby", settings.wifiQuality(netease).first())
+        assertEquals("sky", settings.wifiQuality(kugou).first())
+        assertEquals("jymaster", settings.wifiQuality(qq).first())
+        assertEquals("standard", settings.mobileQuality(kugou).first())
+        assertEquals("sky", settings.downloadQuality(qq).first())
+        assertEquals("lossless", settings.downloadQuality(netease).first())
+    }
+
+    @Test
+    fun legacyGlobalQualityKeysMigrateAndDowngradePerPlatform() = runBlocking {
+        val store = PreferencesStores.get(File(dir, "legacy-quality.preferences_pb"))
+        store.edit { prefs ->
+            prefs[stringPreferencesKey("wifi_quality")] = "dolby"
+            prefs[stringPreferencesKey("mobile_quality")] = "higher"
+            prefs[stringPreferencesKey("download_quality")] = "dolby"
+        }
+        val migrated = SettingsPreferences(store)
+        val qq = com.lin0721.linmusic.core.source.MusicPlatform.QQ
+        val kugou = com.lin0721.linmusic.core.source.MusicPlatform.KUGOU
+        val netease = com.lin0721.linmusic.core.source.MusicPlatform.NETEASE
+
+        assertEquals("dolby", migrated.wifiQuality(netease).first())
+        assertEquals("sky", migrated.wifiQuality(kugou).first())
+        assertEquals("sky", migrated.wifiQuality(qq).first())
+
+        assertEquals("higher", migrated.mobileQuality(netease).first())
+        assertEquals("standard", migrated.mobileQuality(kugou).first())
+        assertEquals("standard", migrated.mobileQuality(qq).first())
+
+        assertEquals("dolby", migrated.downloadQuality(netease).first())
+        assertEquals("sky", migrated.downloadQuality(kugou).first())
+        assertEquals("sky", migrated.downloadQuality(qq).first())
+
+        migrated.saveWifiQuality(qq, "exhigh")
+        assertEquals("exhigh", migrated.wifiQuality(qq).first())
+        assertEquals("dolby", migrated.wifiQuality(netease).first())
+    }
+
+    @Test
     fun lanLinkPlaybackModeDefaultsToSingleDeviceAndSupportsMonotonicLwwSync() = runBlocking {
         var now = 5_000L
         val clockedSettings = SettingsPreferences(

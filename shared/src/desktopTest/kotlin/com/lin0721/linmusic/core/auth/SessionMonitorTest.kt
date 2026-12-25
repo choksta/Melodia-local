@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.core.auth
 
 import com.lin0721.linmusic.core.network.AppError
+import com.lin0721.linmusic.core.source.MusicPlatform
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -13,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -47,9 +49,15 @@ class SessionMonitorTest {
         nowMs = { now }
     )
 
-    private suspend fun login() {
-        prefs.saveCookies("MUSIC_U=old; os=pc")
-        prefs.saveUserProfile(UserProfile(uid = 1, nickname = "测试用户", avatarUrl = ""))
+    private suspend fun login(lastLoginRefreshAt: Long = 0L) {
+        prefs.upsertAccount(
+            StoredAccount(
+                uid = 1L,
+                nickname = "测试用户",
+                cookies = "MUSIC_U=old; os=pc",
+                lastLoginRefreshAt = lastLoginRefreshAt
+            )
+        )
     }
 
     private val onExpired: suspend () -> Unit = { expiredCount++ }
@@ -107,14 +115,13 @@ class SessionMonitorTest {
         repo.refreshResult = Result.success(listOf("MUSIC_U=fresh; Max-Age=1296000; Path=/"))
         monitor().verifyAtStartup(onExpired)
         assertEquals("MUSIC_U=fresh; os=pc", prefs.cookies.first())
-        assertEquals(now, prefs.lastLoginRefreshAt.first())
+        assertEquals(now, prefs.activeAccountOf(MusicPlatform.NETEASE).first()?.lastLoginRefreshAt)
         assertEquals(0, expiredCount)
     }
 
     @Test
     fun recentRefreshIsSkipped() = runTest {
-        login()
-        prefs.saveLastLoginRefreshAt(now - 60_000)
+        login(lastLoginRefreshAt = now - 60_000)
         repo.accountResults = listOf(Result.success(loggedInAccount()))
         monitor().verifyAtStartup(onExpired)
         assertEquals(0, repo.refreshCalls)
@@ -127,7 +134,7 @@ class SessionMonitorTest {
         repo.refreshResult = Result.failure(AppError.NetworkError)
         monitor().verifyAtStartup(onExpired)
         assertEquals("MUSIC_U=old; os=pc", prefs.cookies.first())
-        assertEquals(0L, prefs.lastLoginRefreshAt.first())
+        assertEquals(0L, prefs.activeAccountOf(MusicPlatform.NETEASE).first()?.lastLoginRefreshAt)
     }
 
     @Test
@@ -172,11 +179,12 @@ class SessionMonitorTest {
 
         assertEquals(1, expiredCount)
         assertEquals(1, player.stopAndClearCalls)
-        assertEquals(listOf<Long?>(3L), repo.logoutActiveUids)
+        assertEquals(listOf("MUSIC_U=3"), repo.logoutCookies)
         assertEquals(2L, prefs.activeUid.first())
         assertEquals(listOf(1L, 2L), prefs.accounts.first().map { it.uid })
         assertEquals(3L, notices.single().expiredProfile.uid)
         assertEquals(2L, notices.single().nextProfile?.uid)
+        assertTrue(notices.single().wasActive)
         assertEquals(
             AccountSwitchEvent(previousUid = 3L, currentUid = 2L, reason = AccountSwitchReason.EXPIRED),
             events.single()

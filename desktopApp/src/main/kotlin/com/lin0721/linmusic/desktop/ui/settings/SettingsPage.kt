@@ -21,6 +21,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -128,10 +129,8 @@ fun SettingsPage(
     val entries = SettingsPlatformFilter.apply(allEntries, localMode = currentPlatform == MusicPlatform.LOCAL)
     var query by remember { mutableStateOf("") }
     val searching = query.isNotBlank()
-    val sections = SettingsCategory.entries.mapNotNull { category ->
-        val matched = entries.filter { it.category == category && matchesSettingsQuery(query, it.searchText) }
-        if (matched.isEmpty()) null else category to matched
-    }
+    val searchResult = searchSettingsEntries(query, entries)
+    val sections = searchResult.sections
     val categories = SettingsCategory.entries.filter { category -> entries.any { it.category == category } }
 
     val scrollState = rememberScrollState()
@@ -177,6 +176,7 @@ fun SettingsPage(
             categories = categories,
             active = activeCategory,
             searching = searching,
+            isApproximate = searchResult.isApproximate,
             resultCount = sections.sumOf { it.second.size },
             onSelectCategory = { category ->
                 sectionTops[category]?.let { top ->
@@ -192,6 +192,7 @@ fun SettingsPage(
                         SettingsSection(
                             category = category,
                             entries = items,
+                            highlightTerms = searchResult.highlightTerms,
                             modifier = Modifier.onGloballyPositioned { coordinates ->
                                 val top = coordinates.positionInParent().y.roundToInt()
                                 if (sectionTops[category] != top) sectionTops[category] = top
@@ -214,6 +215,7 @@ private fun SettingsHeader(
     categories: List<SettingsCategory>,
     active: SettingsCategory?,
     searching: Boolean,
+    isApproximate: Boolean,
     resultCount: Int,
     onSelectCategory: (SettingsCategory) -> Unit
 ) {
@@ -227,10 +229,14 @@ private fun SettingsHeader(
             Spacer(Modifier.width(24.dp))
             SettingsSearchField(query, onQueryChange, Modifier.widthIn(max = 420.dp).weight(1f))
         }
-        // 搜索中改为显示结果数，保持头部高度不变
+        // 搜索中改为显示结果数或近似提示，保持头部高度不变
         Box(Modifier.padding(top = 12.dp).height(32.dp), contentAlignment = Alignment.CenterStart) {
             if (searching) {
-                Text(S.desktop.settingsSearchResultCount(resultCount), color = DesktopColors.TextGray, fontSize = 13.sp)
+                Text(
+                    if (isApproximate) S.settings.searchApproximateHint else S.desktop.settingsSearchResultCount(resultCount),
+                    color = DesktopColors.TextGray,
+                    fontSize = 13.sp
+                )
             } else {
                 val categoryScroll = rememberScrollState()
                 val wheelStepPx = with(LocalDensity.current) { CategoryWheelStep.toPx() }
@@ -291,13 +297,20 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, 
 }
 
 @Composable
-private fun SettingsSection(category: SettingsCategory, entries: List<SettingsEntry>, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        SettingsSectionTitle(category.label)
-        entries.forEachIndexed { index, entry ->
-            val group = entry.group
-            if (group != null && group != entries.getOrNull(index - 1)?.group) SettingsGroupTitle(group)
-            key(entry.key) { entry.content() }
+private fun SettingsSection(
+    category: SettingsCategory,
+    entries: List<SettingsEntry>,
+    highlightTerms: List<String>,
+    modifier: Modifier = Modifier
+) {
+    CompositionLocalProvider(LocalSettingsHighlightTerms provides highlightTerms) {
+        Column(modifier) {
+            SettingsSectionTitle(category.label)
+            entries.forEachIndexed { index, entry ->
+                val group = entry.group
+                if (group != null && group != entries.getOrNull(index - 1)?.group) SettingsGroupTitle(group)
+                key(entry.key) { entry.content() }
+            }
         }
     }
 }

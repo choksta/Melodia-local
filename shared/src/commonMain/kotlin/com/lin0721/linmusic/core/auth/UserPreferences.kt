@@ -8,9 +8,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.lin0721.linmusic.core.json.TolerantListSerializer
+import com.lin0721.linmusic.core.json.encodeKeepingUnknown
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.source.MusicPlatform
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -48,13 +51,17 @@ data class StoredAccount(
     val platform: MusicPlatform = MusicPlatform.NETEASE,
     val platformUid: String = "",
     val credentials: Map<String, String> = emptyMap(),
-    val vipLabel: String = ""
+    val vipLabel: String = "",
+    // 每次登录重新生成，续期不变；异步结果写回前据此确认账号未退出或重新登录
+    val loginId: String = ""
 ) {
     val effectivePlatformUid: String
         get() = platformUid.trim().ifEmpty { uid.toString() }
 
     val accountId: AccountId
         get() = AccountId.of(platform, effectivePlatformUid)
+
+    fun isSameLogin(other: StoredAccount): Boolean = accountId == other.accountId && loginId == other.loginId
 
     fun toUserProfile(): UserProfile = UserProfile(uid = uid, nickname = nickname, avatarUrl = avatarUrl)
 }
@@ -87,10 +94,9 @@ class UserPreferences(
         // 当前平台（默认 netease），沿用旧浏览平台存储键
         private val KEY_CURRENT_BROWSE_PLATFORM = stringPreferencesKey("current_browse_platform")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
-        // 兼容旧单账户直接调用 saveCookies -> saveUserProfile 时暂存未关联 uid 的 Cookie
-        private val KEY_PENDING_COOKIES = stringPreferencesKey("pending_cookies")
 
         // 旧版单账户键（迁移后删除）
+        private val KEY_PENDING_COOKIES = stringPreferencesKey("pending_cookies")
         private val KEY_USER_PROFILE = stringPreferencesKey("user_profile_json")
         private val KEY_COOKIES = stringPreferencesKey("user_cookies")
         private val KEY_LAST_LOGIN_REFRESH = longPreferencesKey("last_login_refresh_at")
@@ -219,7 +225,7 @@ class UserPreferences(
             if (idx < 0) return@edit
             val updated = list[idx].copy(lastUsedAt = nowMs())
             list[idx] = updated
-            prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(list)
+            writeAccounts(prefs, list)
 
             val activeMap = decodeActiveMap(prefs[KEY_ACTIVE_ACCOUNTS_BY_PLATFORM]).toMutableMap()
             activeMap[accountId.platform.key] = accountId.canonical
@@ -227,7 +233,6 @@ class UserPreferences(
 
             if (accountId.platform == MusicPlatform.NETEASE) {
                 prefs[KEY_ACTIVE_UID] = updated.uid
-                prefs.remove(KEY_PENDING_COOKIES)
                 migrateBlockedArtistsToUid(prefs, updated.uid)
             }
             switched = true
@@ -245,24 +250,32 @@ class UserPreferences(
         return nextAccountId
     }
 
-    // 增量更新指定平台账号的凭据字典与可选刷新时间戳
-    suspend fun updatePlatformCredentials(
-        accountId: AccountId,
-        credentials: Map<String, String>,
-        lastRefreshAt: Long? = null
-    ) {
+    // 更新 snapshot 那次登录的账号并返回结果；账号已退出或重新登录时不写，返回 null
+    suspend fun updateAccount(snapshot: StoredAccount, transform: (StoredAccount) -> StoredAccount): StoredAccount? {
+        var result: StoredAccount? = null
         dataStore.edit { prefs ->
             migrateLegacyInTransaction(prefs)
             val list = decodeAccounts(prefs[KEY_ACCOUNTS_JSON]).toMutableList()
-            val idx = list.indexOfFirst { it.accountId == accountId }
+            val idx = list.indexOfFirst { it.isSameLogin(snapshot) }
             if (idx < 0) return@edit
-            val existing = list[idx]
-            list[idx] = existing.copy(
-                credentials = existing.credentials + credentials,
-                lastLoginRefreshAt = lastRefreshAt ?: existing.lastLoginRefreshAt
-            )
-            prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(list)
+            val updated = transform(list[idx])
+            list[idx] = updated
+            writeAccounts(prefs, list)
+            result = updated
         }
+        return result
+    }
+
+    // 移除 snapshot 那次登录的账号；已退出或重新登录时不动，返回 false
+    suspend fun removeAccountIfCurrent(snapshot: StoredAccount): Boolean {
+        var removed = false
+        dataStore.edit { prefs ->
+            migrateLegacyInTransaction(prefs)
+            if (decodeAccounts(prefs[KEY_ACCOUNTS_JSON]).none { it.isSameLogin(snapshot) }) return@edit
+            removePlatformAccountInTransaction(prefs, snapshot.accountId)
+            removed = true
+        }
+        return removed
     }
 
     // 仅供 AccountSwitcher 写入当前平台
@@ -282,7 +295,6 @@ class UserPreferences(
             prefs[KEY_ACTIVE_ACCOUNTS_BY_PLATFORM] = json.encodeToString(activeMap)
             if (platform == MusicPlatform.NETEASE) {
                 prefs.remove(KEY_ACTIVE_UID)
-                prefs.remove(KEY_PENDING_COOKIES)
             }
         }
     }
@@ -293,9 +305,6 @@ class UserPreferences(
     val accounts: Flow<List<UserProfile>> = accountsOf(MusicPlatform.NETEASE)
         .map { list -> list.map { it.toUserProfile() } }
         .distinctUntilChanged()
-
-    // 完整存储网易账户列表（供需要 Cookie/时间信息时读取）
-    val storedAccounts: Flow<List<StoredAccount>> = accountsOf(MusicPlatform.NETEASE)
 
     // 当前活跃网易账户 UID；未登录为 null
     val activeUid: Flow<Long?> = activeAccountOf(MusicPlatform.NETEASE)
@@ -308,29 +317,9 @@ class UserPreferences(
         .distinctUntilChanged()
 
     // 读取当前活跃网易账户 Cookie
-    val cookies: Flow<String?> = migratedData()
-        .map { prefs ->
-            resolveActiveNeteaseAccount(prefs)?.cookies?.takeIf { it.isNotEmpty() } ?: prefs[KEY_PENDING_COOKIES]
-        }
+    val cookies: Flow<String?> = activeAccountOf(MusicPlatform.NETEASE)
+        .map { it?.cookies?.takeIf { cookies -> cookies.isNotEmpty() } }
         .distinctUntilChanged()
-
-    // 当前活跃网易账户上次成功刷新登录态的时间戳（毫秒），从未刷新过为 0
-    val lastLoginRefreshAt: Flow<Long> = activeAccountOf(MusicPlatform.NETEASE)
-        .map { it?.lastLoginRefreshAt ?: 0L }
-        .distinctUntilChanged()
-
-    suspend fun saveLastLoginRefreshAt(timeMs: Long) {
-        dataStore.edit { prefs ->
-            migrateLegacyInTransaction(prefs)
-            val list = decodeAccounts(prefs[KEY_ACCOUNTS_JSON]).toMutableList()
-            val activeNetease = resolveActiveNeteaseAccount(prefs, list) ?: return@edit
-            val idx = list.indexOfFirst { it.accountId == activeNetease.accountId }
-            if (idx >= 0) {
-                list[idx] = list[idx].copy(lastLoginRefreshAt = timeMs)
-                prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(list)
-            }
-        }
-    }
 
     // 按当前活跃网易账户 UID 隔离的屏蔽艺人 ID 列表；未登录使用独立匿名键
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -360,7 +349,6 @@ class UserPreferences(
         dataStore.edit { prefs ->
             migrateLegacyInTransaction(prefs)
             val list = decodeAccounts(prefs[KEY_ACCOUNTS_JSON]).toMutableList()
-            val stagedCookies = prefs[KEY_PENDING_COOKIES]
             val now = nowMs()
             val idx = list.indexOfFirst { it.platform == MusicPlatform.NETEASE && it.uid == profile.uid }
             if (idx >= 0) {
@@ -368,48 +356,26 @@ class UserPreferences(
                 val updated = existing.copy(
                     nickname = profile.nickname,
                     avatarUrl = profile.avatarUrl,
-                    cookies = stagedCookies ?: existing.cookies,
                     lastUsedAt = maxOf(existing.lastUsedAt, now)
                 )
                 list[idx] = updated
-                prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(list)
+                writeAccounts(prefs, list)
                 syncActivePlatformInTransaction(prefs, updated.accountId, updated.uid)
-                prefs.remove(KEY_PENDING_COOKIES)
             } else if (list.count { it.platform == MusicPlatform.NETEASE } < MAX_ACCOUNTS) {
                 val created = StoredAccount(
                     uid = profile.uid,
                     nickname = profile.nickname,
                     avatarUrl = profile.avatarUrl,
-                    cookies = stagedCookies.orEmpty(),
-                    lastLoginRefreshAt = 0L,
                     lastUsedAt = now,
                     platform = MusicPlatform.NETEASE,
                     platformUid = profile.uid.toString()
                 )
                 list.add(created)
-                prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(list)
+                writeAccounts(prefs, list)
                 syncActivePlatformInTransaction(prefs, created.accountId, created.uid)
-                prefs.remove(KEY_PENDING_COOKIES)
                 migrateBlockedArtistsToUid(prefs, profile.uid)
             } else {
                 AppLogger.w(TAG, "账户数量已达上限 ($MAX_ACCOUNTS)，忽略新增 uid=${profile.uid}")
-            }
-        }
-    }
-
-    // 保存网易 Cookie（有活跃网易账户时更新当前账户，无活跃账户时暂存以兼容先存 Cookie 后存资料的调用序）
-    suspend fun saveCookies(cookies: String) {
-        dataStore.edit { prefs ->
-            migrateLegacyInTransaction(prefs)
-            val list = decodeAccounts(prefs[KEY_ACCOUNTS_JSON]).toMutableList()
-            val activeNetease = resolveActiveNeteaseAccount(prefs, list)
-            val idx = if (activeNetease != null) list.indexOfFirst { it.accountId == activeNetease.accountId } else -1
-            if (idx >= 0) {
-                list[idx] = list[idx].copy(cookies = cookies)
-                prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(list)
-                prefs.remove(KEY_PENDING_COOKIES)
-            } else {
-                prefs[KEY_PENDING_COOKIES] = cookies
             }
         }
     }
@@ -418,7 +384,6 @@ class UserPreferences(
     suspend fun clearUserProfile() {
         dataStore.edit { prefs ->
             migrateLegacyInTransaction(prefs)
-            prefs.remove(KEY_PENDING_COOKIES)
             val activeNetease = resolveActiveNeteaseAccount(prefs) ?: return@edit
             removePlatformAccountInTransaction(prefs, activeNetease.accountId)
         }
@@ -432,24 +397,18 @@ class UserPreferences(
     suspend fun switchTo(uid: Long): Boolean =
         switchPlatformAccount(AccountId.netease(uid))
 
-    // 移除指定网易账户；若移除的是当前活跃账户，切到 lastUsedAt 最近的剩余网易账户，返回切换后的 activeUid（无则返回 null）
-    suspend fun removeAccount(uid: Long): Long? {
-        val nextId = removePlatformAccount(AccountId.netease(uid))
-        return nextId?.neteaseIdOrNull()
-    }
-
     // ─── 事务内部实现 ───
 
+    // 登录写入：整体替换旧凭据并换发登录标识，登录前发出的续期、校验结果随之作废
     private fun upsertPlatformAccountInTransaction(
         prefs: MutablePreferences,
         rawAccount: StoredAccount,
         activate: Boolean
     ): UpsertAccountResult {
-        val account = if (rawAccount.platformUid.isBlank()) {
-            rawAccount.copy(platformUid = rawAccount.uid.toString())
-        } else {
-            rawAccount
-        }
+        val account = rawAccount.copy(
+            platformUid = rawAccount.effectivePlatformUid,
+            loginId = UUID.randomUUID().toString()
+        )
         val list = decodeAccounts(prefs[KEY_ACCOUNTS_JSON]).toMutableList()
         val activeMap = decodeActiveMap(prefs[KEY_ACTIVE_ACCOUNTS_BY_PLATFORM]).toMutableMap()
         val now = nowMs()
@@ -459,11 +418,6 @@ class UserPreferences(
         val idx = list.indexOfFirst { it.accountId == targetAccountId }
         if (idx >= 0) {
             val existing = list[idx]
-            val mergedCredentials = if (account.credentials.isNotEmpty()) {
-                existing.credentials + account.credentials
-            } else {
-                existing.credentials
-            }
             val updated = existing.copy(
                 uid = if (account.uid != 0L) account.uid else existing.uid,
                 nickname = account.nickname,
@@ -476,12 +430,13 @@ class UserPreferences(
                 },
                 lastUsedAt = if (activate) maxOf(existing.lastUsedAt, targetLastUsed) else existing.lastUsedAt,
                 platform = account.platform,
-                platformUid = account.effectivePlatformUid,
-                credentials = mergedCredentials,
-                vipLabel = account.vipLabel.ifEmpty { existing.vipLabel }
+                platformUid = account.platformUid,
+                credentials = account.credentials,
+                vipLabel = account.vipLabel.ifEmpty { existing.vipLabel },
+                loginId = account.loginId
             )
             list[idx] = updated
-            prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(list)
+            writeAccounts(prefs, list)
 
             val shouldActivate = activate || activeMap[account.platform.key].isNullOrBlank()
             if (shouldActivate) {
@@ -490,7 +445,6 @@ class UserPreferences(
                 prefs[KEY_ACTIVE_ACCOUNTS_BY_PLATFORM] = json.encodeToString(activeMap)
             }
             if (account.platform == MusicPlatform.NETEASE) {
-                prefs.remove(KEY_PENDING_COOKIES)
                 migrateBlockedArtistsToUid(prefs, updated.uid)
             }
             return UpsertAccountResult.Updated(updated)
@@ -502,7 +456,7 @@ class UserPreferences(
 
         val added = account.copy(lastUsedAt = targetLastUsed)
         list.add(added)
-        prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(list)
+        writeAccounts(prefs, list)
 
         val shouldActivate = activate || activeMap[account.platform.key].isNullOrBlank()
         if (shouldActivate) {
@@ -511,7 +465,6 @@ class UserPreferences(
             prefs[KEY_ACTIVE_ACCOUNTS_BY_PLATFORM] = json.encodeToString(activeMap)
         }
         if (account.platform == MusicPlatform.NETEASE) {
-            prefs.remove(KEY_PENDING_COOKIES)
             migrateBlockedArtistsToUid(prefs, added.uid)
         }
         return UpsertAccountResult.Added(added)
@@ -521,7 +474,7 @@ class UserPreferences(
         val list = decodeAccounts(prefs[KEY_ACCOUNTS_JSON]).toMutableList()
         val removed = list.removeAll { it.accountId == accountId }
         if (removed) {
-            prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(list)
+            writeAccounts(prefs, list)
         }
 
         val activeMap = decodeActiveMap(prefs[KEY_ACTIVE_ACCOUNTS_BY_PLATFORM]).toMutableMap()
@@ -579,6 +532,7 @@ class UserPreferences(
     }
 
     private fun migrateLegacyInTransaction(prefs: MutablePreferences) {
+        prefs.remove(KEY_PENDING_COOKIES)
         if (prefs[KEY_ACCOUNTS_JSON].isNullOrBlank() &&
             (prefs[KEY_USER_PROFILE] != null || prefs[KEY_COOKIES] != null || prefs[KEY_LAST_LOGIN_REFRESH] != null)
         ) {
@@ -598,7 +552,7 @@ class UserPreferences(
                     platform = MusicPlatform.NETEASE,
                     platformUid = legacyProfile.uid.toString()
                 )
-                prefs[KEY_ACCOUNTS_JSON] = json.encodeToString(listOf(migrated))
+                writeAccounts(prefs, listOf(migrated))
                 prefs[KEY_ACTIVE_UID] = migrated.uid
                 migrateBlockedArtistsToUid(prefs, migrated.uid)
             }
@@ -661,14 +615,17 @@ class UserPreferences(
         return result
     }
 
-    private fun resolveActiveNeteaseAccount(
-        prefs: Preferences,
-        accounts: List<StoredAccount> = decodeAccounts(prefs[KEY_ACCOUNTS_JSON])
-    ): StoredAccount? = resolveActiveAccountsByPlatform(prefs, accounts)[MusicPlatform.NETEASE]
+    private fun resolveActiveNeteaseAccount(prefs: Preferences): StoredAccount? =
+        resolveActiveAccountsByPlatform(prefs)[MusicPlatform.NETEASE]
+
+    private fun writeAccounts(prefs: MutablePreferences, accounts: List<StoredAccount>) {
+        prefs[KEY_ACCOUNTS_JSON] =
+            json.encodeKeepingUnknown(StoredAccount.serializer(), accounts, previousRaw = prefs[KEY_ACCOUNTS_JSON])
+    }
 
     private fun decodeAccounts(raw: String?): List<StoredAccount> {
         if (raw.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<StoredAccount>>(raw) }
+        return runCatching { json.decodeFromString(TolerantListSerializer(StoredAccount.serializer()), raw) }
             .onFailure { AppLogger.w(TAG, "账户列表反序列化失败", it) }
             .getOrDefault(emptyList())
     }

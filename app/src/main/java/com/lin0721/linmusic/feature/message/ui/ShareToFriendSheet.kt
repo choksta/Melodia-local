@@ -47,6 +47,7 @@ import coil3.compose.AsyncImage
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.MelodiaDragHandle
 import com.lin0721.linmusic.core.ui.components.PlaceholderTextField
 import com.lin0721.linmusic.core.ui.components.ToastManager
@@ -258,13 +259,14 @@ fun ShareToFriendSheet(
                         val shouldLoadMore by remember(
                             current.hasMoreFollows,
                             current.isLoadingMoreFollows,
+                            current.loadMoreError,
                             recentUsers.size,
                             followUsers.size
                         ) {
                             derivedStateOf {
                                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                                 val total = listState.layoutInfo.totalItemsCount
-                                total > 0 && lastVisible >= total - 3 && current.hasMoreFollows && !current.isLoadingMoreFollows
+                                total > 0 && lastVisible >= total - 3 && current.hasMoreFollows && !current.isLoadingMoreFollows && current.loadMoreError == null
                             }
                         }
 
@@ -324,6 +326,9 @@ fun ShareToFriendSheet(
                                         )
                                     }
                                 }
+                            }
+                            current.loadMoreError?.let { message ->
+                                item(key = "load_more_error") { LoadMoreError(message, viewModel::loadMoreFollows) }
                             }
                         }
                     }

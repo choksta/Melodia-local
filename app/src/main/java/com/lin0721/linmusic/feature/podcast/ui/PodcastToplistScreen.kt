@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.feature.home.ui.ErrorContent
@@ -125,7 +126,7 @@ private fun ProgramToplist(
             val listState = rememberLazyListState()
             LoadMoreEffect(
                 listState,
-                enabled = state.programsHasMore && !state.isLoadingMorePrograms,
+                enabled = state.programsHasMore && !state.isLoadingMorePrograms && state.programsLoadMoreError == null,
                 onLoadMore = onLoadMore
             )
             LazyColumn(
@@ -151,6 +152,9 @@ private fun ProgramToplist(
                             )
                         }
                     }
+                }
+                state.programsLoadMoreError?.let { message ->
+                    item(key = "load_more_error") { LoadMoreError(message, onLoadMore) }
                 }
             }
         }

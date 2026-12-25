@@ -586,7 +586,8 @@ fun PlaylistScreen(
                                             artist = item.ar.joinToString("/") { it.name },
                                             coverUrl = item.al.picUrl,
                                             qualitySongId = item.id.takeIf { it > 0L },
-                                            maxBrLevel = item.privilege?.maxBrLevel
+                                            maxBrLevel = item.privilege?.maxBrLevel,
+                                            privilegeSt = item.privilege?.st
                                         ),
                                         isCurrent = currentTrack?.mediaId == item.id.toString(),
                                         isPlaying = isPlaying,
@@ -670,6 +671,7 @@ fun PlaylistScreen(
                         onEditInfoClick = { showEditInfoDialog = true },
                         hasMoreTracks = state.hasMoreTracks,
                         isLoadingMoreTracks = state.isLoadingMoreTracks,
+                        loadMoreTracksError = state.loadMoreTracksError,
                         onLoadMoreTracks = { viewModel.loadMoreTracks() },
                         onLocateTrack = { trackId -> viewModel.ensureTrackLoaded(trackId) },
                         currentTrackId = currentTrack?.mediaId,

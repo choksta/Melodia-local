@@ -24,17 +24,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.SwingDialog
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.node.Ref
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogWindow
+import androidx.compose.ui.window.WindowDecoration
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberDialogState
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.ui.theme.floatingOutline
@@ -42,6 +46,7 @@ import com.lin0721.linmusic.core.ui.theme.themedShadow
 import com.lin0721.linmusic.desktop.platform.linux.LinuxSniTrayHost
 import com.lin0721.linmusic.desktop.platform.linux.isLinuxSniTrayAvailable
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
+import java.awt.GraphicsConfiguration
 import java.awt.GraphicsEnvironment
 import java.awt.Image
 import java.awt.MouseInfo
@@ -50,6 +55,7 @@ import java.awt.Rectangle
 import java.awt.SystemTray
 import java.awt.Toolkit
 import java.awt.TrayIcon
+import java.awt.Window
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.WindowAdapter
@@ -142,11 +148,21 @@ private fun TrayMenuWindow(
     onDismiss: () -> Unit
 ) {
     val dismiss by rememberUpdatedState(onDismiss)
-    DialogWindow(
+    val dialogRef = remember { Ref<Window>() }
+    SwingDialog(
         onCloseRequest = onDismiss,
-        state = rememberDialogState(size = DpSize.Unspecified),
+        // 内容首次组合时尺寸未定，由 Compose 定好尺寸后回调算位置
+        state = rememberDialogState(
+            position = WindowPosition(Alignment { size, _, _ ->
+                val location = menuLocation(anchor, size.width, size.height)
+                // 返回值相对窗口所在显示器，与托盘可能不在同一台
+                val origin = dialogRef.value?.let { usableBounds(it.graphicsConfiguration) } ?: usableBounds(anchor)
+                IntOffset(location.x - origin.x, location.y - origin.y)
+            }),
+            size = DpSize.Unspecified
+        ),
         title = "Melodia",
-        undecorated = true,
+        decoration = WindowDecoration.Undecorated(),
         transparent = true,
         resizable = false,
         alwaysOnTop = true,
@@ -157,7 +173,8 @@ private fun TrayMenuWindow(
             } else {
                 false
             }
-        }
+        },
+        init = { dialogRef.value = it }
     ) {
         DisposableEffect(window) {
             // 点击菜单以外区域时窗口失焦，随即收起
@@ -168,7 +185,8 @@ private fun TrayMenuWindow(
             onDispose { window.removeWindowFocusListener(listener) }
         }
         LaunchedEffect(anchor) {
-            window.pack()
+            // 仅处理菜单已打开时再次右键
+            if (!window.isShowing) return@LaunchedEffect
             window.location = menuLocation(anchor, window.width, window.height)
             window.toFront()
             window.requestFocus()
@@ -256,6 +274,10 @@ private fun usableBounds(point: Point): Rectangle {
     val env = GraphicsEnvironment.getLocalGraphicsEnvironment()
     val config = env.screenDevices.map { it.defaultConfiguration }.firstOrNull { it.bounds.contains(point) }
         ?: env.defaultScreenDevice.defaultConfiguration
+    return usableBounds(config)
+}
+
+private fun usableBounds(config: GraphicsConfiguration): Rectangle {
     val bounds = config.bounds
     val insets = Toolkit.getDefaultToolkit().getScreenInsets(config)
     return Rectangle(

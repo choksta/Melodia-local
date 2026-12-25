@@ -69,6 +69,7 @@ import com.lin0721.linmusic.core.download.ui.DownloadQualityPickerSheet
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
 import com.lin0721.linmusic.core.ui.components.CoverPreviewBounds
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.LocalCoverPreview
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
@@ -291,7 +292,7 @@ fun RadioDetailScreen(
                     } else if (!state.isReloadingPrograms) {
                         state.loadMoreError?.let { message ->
                             item(key = "load_more_error") {
-                                SectionError(message = message, onRetry = { viewModel.loadMore() })
+                                LoadMoreError(message = message, onRetry = { viewModel.loadMore() })
                             }
                         }
                     }

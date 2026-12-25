@@ -71,11 +71,16 @@ class PodcastCategoryViewModelTest {
     }
 
     @Test
-    fun `翻页按已加载数量作偏移，失败时停止翻页`() {
+    fun `翻页按已加载数量作偏移，失败时保留hasMore并支持重试`() {
+        var failOffset3 = true
         repository.categoryHotRadios = { _, offset ->
             when (offset) {
                 0 -> page(true, testRadio(1), testRadio(2))
                 2 -> page(true, testRadio(3))
+                3 -> if (failOffset3) {
+                    failOffset3 = false
+                    failure()
+                } else page(false, testRadio(4))
                 else -> failure()
             }
         }
@@ -87,7 +92,13 @@ class PodcastCategoryViewModelTest {
 
         vm.loadMore()
         assertEquals(3, vm.success().radios.size)
+        assertEquals(true, vm.success().hasMore)
+        assertTrue(!vm.success().loadMoreError.isNullOrBlank())
+
+        vm.loadMore()
+        assertEquals(listOf(1L, 2L, 3L, 4L), vm.success().radios.map { it.id })
         assertEquals(false, vm.success().hasMore)
+        assertEquals(null, vm.success().loadMoreError)
     }
 
     @Test

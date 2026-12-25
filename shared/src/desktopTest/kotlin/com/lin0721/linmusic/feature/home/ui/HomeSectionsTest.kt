@@ -10,6 +10,11 @@ import com.lin0721.linmusic.core.auth.FakeAuthRepository
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.SyncProfileAfterLoginUseCase
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.auth.UserProfile
+import com.lin0721.linmusic.core.model.Album
+import com.lin0721.linmusic.core.model.Artist
+import com.lin0721.linmusic.core.model.PlaylistDetail
+import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.network.OnlineStateProvider
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.KugouTrackMeta
@@ -31,9 +36,11 @@ import com.lin0721.linmusic.core.platform.repository.UnifiedRankTracksPage
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserPlaylist
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserRecordTrack
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserSubcount
+import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.PlaybackPreferences
 import com.lin0721.linmusic.core.player.QueueItem
+import com.lin0721.linmusic.core.player.RecentFmTrack
 import com.lin0721.linmusic.core.playlistmutation.PlaylistMutationBus
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.songlike.LoadLikedSongIdsUseCase
@@ -52,8 +59,10 @@ import com.lin0721.linmusic.feature.home.domain.HomeCardTarget
 import com.lin0721.linmusic.feature.home.domain.HomeSection
 import com.lin0721.linmusic.feature.home.domain.HomeShelf
 import com.lin0721.linmusic.feature.home.domain.ToplistInfo
+import com.lin0721.linmusic.feature.home.domain.pickRadarPlaylist
 import com.lin0721.linmusic.feature.home.ui.HomeUiState
 import com.lin0721.linmusic.feature.home.ui.HomeViewModel
+import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
 import com.lin0721.linmusic.feature.playlist.domain.CreatePlaylistAndAddSongUseCase
 import com.lin0721.linmusic.feature.playlist.domain.FakeCreateRepository
 import com.lin0721.linmusic.feature.playlist.domain.FakePlaylistRepository
@@ -77,6 +86,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.resetMain
@@ -86,6 +96,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -597,6 +608,267 @@ class HomeSectionsTest {
         assertEquals(HomeCardKind.PLAYLIST, quick.items.first().kind)
     }
 
+    @Test
+    fun `雷达挑选优先推荐歌单其次货架最后回退缓存`() = runTest(scheduler) {
+        val fromRecommend = PersonalizedPlaylist(1L, "推荐私人雷达", "https://p/rec.jpg")
+        val shelfCard = HomeCard.Playlist(2L, "货架私人雷达", "https://p/shelf.jpg", "")
+        val shelves = listOf(HomeShelf("block", "发现", cards = listOf(shelfCard)))
+
+        assertEquals(fromRecommend, pickRadarPlaylist(listOf(fromRecommend), shelves))
+        assertEquals(
+            PersonalizedPlaylist(2L, "货架私人雷达", "https://p/shelf.jpg"),
+            pickRadarPlaylist(emptyList(), shelves)
+        )
+        assertNull(pickRadarPlaylist(emptyList(), emptyList()))
+
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        val settings = SettingsPreferences(InMemoryPreferencesStore())
+        val playbackPrefs = PlaybackPreferences(InMemoryPreferencesStore())
+        val cached = PersonalizedPlaylist(3L, "缓存私人雷达", "https://p/cache.jpg")
+        val repo = object : SimpleHomeRepo() {
+            override fun resolveRadarPlaylist(current: PersonalizedPlaylist?) =
+                flowOf(Result.success(current ?: cached))
+        }
+
+        val vm = buildHomeViewModel(prefs, settings, playbackPrefs, RecordingPlaybackController(), homeRepository = repo)
+        scheduler.advanceUntilIdle()
+
+        assertEquals(cached, vm.radarPlaylist.value)
+    }
+
+    @Test
+    fun `榜首封面首次失败后下拉刷新能重新获取`() = runTest(scheduler) {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        val settings = SettingsPreferences(InMemoryPreferencesStore())
+        val playbackPrefs = PlaybackPreferences(InMemoryPreferencesStore())
+        var calls = 0
+        val homeRepo = object : SimpleHomeRepo() {
+            override fun getToplistDetail() = flowOf(
+                Result.success(
+                    listOf(ToplistInfo(19723756L, "热歌榜", "https://p/hot.jpg", "每日更新", emptyList()))
+                )
+            )
+        }
+        val playlistRepo = object : PlaylistRepository by FakePlaylistRepository() {
+            override fun getPlaylistDetail(id: Long): Flow<Result<PlaylistDetail>> {
+                calls++
+                return if (calls == 1) {
+                    flowOf(Result.failure(RuntimeException("网络失败")))
+                } else {
+                    flowOf(
+                        Result.success(
+                            PlaylistDetail(
+                                id = id,
+                                name = "热歌榜",
+                                tracks = listOf(Track(10L, "热歌", al = Album(picUrl = "https://p/top1.jpg")))
+                            )
+                        )
+                    )
+                }
+            }
+        }
+
+        val vm = buildHomeViewModel(
+            prefs, settings, playbackPrefs, RecordingPlaybackController(),
+            homeRepository = homeRepo,
+            playlistRepository = playlistRepo
+        )
+        scheduler.advanceUntilIdle()
+        assertEquals("", vm.hotlistTopCoverUrl.value)
+        assertEquals(1, calls)
+
+        vm.refreshHomeData()
+        scheduler.advanceUntilIdle()
+        assertEquals("https://p/top1.jpg?param=300y300", vm.hotlistTopCoverUrl.value)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `FM预取无订阅者时不请求`() = runTest(scheduler) {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        prefs.saveUserProfile(UserProfile(uid = 100L, nickname = "测试用户", avatarUrl = ""))
+        val settings = SettingsPreferences(InMemoryPreferencesStore())
+        val playbackPrefs = PlaybackPreferences(InMemoryPreferencesStore())
+        var fmCalls = 0
+        val playbackRepo = object : SimplePlaybackRepo() {
+            override fun getPersonalFmSongs(mode: PersonalFmMode): Flow<Result<List<Track>>> {
+                fmCalls++
+                return flowOf(Result.success(listOf(Track(1L, "FM1", al = Album(picUrl = "https://p/1.jpg")))))
+            }
+        }
+
+        buildHomeViewModel(
+            prefs, settings, playbackPrefs, RecordingPlaybackController(),
+            playbackRepository = playbackRepo
+        )
+        scheduler.advanceUntilIdle()
+
+        assertEquals(0, fmCalls)
+    }
+
+    @Test
+    fun `FM预取无记录时请求而有记录或未登录时不请求`() = runTest(scheduler) {
+        // 无记录且已登录 -> 请求
+        val prefs1 = UserPreferences(InMemoryPreferencesStore())
+        prefs1.saveUserProfile(UserProfile(uid = 100L, nickname = "用户1", avatarUrl = ""))
+        val settings1 = SettingsPreferences(InMemoryPreferencesStore())
+        val playbackPrefs1 = PlaybackPreferences(InMemoryPreferencesStore())
+        var calls1 = 0
+        val vm1 = buildHomeViewModel(
+            prefs1, settings1, playbackPrefs1, RecordingPlaybackController(),
+            playbackRepository = object : SimplePlaybackRepo() {
+                override fun getPersonalFmSongs(mode: PersonalFmMode): Flow<Result<List<Track>>> {
+                    calls1++
+                    return flowOf(
+                        Result.success(
+                            listOf(
+                                Track(1L, "A", ar = listOf(Artist(1L, "歌手A")), al = Album(picUrl = "https://p/1.jpg"))
+                            )
+                        )
+                    )
+                }
+            }
+        )
+        val job1 = backgroundScope.launch { vm1.fmPreview.collect {} }
+        scheduler.advanceUntilIdle()
+        assertEquals(1, calls1)
+        assertEquals(listOf(1L), vm1.fmPreview.value?.items?.map { it.songId })
+        job1.cancel()
+
+        // 有本地封面记录 -> 不请求
+        val prefs2 = UserPreferences(InMemoryPreferencesStore())
+        prefs2.saveUserProfile(UserProfile(uid = 100L, nickname = "用户2", avatarUrl = ""))
+        val playbackPrefs2 = PlaybackPreferences(InMemoryPreferencesStore())
+        playbackPrefs2.saveRecentFmTracks(listOf(RecentFmTrack(songId = 9L, coverUrl = "https://p/old.jpg", title = "旧FM")))
+        var calls2 = 0
+        val vm2 = buildHomeViewModel(
+            prefs2, SettingsPreferences(InMemoryPreferencesStore()), playbackPrefs2, RecordingPlaybackController(),
+            playbackRepository = object : SimplePlaybackRepo() {
+                override fun getPersonalFmSongs(mode: PersonalFmMode): Flow<Result<List<Track>>> {
+                    calls2++
+                    return flowOf(Result.success(emptyList()))
+                }
+            }
+        )
+        val job2 = backgroundScope.launch { vm2.fmPreview.collect {} }
+        scheduler.advanceUntilIdle()
+        assertEquals(0, calls2)
+        job2.cancel()
+
+        // 未登录 -> 不请求
+        var calls3 = 0
+        val vm3 = buildHomeViewModel(
+            UserPreferences(InMemoryPreferencesStore()),
+            SettingsPreferences(InMemoryPreferencesStore()),
+            PlaybackPreferences(InMemoryPreferencesStore()),
+            RecordingPlaybackController(),
+            playbackRepository = object : SimplePlaybackRepo() {
+                override fun getPersonalFmSongs(mode: PersonalFmMode): Flow<Result<List<Track>>> {
+                    calls3++
+                    return flowOf(Result.success(emptyList()))
+                }
+            }
+        )
+        val job3 = backgroundScope.launch { vm3.fmPreview.collect {} }
+        scheduler.advanceUntilIdle()
+        assertEquals(0, calls3)
+        job3.cancel()
+    }
+
+    @Test
+    fun `FM预取失败后无关偏好写入不重复请求而刷新会重试`() = runTest(scheduler) {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        prefs.saveUserProfile(UserProfile(uid = 100L, nickname = "用户", avatarUrl = ""))
+        val playbackPrefs = PlaybackPreferences(InMemoryPreferencesStore())
+        var calls = 0
+        val vm = buildHomeViewModel(
+            prefs, SettingsPreferences(InMemoryPreferencesStore()), playbackPrefs, RecordingPlaybackController(),
+            playbackRepository = object : SimplePlaybackRepo() {
+                override fun getPersonalFmSongs(mode: PersonalFmMode): Flow<Result<List<Track>>> {
+                    calls++
+                    return flowOf(Result.failure(RuntimeException("网络失败")))
+                }
+            }
+        )
+        val job = backgroundScope.launch { vm.fmPreview.collect {} }
+        scheduler.advanceUntilIdle()
+        assertEquals(1, calls)
+
+        playbackPrefs.saveIntelligencePreferred(true)
+        scheduler.advanceUntilIdle()
+        assertEquals(1, calls)
+
+        vm.refreshHomeData()
+        scheduler.advanceUntilIdle()
+        assertEquals(2, calls)
+        job.cancel()
+    }
+
+    @Test
+    fun `FM点击直接消费预取结果且第二次点击重新请求`() = runTest(scheduler) {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        prefs.saveUserProfile(UserProfile(uid = 100L, nickname = "用户", avatarUrl = ""))
+        val settings = SettingsPreferences(InMemoryPreferencesStore())
+        val playbackPrefs = PlaybackPreferences(InMemoryPreferencesStore())
+        val player = RecordingPlaybackController()
+        var calls = 0
+        val playbackRepo = object : SimplePlaybackRepo() {
+            override fun getPersonalFmSongs(mode: PersonalFmMode): Flow<Result<List<Track>>> {
+                calls++
+                val id = calls.toLong()
+                return flowOf(Result.success(listOf(Track(id, "FM-$id", al = Album(picUrl = "https://p/$id.jpg")))))
+            }
+        }
+        val vm = buildHomeViewModel(prefs, settings, playbackPrefs, player, playbackRepository = playbackRepo)
+        val job = backgroundScope.launch { vm.fmPreview.collect {} }
+        scheduler.advanceUntilIdle()
+        assertEquals(1, calls)
+
+        // 第一次点击直接使用预取
+        vm.startPersonalFm()
+        scheduler.advanceUntilIdle()
+        assertEquals(1, calls)
+        assertEquals(listOf(1L), player.startPersonalFmCalls.last().map { it.songId })
+
+        // 第二次点击不能复用已消费批次
+        vm.startPersonalFm()
+        scheduler.advanceUntilIdle()
+        assertEquals(2, calls)
+        assertEquals(listOf(2L), player.startPersonalFmCalls.last().map { it.songId })
+        job.cancel()
+    }
+
+    @Test
+    fun `FM切换模式后旧预取结果作废并重新请求`() = runTest(scheduler) {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        prefs.saveUserProfile(UserProfile(uid = 100L, nickname = "用户", avatarUrl = ""))
+        val settings = SettingsPreferences(InMemoryPreferencesStore())
+        val playbackPrefs = PlaybackPreferences(InMemoryPreferencesStore())
+        val requestedModes = mutableListOf<PersonalFmMode>()
+        val playbackRepo = object : SimplePlaybackRepo() {
+            override fun getPersonalFmSongs(mode: PersonalFmMode): Flow<Result<List<Track>>> {
+                requestedModes += mode
+                val id = requestedModes.size.toLong()
+                return flowOf(Result.success(listOf(Track(id, "FM-$mode", al = Album(picUrl = "https://p/$id.jpg")))))
+            }
+        }
+        val vm = buildHomeViewModel(
+            prefs, settings, playbackPrefs, RecordingPlaybackController(),
+            playbackRepository = playbackRepo
+        )
+        val job = backgroundScope.launch { vm.fmPreview.collect {} }
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf(PersonalFmMode.DEFAULT), requestedModes)
+        assertEquals(PersonalFmMode.DEFAULT, vm.fmPreview.value?.mode)
+
+        settings.savePersonalFmMode(PersonalFmMode.FAMILIAR)
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf(PersonalFmMode.DEFAULT, PersonalFmMode.FAMILIAR), requestedModes)
+        assertEquals(PersonalFmMode.FAMILIAR, vm.fmPreview.value?.mode)
+        assertEquals(listOf(2L), vm.fmPreview.value?.items?.map { it.songId })
+        job.cancel()
+    }
+
     private fun buildHomeViewModel(
         prefs: UserPreferences,
         settings: SettingsPreferences,
@@ -604,11 +876,12 @@ class HomeSectionsTest {
         player: PlaybackController,
         homeRepository: HomeRepository = SimpleHomeRepo(),
         recentRepository: RecentRepository = SimpleRecentRepo(),
+        playlistRepository: PlaylistRepository = FakePlaylistRepository(),
+        playbackRepository: com.lin0721.linmusic.core.player.data.PlaybackRepository = SimplePlaybackRepo(),
         discoverRouter: PlatformDiscoverRouter? = null,
         platformLibraryRepository: PlatformLibraryRepository? = null
     ): HomeViewModel {
         val externalStore = PlaylistExternalTrackStore(InMemoryPreferencesStore())
-        val playlistRepo = FakePlaylistRepository()
         val likeRepo = object : SongLikeRepository {
             override val likedSongIds: StateFlow<Set<Long>> = MutableStateFlow(emptySet())
             override val likedTrackIds: StateFlow<Set<TrackId>> = MutableStateFlow(emptySet())
@@ -618,10 +891,10 @@ class HomeSectionsTest {
         }
         val collectDelegate = SongCollectDelegate(
             userPlaylistRepository = FakeUserPlaylistRepository(),
-            playlistRepository = playlistRepo,
+            playlistRepository = playlistRepository,
             songLikeRepository = likeRepo,
             createPlaylistAndAddSongUseCase = CreatePlaylistAndAddSongUseCase(
-                FakeCreateRepository(), playlistRepo, PlaylistMutationBus()
+                FakeCreateRepository(), playlistRepository, PlaylistMutationBus()
             ),
             userPreferences = prefs,
             resourceProvider = testResourceProvider,
@@ -640,7 +913,7 @@ class HomeSectionsTest {
         return trackVm { HomeViewModel(
             syncProfileAfterLoginUseCase = SyncProfileAfterLoginUseCase(prefs, authRepo),
             accountSwitcher = AccountSwitcher(prefs, authRepo),
-            playbackRepository = SimplePlaybackRepo(),
+            playbackRepository = playbackRepository,
             homeRepository = homeRepository,
             recentRepository = recentRepository,
             playerManager = player,
@@ -651,7 +924,7 @@ class HomeSectionsTest {
             songLikeRepository = likeRepo,
             songCollectDelegate = collectDelegate,
             podcastPlayer = podcastPlayer,
-            playlistRepository = playlistRepo,
+            playlistRepository = playlistRepository,
             onlineState = object : OnlineStateProvider {
                 override val online = MutableStateFlow(true)
             },
@@ -668,6 +941,7 @@ class HomeSectionsTest {
     private class RecordingPlaybackController : PlaybackController by FakePlaybackController() {
         val queueCalls = mutableListOf<Triple<List<QueueItem>, Int, String>>()
         val playNextCalls = mutableListOf<List<QueueItem>>()
+        val startPersonalFmCalls = mutableListOf<List<QueueItem>>()
         var lastPlaySource: com.lin0721.linmusic.core.player.PlaySource? = null
 
         override fun playQueue(
@@ -684,6 +958,10 @@ class HomeSectionsTest {
         override fun addToPlayNext(items: List<QueueItem>) {
             playNextCalls += items
         }
+
+        override fun startPersonalFm(items: List<QueueItem>, platform: MusicPlatform) {
+            startPersonalFmCalls += items
+        }
     }
 
     private open class SimpleHomeRepo : HomeRepository {
@@ -698,9 +976,10 @@ class HomeSectionsTest {
         override fun getDailySongCategoryConfigs() = flowOf(Result.success(emptyList<com.lin0721.linmusic.feature.home.domain.DailySongCategory>()))
         override fun getCategoryDailySongs() = flowOf(Result.success(com.lin0721.linmusic.feature.home.domain.CategoryDailySongs(null, emptyList())))
         override fun saveDailySongCategoryTags(categoryId: Long, tagIds: List<Long>) = flowOf(Result.success(Unit))
+        override fun resolveRadarPlaylist(current: PersonalizedPlaylist?) = flowOf(Result.success(current))
     }
 
-    private class SimplePlaybackRepo : com.lin0721.linmusic.core.player.data.PlaybackRepository {
+    private open class SimplePlaybackRepo : com.lin0721.linmusic.core.player.data.PlaybackRepository {
         override val playlistRecorded = kotlinx.coroutines.flow.MutableSharedFlow<Long>()
         override fun getSongUrl(songId: Long) = flowOf(Result.success(""))
         override fun getSongDetail(songId: Long) = flowOf(Result.success(com.lin0721.linmusic.core.model.Track(songId, "")))

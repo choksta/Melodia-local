@@ -24,11 +24,14 @@ import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.MoreVert
 import com.lin0721.linmusic.core.ui.components.CollectToggleButton
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 
 // 音乐 Tab: 默认呈现全部歌曲（未就绪时回退热门歌曲），搜索框有内容时改为呈现该歌手的搜索结果
 fun LazyListScope.artistMusicTab(
     songs: List<Track>,
     loadingMore: Boolean = false,
+    loadMoreError: String?,
+    onRetryLoadMore: () -> Unit,
     likedSongIds: Set<Long>,
     currentTrackId: String?,
     isPlaying: Boolean,
@@ -55,7 +58,7 @@ fun LazyListScope.artistMusicTab(
         searching && songSearch.errorMessage != null -> item(key = "search_error") {
             CenteredStatus { StatusText(songSearch.errorMessage.orEmpty()) }
         }
-        displaySongs.isEmpty() -> item(key = "empty_songs") {
+        displaySongs.isEmpty() -> if (searching || loadMoreError == null) item(key = "empty_songs") {
             CenteredStatus { StatusText(if (searching) S.artist.emptySearchResult else S.artist.emptySongs) }
         }
         else -> {
@@ -71,7 +74,8 @@ fun LazyListScope.artistMusicTab(
                         coverUrl = track.al.picUrl,
                         isVip = track.fee == 1,
                         qualitySongId = track.id.takeIf { it > 0L },
-                        maxBrLevel = track.privilege?.maxBrLevel
+                        maxBrLevel = track.privilege?.maxBrLevel,
+                        privilegeSt = track.privilege?.st
                     ),
                     isActive = isActive,
                     isPlaying = isPlaying,
@@ -130,6 +134,9 @@ fun LazyListScope.artistMusicTab(
                 }
             }
         }
+    }
+    loadMoreError?.let { message ->
+        item(key = if (searching) "search_more_error" else "songs_more_error") { LoadMoreError(message, onRetryLoadMore) }
     }
 }
 

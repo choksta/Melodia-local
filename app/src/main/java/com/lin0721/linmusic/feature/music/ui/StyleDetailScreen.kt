@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.smoothVerticalGradient
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
@@ -141,7 +142,7 @@ private fun StyleDetailList(
     val shouldLoadMore by remember(data) {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            data.hasMoreSongs && !data.isLoadingMore && !data.isContentLoading && !data.isSongsLoading &&
+            data.hasMoreSongs && !data.isLoadingMore && !data.isContentLoading && !data.isSongsLoading && data.loadMoreError == null &&
                 lastVisible >= listState.layoutInfo.totalItemsCount - SONG_LOAD_MORE_THRESHOLD
         }
     }
@@ -241,6 +242,9 @@ private fun StyleDetailList(
                         )
                     }
                 }
+            }
+            data.loadMoreError?.let { message ->
+                item(key = "load_more_error") { LoadMoreError(message, viewModel::loadMoreSongs) }
             }
         }
     }

@@ -67,9 +67,11 @@ fun ArtistContent(
     fansCount: Long,
     songs: List<Track>,
     songsLoadingMore: Boolean = false,
+    songsLoadMoreError: String? = null,
     albums: List<ArtistAlbum>,
     albumsHasMore: Boolean,
     albumsLoadingMore: Boolean,
+    albumsLoadMoreError: String? = null,
     similarArtists: List<ArtistInfo>,
     likedSongIds: Set<Long>,
     blockedArtistIds: Set<Long>,
@@ -93,6 +95,7 @@ fun ArtistContent(
     onSaveNewCollection: (String, Long) -> Unit,
     onRequireLogin: () -> Unit,
     onLoadMoreSongs: () -> Unit = {},
+    onRetrySongs: () -> Unit = {},
     onLoadMoreAlbums: () -> Unit,
     songSearch: ArtistSongSearchState,
     onSongSearchQueryChange: (String) -> Unit,
@@ -167,11 +170,15 @@ fun ArtistContent(
             total > 0 && lastVisible >= total - 5
         }
     }
-    LaunchedEffect(shouldLoadMore, selectedTab, songs.size) {
+    LaunchedEffect(shouldLoadMore, selectedTab, songs.size, albums.size, songSearch.active, songSearch.results.size) {
         if (!shouldLoadMore) return@LaunchedEffect
         when (selectedTab) {
-            0 -> if (songSearch.active) onLoadMoreSongSearch() else onLoadMoreSongs()
-            1 -> onLoadMoreAlbums()
+            0 -> if (songSearch.active) {
+                if (songSearch.loadMoreError == null) onLoadMoreSongSearch()
+            } else if (songsLoadMoreError == null) {
+                onLoadMoreSongs()
+            }
+            1 -> if (albumsLoadMoreError == null) onLoadMoreAlbums()
         }
     }
 
@@ -268,6 +275,8 @@ fun ArtistContent(
                     0 -> artistMusicTab(
                         songs = songs,
                         loadingMore = songsLoadingMore,
+                        loadMoreError = if (songSearch.active) songSearch.loadMoreError else songsLoadMoreError,
+                        onRetryLoadMore = if (songSearch.active) onLoadMoreSongSearch else onRetrySongs,
                         likedSongIds = likedSongIds,
                         currentTrackId = currentTrackId,
                         isPlaying = isPlaying,
@@ -286,6 +295,8 @@ fun ArtistContent(
                     1 -> artistAlbumTab(
                         albums = albums,
                         loadingMore = albumsLoadingMore,
+                        loadMoreError = albumsLoadMoreError,
+                        onRetryLoadMore = onLoadMoreAlbums,
                         onAlbumClick = onAlbumClick,
                         albumEntityIds = albumEntityIds,
                         onAlbumEntityClick = onAlbumEntityClick

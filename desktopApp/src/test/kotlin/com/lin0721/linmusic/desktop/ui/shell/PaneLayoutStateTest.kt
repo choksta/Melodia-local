@@ -15,6 +15,7 @@ class PaneLayoutStateTest {
     private class RecordingPersistence : PaneLayoutPersistence {
         val modes = mutableListOf<LibraryMode>()
         val viewModes = mutableListOf<LibraryViewMode>()
+        val expandedViewModes = mutableListOf<LibraryViewMode>()
         val libraryWidths = mutableListOf<Float>()
         val dockWidths = mutableListOf<Float>()
         override fun saveLibraryMode(mode: LibraryMode) {
@@ -22,6 +23,9 @@ class PaneLayoutStateTest {
         }
         override fun saveLibraryViewMode(mode: LibraryViewMode) {
             viewModes += mode
+        }
+        override fun saveLibraryExpandedViewMode(mode: LibraryViewMode) {
+            expandedViewModes += mode
         }
         override fun saveLibraryWidth(widthDp: Float) {
             libraryWidths += widthDp
@@ -222,11 +226,40 @@ class PaneLayoutStateTest {
         val state = create()
 
         state.applyLibraryMode(LibraryMode.DEFAULT)
-        state.applyLibraryMode(LibraryMode.EXPANDED)
         state.updateViewMode(LibraryViewMode.LIST)
         state.updateViewMode(LibraryViewMode.SMALL_GRID)
+        state.applyLibraryMode(LibraryMode.EXPANDED)
+        state.updateViewMode(LibraryViewMode.LARGE_GRID)
+        state.updateViewMode(LibraryViewMode.LARGE_GRID)
+        state.updateViewMode(LibraryViewMode.COMPACT_LIST, LibraryMode.RAIL)
 
         assertEquals(listOf(LibraryMode.EXPANDED), persistence.modes)
+        assertEquals(LibraryViewMode.SMALL_GRID, state.libraryViewMode)
+        assertEquals(LibraryViewMode.LARGE_GRID, state.libraryExpandedViewMode)
         assertEquals(listOf(LibraryViewMode.SMALL_GRID), persistence.viewModes)
+        assertEquals(listOf(LibraryViewMode.LARGE_GRID), persistence.expandedViewModes)
+    }
+
+    @Test
+    fun defaultAndExpandedViewModesAreIndependent() {
+        val state = PaneLayoutState(
+            initialMode = LibraryMode.DEFAULT,
+            initialViewMode = LibraryViewMode.COMPACT_LIST,
+            initialLibraryWidth = 300.dp,
+            initialDockWidth = 340.dp,
+            persistence = persistence,
+            initialExpandedViewMode = LibraryViewMode.LARGE_GRID
+        )
+
+        state.updateViewMode(LibraryViewMode.LIST, LibraryMode.DEFAULT)
+        assertEquals(LibraryViewMode.LIST, state.libraryViewMode)
+        assertEquals(LibraryViewMode.LARGE_GRID, state.libraryExpandedViewMode)
+
+        state.updateViewMode(LibraryViewMode.SMALL_GRID, LibraryMode.EXPANDED)
+        assertEquals(LibraryViewMode.LIST, state.libraryViewMode)
+        assertEquals(LibraryViewMode.SMALL_GRID, state.libraryExpandedViewMode)
+
+        assertEquals(listOf(LibraryViewMode.LIST), persistence.viewModes)
+        assertEquals(listOf(LibraryViewMode.SMALL_GRID), persistence.expandedViewModes)
     }
 }

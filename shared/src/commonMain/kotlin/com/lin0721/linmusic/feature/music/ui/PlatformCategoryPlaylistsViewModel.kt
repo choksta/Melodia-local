@@ -30,7 +30,8 @@ sealed interface PlatformCategoryPlaylistsUiState {
         val playlists: List<UnifiedPlaylist>,
         val page: Int = 1,
         val hasMore: Boolean = false,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null
     ) : PlatformCategoryPlaylistsUiState
 }
 
@@ -107,7 +108,7 @@ class PlatformCategoryPlaylistsViewModel(
 
         val nextPage = current.page + 1
         _uiState.update { state ->
-            if (state is PlatformCategoryPlaylistsUiState.Success) state.copy(isLoadingMore = true) else state
+            if (state is PlatformCategoryPlaylistsUiState.Success) state.copy(isLoadingMore = true, loadMoreError = null) else state
         }
 
         loadMoreJob = viewModelScope.launch {
@@ -138,9 +139,8 @@ class PlatformCategoryPlaylistsViewModel(
                             isLoadingMore = false
                         )
                     },
-                    onFailure = {
-                        // 失败后不自动重试，等待用户再次触底或刷新
-                        state.copy(isLoadingMore = false)
+                    onFailure = { error ->
+                        state.copy(isLoadingMore = false, loadMoreError = error.toUserMessage(resourceProvider))
                     }
                 )
             }

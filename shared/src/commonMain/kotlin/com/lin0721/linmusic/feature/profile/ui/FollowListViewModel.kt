@@ -30,7 +30,8 @@ sealed interface FollowListUiState {
     data class Success(
         val users: List<ProfileFollowUserItem>,
         val hasMore: Boolean,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null
     ) : FollowListUiState
 
     data class Error(val message: String) : FollowListUiState
@@ -151,7 +152,7 @@ class FollowListViewModel(
     fun loadMore() {
         val state = _uiState.value as? FollowListUiState.Success ?: return
         if (!state.hasMore || state.isLoadingMore) return
-        _uiState.value = state.copy(isLoadingMore = true)
+        _uiState.value = state.copy(isLoadingMore = true, loadMoreError = null)
         viewModelScope.launch {
             val flow = if (mode == FollowListMode.FOLLOWS) {
                 profileRepository.getUserFollows(uid, offset = offset, limit = PAGE_SIZE)
@@ -166,13 +167,16 @@ class FollowListViewModel(
                     _uiState.value = latest.copy(
                         users = latest.users + page.users,
                         hasMore = page.hasMore,
-                        isLoadingMore = false
+                        isLoadingMore = false,
+                        loadMoreError = null
                     )
                 }
                 .onFailure { error ->
-                    _toastEvent.emit(error.message ?: AppI18n.current.social.profile.toastLoadMoreFailed)
                     val latest = _uiState.value as? FollowListUiState.Success ?: return@onFailure
-                    _uiState.value = latest.copy(isLoadingMore = false)
+                    _uiState.value = latest.copy(
+                        isLoadingMore = false,
+                        loadMoreError = error.message ?: AppI18n.current.social.profile.toastLoadMoreFailed
+                    )
                 }
         }
     }

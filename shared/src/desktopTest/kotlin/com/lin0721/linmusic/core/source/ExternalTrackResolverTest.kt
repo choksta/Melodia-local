@@ -53,14 +53,32 @@ class ExternalTrackResolverTest {
     @Test
     fun qualityFollowsNetworkSetting() = runBlocking {
         val settings = SettingsPreferences(InMemoryPreferencesStore())
-        settings.saveWifiQuality("hires")
-        settings.saveMobileQuality("exhigh")
+        settings.saveWifiQuality(MusicPlatform.KUGOU, "hires")
+        settings.saveMobileQuality(MusicPlatform.KUGOU, "exhigh")
         val provider = FakeProvider(SourceResult(url = "http://b/ok.mp3", platform = MusicPlatform.KUGOU))
 
         ExternalTrackResolver(listOf(provider), null, settings, NetworkStateProvider { true }).resolve(track)
         ExternalTrackResolver(listOf(provider), null, settings, NetworkStateProvider { false }).resolve(track)
 
         assertEquals(listOf("hires", "exhigh"), provider.qualities)
+    }
+
+    @Test
+    fun qualityFollowsTrackOriginalPlatform() = runBlocking {
+        val settings = SettingsPreferences(InMemoryPreferencesStore())
+        settings.saveWifiQuality(MusicPlatform.NETEASE, "dolby")
+        settings.saveWifiQuality(MusicPlatform.KUGOU, "exhigh")
+        settings.saveWifiQuality(MusicPlatform.QQ, "jymaster")
+        val provider = FakeProvider(SourceResult(url = "http://b/ok.mp3", platform = MusicPlatform.KUGOU))
+        val resolver = ExternalTrackResolver(listOf(provider), null, settings, NetworkStateProvider { true })
+
+        val qqTrack = track.copy(id = "q1", platform = MusicPlatform.QQ)
+        val lxTrack = track.copy(id = "l1", platform = MusicPlatform.LX)
+        resolver.resolve(track)
+        resolver.resolve(qqTrack)
+        resolver.resolve(lxTrack)
+
+        assertEquals(listOf("exhigh", "jymaster", "dolby"), provider.qualities)
     }
 
     private fun unmBody(url: String) = """{"code":200,"data":{"url":"$url","source":"kuwo"}}"""

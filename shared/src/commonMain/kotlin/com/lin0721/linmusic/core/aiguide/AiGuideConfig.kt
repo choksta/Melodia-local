@@ -47,7 +47,7 @@ data class AiGuideConfig(
     val missingField: AiGuideConfigField?
         get() = when {
             baseUrl.isBlank() -> AiGuideConfigField.BASE_URL
-            apiKey.isBlank() -> AiGuideConfigField.API_KEY
+            provider.requiresApiKey && apiKey.isBlank() -> AiGuideConfigField.API_KEY
             model.isBlank() -> AiGuideConfigField.MODEL
             else -> null
         }

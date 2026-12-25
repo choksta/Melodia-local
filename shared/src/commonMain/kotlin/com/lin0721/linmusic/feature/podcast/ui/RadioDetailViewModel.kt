@@ -11,6 +11,7 @@ import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.playlist.presentation.TrackSelection
 import com.lin0721.linmusic.feature.podcast.data.PodcastProgressPreferences
 import com.lin0721.linmusic.feature.podcast.data.PodcastRepository
@@ -71,7 +72,7 @@ class RadioDetailViewModel(
         }
         settingsPreferences?.let { prefs ->
             viewModelScope.launch {
-                prefs.downloadQuality.collect { level ->
+                prefs.downloadQuality(MusicPlatform.NETEASE).collect { level ->
                     defaultDownloadQuality = level
                     _uiState.update { state ->
                         if (state is RadioDetailUiState.Success) state.copy(defaultDownloadQuality = level) else state

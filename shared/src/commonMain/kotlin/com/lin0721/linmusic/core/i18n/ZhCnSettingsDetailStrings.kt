@@ -32,7 +32,7 @@ internal val ZhCnSettingsDetailStrings: SettingsDetailStrings = object : Setting
         override val showSongMaxQualityTitle = "显示歌曲最高音质"
         override val showSongMaxQualitySubtitle = "在歌曲列表的歌手名前标出该歌曲可用的最高音质"
         override val showSongVipBadgeTitle = "显示 VIP 标识"
-        override val showSongVipBadgeSubtitle = "在歌曲列表的歌名后标出需要会员的歌曲"
+        override val showSongVipBadgeSubtitle = "在歌曲列表里标出需要会员的歌曲"
         override val wifiQualityPickerTitle = "选择 Wi-Fi 播放音质"
         override val downloadQualityPickerTitle = "选择默认下载音质"
         override val mobileQualityPickerTitle = "选择移动网络播放音质"
@@ -44,6 +44,7 @@ internal val ZhCnSettingsDetailStrings: SettingsDetailStrings = object : Setting
         override val qualityHiRes = "Hi-Res"
         override val qualitySurround = "高清环绕声"
         override val qualityImmersive = "沉浸环绕声"
+        override val qualityImmersiveDolby = "沉浸/杜比"
         override val qualityDolby = "杜比全景声"
         override val qualityMaster = "超清母带"
 
@@ -121,6 +122,8 @@ internal val ZhCnSettingsDetailStrings: SettingsDetailStrings = object : Setting
             "jymaster" -> qualityMaster
             else -> quality
         }
+
+        override fun currentPlatformLabel(platformName: String) = "当前平台：$platformName"
 
         override fun qualityBadgeLabel(badge: QualityBadge) = when (badge) {
             QualityBadge.Standard -> badgeStandard
@@ -790,6 +793,7 @@ internal val ZhCnSettingsDetailStrings: SettingsDetailStrings = object : Setting
         override val baseUrlLabel = "接口地址"
         override val baseUrlPlaceholder = "https://api.openai.com/v1"
         override val apiKeyLabel = "API Key"
+        override val apiKeyOptionalLabel = "API Key（选填）"
         override val apiKeyPlaceholder = "sk-..."
         override val modelLabel = "模型名称"
         override val modelPlaceholder = "获取后选择，或手动输入"

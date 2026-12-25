@@ -25,7 +25,6 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -105,7 +104,7 @@ class QqPhoneAuthTest {
     @Test
     fun `发送与登录使用安卓端精确 comm 和 UA 且复用同一随机设备 ID`() = runTest {
         val authService = QqAuthService(cgiClient = cgiClient, nowMs = { clockMs })
-        val authProvider = QqAuthProvider(authService = authService, userPreferences = userPreferences, nowMs = { clockMs })
+        val authProvider = QqAuthProvider(authService = authService, nowMs = { clockMs })
 
         server.enqueue(MockResponse().setBody("""{"code":0,"req_0":{"code":0,"data":{}}}"""))
         assertTrue(authProvider.sendPhoneCaptcha("13800138000").isSuccess)
@@ -131,13 +130,9 @@ class QqPhoneAuthTest {
                 """.trimIndent()
             )
         )
-        val loginRes = authProvider.loginByPhone("13800138000", "123456").getOrThrow()
-        assertEquals("55667788", loginRes.accountId.rawId)
-
-        val stored = userPreferences.activeAccountOf(MusicPlatform.QQ).first()
-        assertNotNull(stored)
-        assertEquals("55667788", stored?.effectivePlatformUid)
-        assertEquals("Q_H_L_PHONE_KEY", stored?.credentials?.get("musickey"))
+        val account = authProvider.loginByPhone("13800138000", "123456").getOrThrow().account
+        assertEquals("55667788", account.accountId.rawId)
+        assertEquals("Q_H_L_PHONE_KEY", account.credentials["musickey"])
 
         val sendReq = server.takeRequest()
         assertEquals(QqConfig.ANDROID_USER_AGENT, sendReq.getHeader("User-Agent"))

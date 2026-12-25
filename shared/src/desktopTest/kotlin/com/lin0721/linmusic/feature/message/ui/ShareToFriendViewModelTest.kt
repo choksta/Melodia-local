@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -175,5 +176,55 @@ class ShareToFriendViewModelTest {
 
         assertEquals("发送失败", toastDeferred.await())
         assertNull((vm.uiState.value as ShareToFriendUiState.Ready).sendingToUid)
+    }
+
+    @Test
+    fun `loadMoreFollows失败保留hasMore与已有列表，重试成功后清空错误并追加`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val messageRepo = FakeMessageRepository().apply {
+            conversationsHandler = { _, _, _ -> Result.success(MessagePage(emptyList(), hasMore = false, nextCursor = 0L)) }
+        }
+        var call = 0
+        val profileRepo = FakeProfileRepository().apply {
+            userFollowsHandler = { _, _, _ ->
+                call++
+                when (call) {
+                    1 -> Result.success(
+                        ProfileFollowListPage(
+                            users = listOf(ProfileFollowUserItem(1L, "u1", "", "", false)),
+                            hasMore = true
+                        )
+                    )
+                    2 -> Result.failure(IllegalStateException("网络异常"))
+                    else -> Result.success(
+                        ProfileFollowListPage(
+                            users = listOf(ProfileFollowUserItem(2L, "u2", "", "", false)),
+                            hasMore = false
+                        )
+                    )
+                }
+            }
+        }
+        val prefs = createTestUserPreferences().apply { loginAs(10L) }
+        val monitor = PrivateUnreadMonitor(FakeMessageRepository(), prefs, createTestReadPreferences(), backgroundScope, pollIntervalMs = 60_000L)
+        val vm = ShareToFriendViewModel(messageRepo, profileRepo, prefs, testResourceProvider, monitor)
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        vm.loadMoreFollows()
+        advanceUntilIdle()
+        val failed = vm.uiState.value as ShareToFriendUiState.Ready
+        assertEquals(listOf(1L), failed.followUsers.map { it.uid })
+        assertTrue(failed.hasMoreFollows)
+        assertFalse(failed.isLoadingMoreFollows)
+        assertEquals("网络异常", failed.loadMoreError)
+
+        vm.loadMoreFollows()
+        advanceUntilIdle()
+        val retried = vm.uiState.value as ShareToFriendUiState.Ready
+        assertEquals(listOf(1L, 2L), retried.followUsers.map { it.uid })
+        assertFalse(retried.hasMoreFollows)
+        assertNull(retried.loadMoreError)
     }
 }

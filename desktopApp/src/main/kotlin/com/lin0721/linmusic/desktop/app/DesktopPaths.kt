@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.desktop.app
 
 import java.io.File
+import java.nio.file.Files
 
 internal data class ResolvedDesktopPaths(
     val dataDir: File,
@@ -49,6 +50,15 @@ internal fun resolveDesktopPaths(
     }
 }
 
+// 训练运行用一次性目录，不碰真实数据，也不与正在运行的实例抢锁
+internal fun trainingDesktopPaths(root: File = Files.createTempDirectory("melodia-aot").toFile()): ResolvedDesktopPaths =
+    ResolvedDesktopPaths(
+        dataDir = File(root, "data"),
+        configDir = File(root, "config"),
+        cacheRoot = File(root, "cache"),
+        runtimeDir = File(root, "run")
+    )
+
 // 用户数据目录：Windows 取 %APPDATA%\Melodia，Linux 取 XDG 目录，macOS 取 Application Support
 object DesktopPaths {
     const val CACHE_SUBDIR = "MelodiaCache"
@@ -58,7 +68,9 @@ object DesktopPaths {
     const val LYRICS_CACHE_NAME = "lyrics"
     const val LOCAL_COVER_CACHE_NAME = "local_covers"
 
-    private val resolved: ResolvedDesktopPaths by lazy { resolveDesktopPaths() }
+    private val resolved: ResolvedDesktopPaths by lazy {
+        if (AotCache.isTraining) trainingDesktopPaths() else resolveDesktopPaths()
+    }
 
     val dataDir: File by lazy { resolved.dataDir.apply { mkdirs() } }
 

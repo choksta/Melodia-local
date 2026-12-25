@@ -658,4 +658,33 @@ class CommentsSectionControllerTest {
         val floor = controller.floorState.value as CommentFloorState.Success
         assertEquals(listOf("r1"), floor.replies.map { it.commentKey })
     }
+
+    @Test
+    fun `评论翻页失败保留hasMore并记录loadMoreError，重试成功后清空并追加`() = runTest {
+        val toasts = mutableListOf<String>()
+        val repo = FakeCommentRepository().apply {
+            commentsV2Result = Result.success(CommentsV2Data(comments = listOf(CommentItem(commentId = 1)), hasMore = true, cursor = "10"))
+        }
+        val controller = CommentsSectionController(this, repo, { toasts += it }, fakeResourceProvider)
+        controller.load("R_SO_4_1")
+        advanceUntilIdle()
+
+        repo.commentsV2Result = Result.failure(IllegalStateException("翻页失败"))
+        controller.loadMore()
+        advanceUntilIdle()
+        val failed = controller.commentsState.value as CommentsState.Success
+        assertEquals(listOf(1L), failed.comments.map { it.commentId })
+        assertTrue(failed.hasMore)
+        assertFalse(failed.isLoadingMore)
+        assertEquals("翻页失败", failed.loadMoreError)
+        assertTrue(toasts.isEmpty())
+
+        repo.commentsV2Result = Result.success(CommentsV2Data(comments = listOf(CommentItem(commentId = 2)), hasMore = false, cursor = "20"))
+        controller.loadMore()
+        advanceUntilIdle()
+        val retried = controller.commentsState.value as CommentsState.Success
+        assertEquals(listOf(1L, 2L), retried.comments.map { it.commentId })
+        assertFalse(retried.hasMore)
+        assertEquals(null, retried.loadMoreError)
+    }
 }

@@ -20,7 +20,8 @@ sealed interface PodcastCategoryUiState {
         val categoryId: Long,
         val radios: List<PodcastRadio>,
         val hasMore: Boolean,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null
     ) : PodcastCategoryUiState
 }
 
@@ -50,7 +51,7 @@ class PodcastCategoryViewModel(
         val current = _uiState.value as? PodcastCategoryUiState.Success ?: return
         if (!current.hasMore || current.isLoadingMore) return
 
-        _uiState.value = current.copy(isLoadingMore = true)
+        _uiState.value = current.copy(isLoadingMore = true, loadMoreError = null)
         viewModelScope.launch {
             val section = podcastRepository.getCategoryHotRadios(current.categoryId, offset = current.radios.size)
                 .awaitSection(resourceProvider)
@@ -60,10 +61,14 @@ class PodcastCategoryViewModel(
                     is PodcastSection.Success -> state.copy(
                         radios = state.radios + section.data.items,
                         hasMore = section.data.hasMore && section.data.items.isNotEmpty(),
-                        isLoadingMore = false
+                        isLoadingMore = false,
+                        loadMoreError = null
                     )
-                    // 追加失败时停止翻页但保留已有内容
-                    else -> state.copy(isLoadingMore = false, hasMore = false)
+                    is PodcastSection.Error -> state.copy(
+                        isLoadingMore = false,
+                        loadMoreError = section.message
+                    )
+                    PodcastSection.Loading -> state.copy(isLoadingMore = false)
                 }
             }
         }

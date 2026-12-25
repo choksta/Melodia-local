@@ -224,7 +224,6 @@ class PlatformLoginViewModel(
             var consecutiveFailures = 0
             while (true) {
                 delay(pollIntervalMs)
-                val previousAccountId = userPreferences.activeAccountOf(platform).first()?.accountId
                 val pollResult = authProvider.pollQrLogin(key)
                 val err = pollResult.exceptionOrNull()
                 if (err != null) {
@@ -269,8 +268,11 @@ class PlatformLoginViewModel(
                         return@launch
                     }
                     is PlatformQrPollResult.Authorized -> {
-                        val account = resolveSavedAccount(status.auth)
-                        accountSwitcher.onPlatformAccountLoggedIn(account, previousAccountId)
+                        val account = saveLogin(status.auth.account)
+                        if (account == null) {
+                            setQrError { accountLimitMessage() }
+                            return@launch
+                        }
                         _qrState.value = PlatformQrState.Success(account)
                         onLoginSuccess(account)
                         return@launch
@@ -322,7 +324,6 @@ class PlatformLoginViewModel(
         phoneErrorBuilder = null
         _phoneState.value = PlatformPhoneLoginState.Submitting
         phoneJob = viewModelScope.launch {
-            val previousAccountId = userPreferences.activeAccountOf(platform).first()?.accountId
             val result = authProvider.loginByPhone(cleanMobile, cleanCode)
             val err = result.exceptionOrNull()
             if (err != null) {
@@ -330,9 +331,11 @@ class PlatformLoginViewModel(
                 applyPhoneError(err) { phoneLoginFailedRetryMessage(it) }
                 return@launch
             }
-            val authResult = result.getOrThrow()
-            val account = resolveSavedAccount(authResult)
-            accountSwitcher.onPlatformAccountLoggedIn(account, previousAccountId)
+            val account = saveLogin(result.getOrThrow().account)
+            if (account == null) {
+                setPhoneError { accountLimitMessage() }
+                return@launch
+            }
             countdownJob?.cancel()
             countdownJob = null
             _captchaCountdownSec.value = 0
@@ -380,23 +383,20 @@ class PlatformLoginViewModel(
         }
     }
 
-    private suspend fun resolveSavedAccount(authResult: PlatformAuthResult): StoredAccount {
-        authResult.account?.let { return it }
-        val active = userPreferences.activeAccountOf(platform).first()
-        if (active != null && active.accountId == authResult.accountId) return active
-        val fallback = StoredAccount(
-            uid = authResult.accountId.rawId.toLongOrNull() ?: 0L,
-            nickname = authResult.nickname,
-            avatarUrl = authResult.avatarUrl,
-            cookies = authResult.cookies,
-            platform = platform,
-            platformUid = authResult.accountId.rawId,
-            credentials = authResult.credentials,
-            vipLabel = authResult.vipLabel
-        )
-        userPreferences.upsertPlatformAccount(fallback, activate = true)
-        return fallback
+    // 登录结果只在这里写库；达到单平台账号上限时返回 null
+    private suspend fun saveLogin(account: StoredAccount): StoredAccount? {
+        val previousAccountId = userPreferences.activeAccountOf(platform).first()?.accountId
+        val saved = when (val result = userPreferences.upsertPlatformAccount(account)) {
+            is UpsertAccountResult.Added -> result.account
+            is UpsertAccountResult.Updated -> result.account
+            UpsertAccountResult.LimitReached -> return null
+        }
+        accountSwitcher.onPlatformAccountLoggedIn(saved, previousAccountId)
+        return saved
     }
+
+    private fun accountLimitMessage(): String =
+        AppI18n.current.common.onboardingAccountLimitReached(UserPreferences.MAX_ACCOUNTS)
 
     private fun qrRiskRetryMessage(auth: AuthUiStrings): String = when (platform) {
         MusicPlatform.QQ -> auth.qqQrRiskRetry

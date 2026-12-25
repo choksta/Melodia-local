@@ -113,8 +113,8 @@ internal fun ThemeSetting(
     val currentIsDark = DesktopColors.IsDark
     val systemDark by SystemDarkTheme.isDark.collectAsState()
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(settingsStrings.themeTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
-        Text(settingsStrings.themeSubtitle, color = DesktopColors.TextGray, fontSize = 12.sp)
+        SettingsHighlightedText(settingsStrings.themeTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
+        SettingsHighlightedText(settingsStrings.themeSubtitle, color = DesktopColors.TextGray, fontSize = 12.sp)
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ThemeMode.entries.forEach { mode ->
                 ModeCard(mode, darkAccent, lightAccent, selected = settings.mode == mode, onClick = { center ->

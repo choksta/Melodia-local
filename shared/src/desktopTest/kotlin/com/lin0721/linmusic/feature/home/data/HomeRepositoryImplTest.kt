@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.feature.home.data
 
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.cache.FakeOnlineState
 import com.lin0721.linmusic.core.cache.testOfflineFallback
 import com.lin0721.linmusic.core.contentfilter.ContentFilter
 import com.lin0721.linmusic.core.dislike.DislikeCache
@@ -188,5 +189,24 @@ class HomeRepositoryImplTest {
         assertEquals("接口推荐理由", songs[0].reason)
         assertEquals("单曲自带", songs[1].reason)
         assertEquals(null, songs[2].reason)
+    }
+
+    @Test
+    fun `雷达歌单找到时写入缓存且找不到时读到上次缓存`() = runBlocking {
+        val online = FakeOnlineState(true)
+        val offline = testOfflineFallback(online)
+        val repo = HomeRepositoryImpl(
+            FakeHomeApi(),
+            ContentFilter(UserPreferences(InMemoryPreferencesStore())),
+            offline
+        )
+        val saved = PersonalizedPlaylist(id = 777L, name = "私人雷达", picUrl = "https://p/777.jpg")
+
+        assertEquals(saved, repo.resolveRadarPlaylist(saved).first().getOrThrow())
+        assertEquals(saved, repo.resolveRadarPlaylist(null).first().getOrThrow())
+
+        val newer = PersonalizedPlaylist(id = 888L, name = "新雷达", picUrl = "https://p/888.jpg")
+        online.set(false)
+        assertEquals(newer, repo.resolveRadarPlaylist(newer).first().getOrThrow())
     }
 }

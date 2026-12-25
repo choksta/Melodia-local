@@ -155,4 +155,23 @@ class HeaderInterceptorTest {
         assertFalse(RealIpProvider.isValidIpv4("256.1.1.1"))
         assertFalse(RealIpProvider.isValidIpv4("example.com"))
     }
+
+    @Test
+    fun blankOverrideCookieDoesNotFallBackToActiveAccount() = runTest {
+        val userPrefs = UserPreferences(InMemoryPreferencesStore())
+        userPrefs.upsertAccount(StoredAccount(uid = 1L, nickname = "A", cookies = "MUSIC_U=active_cookie"))
+        val settings = SettingsPreferences(InMemoryPreferencesStore(), userPreferences = userPrefs)
+        val harness = CapturingClient(userPrefs, settings)
+
+        harness.execute(
+            Request.Builder()
+                .url("https://interface.music.163.com/eapi/logout")
+                .header(HeaderInterceptor.HEADER_OVERRIDE_SESSION_COOKIE, "")
+                .build()
+        )
+
+        val req = harness.capturedRequest!!
+        assertNull(req.header(HeaderInterceptor.HEADER_OVERRIDE_SESSION_COOKIE))
+        assertFalse(req.header("Cookie").orEmpty().contains("active_cookie"))
+    }
 }

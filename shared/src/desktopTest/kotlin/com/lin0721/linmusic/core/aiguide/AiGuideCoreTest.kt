@@ -45,7 +45,7 @@ class AiGuideCoreTest {
         assertNull(AiGuideConfig("ftp://api.example.com/v1", "k", "m").endpointUrl())
         assertNull(AiGuideConfig("file:///etc/passwd", "k", "m").endpointUrl())
         assertNull(AiGuideConfig("   ", "k", "m").endpointUrl())
-        assertFalse(AiGuideConfig("https://api.example.com", " ", "m").isConfigured)
+        assertTrue(AiGuideConfig("https://api.example.com", " ", "m", provider = AiGuideProvider.CUSTOM).isConfigured)
         assertTrue(AiGuideConfig("https://api.example.com", "k", "m").isConfigured)
     }
 
@@ -286,7 +286,9 @@ class AiGuideCoreTest {
     @Test
     fun configMissingFieldOrder() {
         assertEquals(AiGuideConfigField.BASE_URL, AiGuideConfig("", "sk", "m").missingField)
-        assertEquals(AiGuideConfigField.API_KEY, AiGuideConfig("https://api.openai.com/v1", " ", "m").missingField)
+        AiGuideProvider.entries.filter { it != AiGuideProvider.CUSTOM }.forEach { provider ->
+            assertEquals(AiGuideConfigField.API_KEY, AiGuideConfig(provider.baseUrl, " ", "m", provider = provider).missingField)
+        }
         assertEquals(AiGuideConfigField.MODEL, AiGuideConfig("https://api.openai.com/v1", "sk", "").missingField)
         assertNull(AiGuideConfig("https://api.openai.com/v1", "sk", "m").missingField)
     }
@@ -397,12 +399,30 @@ class AiGuideCoreTest {
     }
 
     @Test
+    fun blankKeyOmitsAuthorizationHeader() = runTest {
+        MockWebServer().use { server ->
+            val client = AiGuideClient()
+            val baseUrl = server.url("/v1").toString()
+
+            server.enqueue(MockResponse().setBody("""{"data":[{"id":"qwen3"}]}"""))
+            assertEquals(listOf("qwen3"), client.listModels(baseUrl, " ").getOrThrow().models)
+            assertNull(server.takeRequest().getHeader("Authorization"))
+
+            server.enqueue(
+                MockResponse().setBody("""data: {"choices":[{"delta":{"content":"巴赫"}}]}""" + "\n\ndata: [DONE]\n")
+            )
+            val config = AiGuideConfig(baseUrl, " ", "qwen3", provider = AiGuideProvider.CUSTOM)
+            assertEquals(listOf("巴赫"), client.stream(config, listOf(AiGuideMessage("user", "hi"))).toList())
+            assertNull(server.takeRequest().getHeader("Authorization"))
+        }
+    }
+
+    @Test
     fun clientListModelsSuccessAndErrors() = runTest {
         MockWebServer().use { server ->
             val client = AiGuideClient()
 
-            // 地址无效与 Key 为空
-            assertEquals(AiGuideError.NotConfigured, client.listModels(server.url("/v1").toString(), " ").exceptionOrNull())
+            // 地址无效
             assertEquals(AiGuideError.NotFound, client.listModels("ftp://bad", "sk-1").exceptionOrNull())
 
             // 成功：去重保序，且含 /chat/completions 时规范化到 /v1/models

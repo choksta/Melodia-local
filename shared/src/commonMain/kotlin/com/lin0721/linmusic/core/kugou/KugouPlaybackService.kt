@@ -1,8 +1,10 @@
 ﻿package com.lin0721.linmusic.core.kugou
 
+import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.network.AppError
+import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.UnifiedAudioQuality
 import com.lin0721.linmusic.core.source.MusicPlatform
 import kotlinx.coroutines.flow.first
@@ -36,10 +38,11 @@ class KugouPlaybackService(
     private val userPreferences: UserPreferences,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     // 老版本持久化或短信登录缺少 auth 时，播前按需校验补齐（失败冷却防抖，不阻塞播放）
-    private val verifyPlaybackAuth: (suspend () -> Result<String>)? = null
+    private val verifyPlaybackAuth: (suspend (StoredAccount) -> Result<String>)? = null
 ) {
     private val authVerifyMutex = Mutex()
-    private val authVerifyLastAttemptByUid = ConcurrentHashMap<String, Long>()
+    // 按登录计冷却，重新登录后可立即重新校验
+    private val authVerifyLastAttemptByLogin = ConcurrentHashMap<Pair<AccountId, String>, Long>()
 
     suspend fun hasActiveAccount(): Boolean =
         userPreferences.activeAccountOf(MusicPlatform.KUGOU).first() != null
@@ -161,8 +164,8 @@ class KugouPlaybackService(
         val vipToken = activeAccount?.credentials?.get("vip_token").orEmpty()
         val vipType = activeAccount?.credentials?.get("vip_type")?.toIntOrNull() ?: 0
         var auth = activeAccount?.credentials?.get("auth").orEmpty()
-        if (activeAccount != null && auth.isBlank() && verifyPlaybackAuth != null) {
-            auth = backfillAuthIfNeeded(userIdStr)
+        if (activeAccount != null && auth.isBlank()) {
+            auth = backfillAuthIfNeeded(activeAccount)
         }
         val clientTimeMs = nowMs()
 
@@ -231,29 +234,29 @@ class KugouPlaybackService(
         parseSongUrlNewResponse(body, cleanHash, quality, albumId)
     }
 
-    // 仅在缺失 auth 时按账号冷却限流补齐，失败静默忽略以免阻塞正常播放直链解析
-    private suspend fun backfillAuthIfNeeded(uid: String): String {
+    // 仅在缺失 auth 时按登录冷却限流补齐，失败静默忽略以免阻塞正常播放直链解析
+    private suspend fun backfillAuthIfNeeded(account: StoredAccount): String {
         val verify = verifyPlaybackAuth ?: return ""
-        if (uid.isBlank() || uid == "0") return ""
-        val lastAttempt = authVerifyLastAttemptByUid[uid]
-        if (lastAttempt != null && (nowMs() - lastAttempt) < AUTH_VERIFY_COOLDOWN_MS) {
-            return ""
-        }
+        if (account.effectivePlatformUid == "0") return ""
+        val loginKey = account.accountId to account.loginId
+        val lastAttempt = authVerifyLastAttemptByLogin[loginKey]
+        if (lastAttempt != null && (nowMs() - lastAttempt) < AUTH_VERIFY_COOLDOWN_MS) return ""
         return authVerifyMutex.withLock {
-            val latestAuth = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
+            val latestAuth = userPreferences.accountsOf(MusicPlatform.KUGOU).first()
+                .firstOrNull { it.isSameLogin(account) }
                 ?.credentials?.get("auth")
                 ?.takeIf { it.isNotBlank() }
             if (latestAuth != null) return@withLock latestAuth
 
-            val lockedLastAttempt = authVerifyLastAttemptByUid[uid]
+            val lockedLastAttempt = authVerifyLastAttemptByLogin[loginKey]
             val currentNow = nowMs()
             if (lockedLastAttempt != null && (currentNow - lockedLastAttempt) < AUTH_VERIFY_COOLDOWN_MS) {
                 return@withLock ""
             }
-            authVerifyLastAttemptByUid[uid] = currentNow
-            verify.invoke()
+            authVerifyLastAttemptByLogin[loginKey] = currentNow
+            verify.invoke(account)
                 .onFailure { err ->
-                    AppLogger.w(TAG, "按需补齐酷狗 auth 失败 uid=$uid", err)
+                    AppLogger.w(TAG, "按需补齐酷狗 auth 失败 accountId=${account.accountId.canonical}", err)
                 }
                 .getOrNull()
                 .orEmpty()

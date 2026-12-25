@@ -183,7 +183,6 @@ private fun AiGuideArticle(
                 state = reveal,
                 scrollState = scrollState,
                 completed = completed,
-                animate = motion.enabled,
                 verticalPadding = 32.dp,
                 footerSpacing = 24.dp,
                 horizontalPadding = sidePadding,

@@ -53,7 +53,8 @@ fun LazyListScope.playlistRecommendItems(
                 coverUrl = track.al.picUrl,
                 isVip = track.fee == 1,
                 qualitySongId = track.id,
-                maxBrLevel = track.privilege?.maxBrLevel
+                maxBrLevel = track.privilege?.maxBrLevel,
+                privilegeSt = track.privilege?.st
             ),
             isActive = currentTrackId == track.id.toString(),
             isPlaying = isPlaying,

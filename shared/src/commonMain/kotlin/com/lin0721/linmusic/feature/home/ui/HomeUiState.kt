@@ -51,6 +51,7 @@ data class HomeFeedData(
     val nextCursor: String? = null,
     val hasMore: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val loadMoreError: String? = null,
     val browsePlatform: MusicPlatform = MusicPlatform.NETEASE,
     val platformStates: Map<MusicPlatform, PlatformHomeState> = emptyMap()
 ) {

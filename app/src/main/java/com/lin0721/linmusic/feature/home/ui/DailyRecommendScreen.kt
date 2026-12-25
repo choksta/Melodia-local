@@ -481,7 +481,8 @@ private fun DailyRecommendReadyContent(
                                     coverUrl = song.al.picUrl,
                                     isVip = song.fee == 1,
                                     qualitySongId = song.id.takeIf { it > 0L },
-                                    maxBrLevel = song.privilege?.maxBrLevel
+                                    maxBrLevel = song.privilege?.maxBrLevel,
+                                    privilegeSt = song.privilege?.st
                                 ),
                                 isActive = isActive,
                                 isPlaying = isPlaying,

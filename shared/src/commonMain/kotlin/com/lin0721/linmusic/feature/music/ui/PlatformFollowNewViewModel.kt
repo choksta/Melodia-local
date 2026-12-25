@@ -51,7 +51,8 @@ sealed interface PlatformFollowNewUiState {
         val albums: List<UnifiedFollowNewAlbum> = emptyList(),
         val lastAlbumId: Long = 0L,
         val hasMore: Boolean = false,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null
     ) : PlatformFollowNewUiState
 }
 
@@ -209,7 +210,7 @@ class PlatformFollowNewViewModel(
         val targetAccountId = lastAccountId
         _uiState.update { state ->
             if (state is PlatformFollowNewUiState.Success && state.lastAlbumId == cursor) {
-                state.copy(isLoadingMore = true)
+                state.copy(isLoadingMore = true, loadMoreError = null)
             } else {
                 state
             }
@@ -245,8 +246,8 @@ class PlatformFollowNewViewModel(
                             isLoadingMore = false
                         )
                     },
-                    onFailure = {
-                        state.copy(isLoadingMore = false)
+                    onFailure = { error ->
+                        state.copy(isLoadingMore = false, loadMoreError = error.toUserMessage(resourceProvider))
                     }
                 )
             }

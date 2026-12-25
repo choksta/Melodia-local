@@ -1,3 +1,4 @@
+import org.jetbrains.compose.desktop.application.dsl.AotMode
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask
@@ -314,11 +315,20 @@ sourceSets.main {
     resources.srcDir(generateAppInfo)
 }
 
-// jpackage 需要 JDK 17+ 完整版，由工具链自动下载，不影响日常编译所用 JDK
+// 打包与内置运行时所用 JDK，由工具链自动下载，不影响日常编译；AOT 缓存换安装目录后仍有效需要 25
 val packagingJavaHome = javaToolchains.launcherFor {
+    languageVersion.set(JavaLanguageVersion.of(25))
+    vendor.set(JvmVendorSpec.ADOPTIUM)
+}.map { it.metadata.installationPath.asFile.absolutePath }
+
+// 新版 JDK 不再附带 jmods，ProGuard 要靠它读取 JDK 类层次，单独沿用 21
+val proguardJavaHome = javaToolchains.launcherFor {
     languageVersion.set(JavaLanguageVersion.of(21))
     vendor.set(JvmVendorSpec.ADOPTIUM)
 }.map { it.metadata.installationPath.asFile.absolutePath }
+
+// AOT 缓存逐个核对 jar 的修改时间，统一为 2020-01-01T00:00:00Z，安装后才能还原；取偶数秒兼容 zip 的 2 秒精度
+val aotJarTime = 1_577_836_800L
 
 compose.desktop {
     application {
@@ -333,11 +343,17 @@ compose.desktop {
             "-XX:MinHeapFreeRatio=15",
             "-XX:MaxHeapFreeRatio=40",
             "-XX:+UseStringDeduplication",
-            "-XX:G1PeriodicGCInterval=30000",
-            "-Xshare:auto"
+            "-XX:G1PeriodicGCInterval=30000"
         )
+        // AOT 缓存按固定地址映射，内存页按需载入且可回收；默认的重定位会把整份缓存变成私有内存
+        jvmArgs("-XX:+UnlockDiagnosticVMOptions", "-XX:ArchiveRelocationMode=0", "-Dmelodia.aot.jarTime=$aotJarTime")
+        buildTypes.release.aot {
+            mode = AotMode.AotPrebuild
+        }
         // GC 与 JIT 线程默认按核数开，多核机器上白占线程栈与编译内存
         jvmArgs("-XX:ParallelGCThreads=4", "-XX:ConcGCThreads=1", "-XX:CICompilerCount=4")
+        // glibc 不主动归还已释放的原生内存，每 3 分钟归还一次
+        if (isLinux) jvmArgs("-XX:TrimNativeHeapInterval=180000")
         // 主窗口销毁后需反射清理 AWT 残留的焦点窗口引用
         jvmArgs("--add-opens=java.desktop/java.awt=ALL-UNNAMED")
         // 启动时反射设置 X11 WM_CLASS；Windows 版 JDK 无此包
@@ -397,7 +413,7 @@ compose.desktop {
 }
 
 // Compose 1.10.3 内置的 AbstractJLinkTask 仅支持旧版 --compress 2 且属性为 internal，
-// 这里改用 JDK 21 jlink 的 --compress=zip-0 消除运行时类加载解压开销，并尝试生成 CDS 归档、清理无用可执行文件与 lib/jvm.lib
+// 这里直接调用打包 JDK 的 jlink，用 --compress=zip-0 消除运行时类加载解压开销，并尝试生成 CDS 归档、清理无用可执行文件与 lib/jvm.lib
 abstract class CompressedRuntimeImageTask @Inject constructor(
     private val execOps: ExecOperations
 ) : DefaultTask() {
@@ -464,7 +480,7 @@ abstract class CompressedRuntimeImageTask @Inject constructor(
             }
         }
 
-        // 生成 CDS 后清理冗余的命令行可执行文件，等效 --strip-native-commands
+        // 清理冗余的命令行可执行文件；java 留给训练运行拉起子进程生成 AOT 缓存
         val binDir = File(outDir, "bin")
         if (binDir.isDirectory) {
             binDir.listFiles()?.forEach { file ->
@@ -474,7 +490,7 @@ abstract class CompressedRuntimeImageTask @Inject constructor(
                 } else {
                     !file.name.contains('.')
                 }
-                if (isExec) file.delete()
+                if (isExec && file.nameWithoutExtension != "java") file.delete()
             }
         }
 
@@ -541,10 +557,32 @@ val verifyReleaseJars by tasks.registering(VerifyReleaseJarsTask::class) {
     reportFile.set(layout.buildDirectory.file("compose/tmp/verify-release-jars/report.txt"))
 }
 
+// 以严格模式启动一次正式启动器，AOT 缓存不可用时中断打包
+val verifyReleaseAotCache by tasks.registering(Exec::class) {
+    dependsOn("createReleaseAotArchive")
+    val launcher = layout.buildDirectory.file(
+        "compose/binaries/main-release/app/" + when {
+            isMacOs -> "Melodia.app/Contents/MacOS/Melodia"
+            isWindows -> "Melodia/Melodia.exe"
+            else -> "Melodia/bin/Melodia"
+        }
+    )
+    environment("JAVA_TOOL_OPTIONS", "-XX:AOTMode=on")
+    commandLine(launcher.get().asFile.absolutePath, "--aot-probe")
+}
+
 // 运行与所有打包任务都先同步原生库，避免产物沿用旧版本
 afterEvaluate {
+    tasks.matching { it.name == "createReleaseDistributable" }.configureEach { dependsOn(verifyReleaseAotCache) }
+    tasks.withType<AbstractJPackageTask>().matching { it.name == "createReleaseDistributableImpl" }.configureEach {
+        doLast {
+            destinationDir.get().asFile.walkTopDown().filter { it.extension == "jar" }.forEach { jar ->
+                if (!jar.setLastModified(aotJarTime * 1_000)) throw GradleException("无法设置修改时间：${jar.absolutePath}")
+            }
+        }
+    }
     // 由 createCompressedRuntimeImage 接管 jlink，避免默认任务重复生成未深度压缩的运行时
-    tasks.matching { it.name == "createRuntimeImage" }.configureEach { enabled = false }
+    tasks.matching { it.name == "createRuntimeImage" || it.name == "createReleaseRuntimeImage" }.configureEach { enabled = false }
 
     tasks.matching { task ->
         task.name == "run" || task.name == "prepareAppResources" ||
@@ -609,6 +647,7 @@ afterEvaluate {
     }
     // ProGuard 改写类文件却保留签名清单会导致摘要校验失败，同时剔除纯元数据占位 JAR、非当前平台原生库与冷门 ICU 数据
     tasks.withType<AbstractProguardTask>().matching { it.name == "proguardReleaseJars" }.configureEach {
+        javaHome.set(proguardJavaHome)
         val proguardOutDir = layout.buildDirectory.dir("compose/tmp/main-release/proguard")
         val inputJars = inputFiles.plus(files(mainJar))
         val projectBuildDirs = rootProject.allprojects.map { it.layout.buildDirectory }

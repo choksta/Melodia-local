@@ -23,6 +23,7 @@ interface SettingsStrings {
     val settingsTitle: String
     val searchPlaceholder: String
     val searchNoResult: String
+    val searchApproximateHint: String
     val generalSettingsGroup: String
     val logoutCurrentAccount: String
     val listSeparator: String

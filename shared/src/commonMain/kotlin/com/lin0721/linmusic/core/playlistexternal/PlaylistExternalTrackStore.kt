@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.lin0721.linmusic.core.json.TolerantListSerializer
+import com.lin0721.linmusic.core.json.encodeKeepingUnknown
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
@@ -16,6 +18,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -77,6 +81,11 @@ class PlaylistExternalTrackStore(
         // 仅作本机封面判定缓存，刻意不并入 PlaylistExternalSnapshot 避免影响 LanLink 同步
         private val KEY_COVER_META = stringPreferencesKey("playlist_cover_meta")
         private val json = Json { ignoreUnknownKeys = true }
+        private val entriesSerializer =
+            MapSerializer(Long.serializer(), TolerantListSerializer(PlaylistExternalEntry.serializer()))
+        private val unifiedEntriesSerializer =
+            MapSerializer(String.serializer(), TolerantListSerializer(PlaylistUnifiedEntry.serializer()))
+        private val unifiedTombstonesSerializer = TolerantListSerializer(PlaylistUnifiedTombstone.serializer())
     }
 
     val all: Flow<Map<Long, List<PlaylistExternalEntry>>> = dataStore.data.map { prefs ->
@@ -136,7 +145,7 @@ class PlaylistExternalTrackStore(
             val updated = prependEntries(currentList, tracks, now)
             added = updated.size - currentList.size
             if (added > 0) {
-                prefs[KEY_ENTRIES] = json.encodeToString(current + (playlistId to updated))
+                writeEntries(prefs, current + (playlistId to updated))
                 val addedKeys = tracks.mapTo(HashSet()) { it.resolveKey }
                 val currentTombstones = decodeTombstones(prefs[KEY_TOMBSTONES])
                 val updatedTombstones = pruneExpiredTombstones(
@@ -174,7 +183,7 @@ class PlaylistExternalTrackStore(
             added = fresh.size
             if (added > 0) {
                 val updatedList = fresh + existingUnified
-                prefs[KEY_UNIFIED_ENTRIES] = json.encodeToString(currentUnified + (canonicalKey to updatedList))
+                writeUnifiedEntries(prefs, currentUnified + (canonicalKey to updatedList))
 
                 val addedKeys = fresh.mapTo(HashSet()) { it.track.id.canonical }
                 val currentUnifiedTombstones = decodeUnifiedTombstones(prefs[KEY_UNIFIED_TOMBSTONES])
@@ -212,7 +221,7 @@ class PlaylistExternalTrackStore(
             if (removedEntries.isEmpty()) return@edit
             val remaining = entries.filterNot { it.track.queueSongId in queueSongIds }
             val updated = if (remaining.isEmpty()) current - playlistId else current + (playlistId to remaining)
-            prefs[KEY_ENTRIES] = json.encodeToString(updated)
+            writeEntries(prefs, updated)
 
             val currentTombstones = decodeTombstones(prefs[KEY_TOMBSTONES])
             val newTombstones = removedEntries.map {
@@ -236,7 +245,7 @@ class PlaylistExternalTrackStore(
                 if (removedUnified.isNotEmpty()) {
                     val remaining = unifiedList.filterNot { it.track.id in trackIds }
                     val updated = if (remaining.isEmpty()) currentUnified - canonicalKey else currentUnified + (canonicalKey to remaining)
-                    prefs[KEY_UNIFIED_ENTRIES] = json.encodeToString(updated)
+                    writeUnifiedEntries(prefs, updated)
 
                     val currentTombstones = decodeUnifiedTombstones(prefs[KEY_UNIFIED_TOMBSTONES])
                     val newTombstones = removedUnified.map {
@@ -256,7 +265,7 @@ class PlaylistExternalTrackStore(
                     if (removedLegacy.isNotEmpty()) {
                         val remaining = legacyList.filterNot { it.track.toUnified().id in trackIds }
                         val updated = if (remaining.isEmpty()) currentLegacy - neteaseId else currentLegacy + (neteaseId to remaining)
-                        prefs[KEY_ENTRIES] = json.encodeToString(updated)
+                        writeEntries(prefs, updated)
 
                         val currentTombstones = decodeTombstones(prefs[KEY_TOMBSTONES])
                         val newTombstones = removedLegacy.map {
@@ -312,7 +321,7 @@ class PlaylistExternalTrackStore(
             val current = decodeEntries(prefs[KEY_ENTRIES])
             val entries = current[playlistId]
             if (entries != null) {
-                prefs[KEY_ENTRIES] = json.encodeToString(current - playlistId)
+                writeEntries(prefs, current - playlistId, cleared = playlistId)
 
                 val currentTombstones = decodeTombstones(prefs[KEY_TOMBSTONES])
                 val newTombstones = entries.map {
@@ -334,7 +343,7 @@ class PlaylistExternalTrackStore(
             val currentUnified = decodeUnifiedEntries(prefs[KEY_UNIFIED_ENTRIES])
             val unifiedList = currentUnified[canonicalKey]
             if (unifiedList != null) {
-                prefs[KEY_UNIFIED_ENTRIES] = json.encodeToString(currentUnified - canonicalKey)
+                writeUnifiedEntries(prefs, currentUnified - canonicalKey, cleared = canonicalKey)
                 val currentTombstones = decodeUnifiedTombstones(prefs[KEY_UNIFIED_TOMBSTONES])
                 val newTombstones = unifiedList.map {
                     PlaylistUnifiedTombstone(playlistId = playlistId, trackKey = it.track.id.canonical, removedAt = now)
@@ -351,7 +360,7 @@ class PlaylistExternalTrackStore(
                 val currentLegacy = decodeEntries(prefs[KEY_ENTRIES])
                 val legacyList = currentLegacy[neteaseId]
                 if (legacyList != null) {
-                    prefs[KEY_ENTRIES] = json.encodeToString(currentLegacy - neteaseId)
+                    writeEntries(prefs, currentLegacy - neteaseId, cleared = neteaseId)
                     val currentTombstones = decodeTombstones(prefs[KEY_TOMBSTONES])
                     val newTombstones = legacyList.map {
                         PlaylistExternalTombstone(playlistId = neteaseId, resolveKey = it.track.resolveKey, removedAt = now)
@@ -385,22 +394,14 @@ class PlaylistExternalTrackStore(
                 changed = false
                 return@edit
             }
-            prefs[KEY_ENTRIES] = json.encodeToString(merged.entries)
+            writeEntries(prefs, merged.entries)
             if (merged.tombstones.isEmpty()) {
                 prefs.remove(KEY_TOMBSTONES)
             } else {
                 prefs[KEY_TOMBSTONES] = json.encodeToString(merged.tombstones)
             }
-            if (merged.unifiedEntries.isEmpty()) {
-                prefs.remove(KEY_UNIFIED_ENTRIES)
-            } else {
-                prefs[KEY_UNIFIED_ENTRIES] = json.encodeToString(merged.unifiedEntries)
-            }
-            if (merged.unifiedTombstones.isEmpty()) {
-                prefs.remove(KEY_UNIFIED_TOMBSTONES)
-            } else {
-                prefs[KEY_UNIFIED_TOMBSTONES] = json.encodeToString(merged.unifiedTombstones)
-            }
+            writeUnifiedEntries(prefs, merged.unifiedEntries)
+            writeUnifiedTombstones(prefs, merged.unifiedTombstones)
             changed = true
         }
         return changed
@@ -452,23 +453,53 @@ class PlaylistExternalTrackStore(
         }
     }
 
+    // cleared 为要整体清空的歌单，其中认不出的条目也不保留
+    private fun writeEntries(
+        prefs: MutablePreferences,
+        entries: Map<Long, List<PlaylistExternalEntry>>,
+        cleared: Long? = null
+    ) {
+        prefs[KEY_ENTRIES] = json.encodeKeepingUnknown(
+            PlaylistExternalEntry.serializer(),
+            entries.mapKeys { it.key.toString() },
+            previousRaw = prefs[KEY_ENTRIES],
+            cleared = cleared?.toString()
+        )
+    }
+
+    private fun writeUnifiedEntries(
+        prefs: MutablePreferences,
+        entries: Map<String, List<PlaylistUnifiedEntry>>,
+        cleared: String? = null
+    ) {
+        prefs[KEY_UNIFIED_ENTRIES] = json.encodeKeepingUnknown(
+            PlaylistUnifiedEntry.serializer(),
+            entries,
+            previousRaw = prefs[KEY_UNIFIED_ENTRIES],
+            cleared = cleared
+        )
+    }
+
+    private fun writeUnifiedTombstones(prefs: MutablePreferences, tombstones: List<PlaylistUnifiedTombstone>) {
+        prefs[KEY_UNIFIED_TOMBSTONES] = json.encodeKeepingUnknown(
+            PlaylistUnifiedTombstone.serializer(),
+            tombstones,
+            previousRaw = prefs[KEY_UNIFIED_TOMBSTONES]
+        )
+    }
+
     private fun writeUnifiedTombstonesIfNeeded(
         prefs: MutablePreferences,
         before: List<PlaylistUnifiedTombstone>,
         after: List<PlaylistUnifiedTombstone>
     ) {
-        if (before == after) return
-        if (after.isEmpty()) {
-            prefs.remove(KEY_UNIFIED_TOMBSTONES)
-        } else {
-            prefs[KEY_UNIFIED_TOMBSTONES] = json.encodeToString(after)
-        }
+        if (before != after) writeUnifiedTombstones(prefs, after)
     }
 
     private fun decodeEntries(raw: String?): Map<Long, List<PlaylistExternalEntry>> {
         if (raw.isNullOrBlank()) return emptyMap()
         return try {
-            json.decodeFromString<Map<Long, List<PlaylistExternalEntry>>>(raw)
+            json.decodeFromString(entriesSerializer, raw)
         } catch (e: Exception) {
             AppLogger.w(TAG, "歌单外部歌曲反序列化失败", e)
             emptyMap()
@@ -488,7 +519,7 @@ class PlaylistExternalTrackStore(
     private fun decodeUnifiedEntries(raw: String?): Map<String, List<PlaylistUnifiedEntry>> {
         if (raw.isNullOrBlank()) return emptyMap()
         return try {
-            json.decodeFromString<Map<String, List<PlaylistUnifiedEntry>>>(raw)
+            json.decodeFromString(unifiedEntriesSerializer, raw)
         } catch (e: Exception) {
             AppLogger.w(TAG, "跨平台歌单混排歌曲反序列化失败", e)
             emptyMap()
@@ -498,7 +529,7 @@ class PlaylistExternalTrackStore(
     private fun decodeUnifiedTombstones(raw: String?): List<PlaylistUnifiedTombstone> {
         if (raw.isNullOrBlank()) return emptyList()
         return try {
-            json.decodeFromString<List<PlaylistUnifiedTombstone>>(raw)
+            json.decodeFromString(unifiedTombstonesSerializer, raw)
         } catch (e: Exception) {
             AppLogger.w(TAG, "跨平台歌单混排墓碑反序列化失败", e)
             emptyList()

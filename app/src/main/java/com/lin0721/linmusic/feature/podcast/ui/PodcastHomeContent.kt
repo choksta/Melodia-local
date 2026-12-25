@@ -24,8 +24,8 @@ import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.EmptyState
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.MelodiaButton
-import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaWindowSizeClass
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaWindowSizeClass
@@ -131,7 +131,7 @@ private fun LazyListScope.overviewSections(
         PodcastSection.Loading -> item(key = "picks_loading") { SectionLoading() }
         is PodcastSection.Error -> {
             item(key = "picks_title") { PodcastSectionTitle(S.podcast.todayPicksTitle) }
-            item(key = "picks_error") { SectionError(picks.message, actions.onRetryPicks) }
+            item(key = "picks_error") { LoadMoreError(picks.message, actions.onRetryPicks) }
         }
         is PodcastSection.Success -> if (picks.data.isNotEmpty()) {
             item(key = "picks_title") { PodcastSectionTitle(S.podcast.todayPicksTitle) }
@@ -148,7 +148,7 @@ private fun LazyListScope.overviewSections(
     when (val groups = state.categoryGroups) {
         PodcastSection.Loading -> item(key = "groups_loading") { SectionLoading() }
         is PodcastSection.Error -> item(key = "groups_error") {
-            SectionError(groups.message, actions.onRetryCategoryGroups)
+            LoadMoreError(groups.message, actions.onRetryCategoryGroups)
         }
         is PodcastSection.Success -> groups.data.forEach { group ->
             item(key = "group_title_${group.categoryId}") {
@@ -165,7 +165,7 @@ private fun LazyListScope.overviewSections(
     when (val toplist = state.toplistRadios) {
         PodcastSection.Loading -> item(key = "toplist_loading") { SectionLoading() }
         is PodcastSection.Error -> item(key = "toplist_error") {
-            SectionError(toplist.message, actions.onRetryToplist)
+            LoadMoreError(toplist.message, actions.onRetryToplist)
         }
         is PodcastSection.Success -> if (toplist.data.isNotEmpty()) {
             item(key = "toplist_title") { PodcastSectionTitle(S.podcast.hotRadioChartTitle, S.podcast.seeAll, actions.onOpenToplist) }
@@ -183,7 +183,7 @@ private fun LazyListScope.subscribedShelf(state: PodcastHomeState, actions: Podc
         PodcastSection.Loading -> Unit
         is PodcastSection.Error -> {
             item(key = "subs_title") { PodcastSectionTitle(S.podcast.mySubscriptionsTitle) }
-            item(key = "subs_error") { SectionError(subscribed.message, actions.onRetrySubscribed) }
+            item(key = "subs_error") { LoadMoreError(subscribed.message, actions.onRetrySubscribed) }
         }
         is PodcastSection.Success -> if (subscribed.data.isNotEmpty()) {
             item(key = "subs_title") { PodcastSectionTitle(S.podcast.mySubscriptionsTitle, S.podcast.seeAll, actions.onOpenSubscribed) }
@@ -282,23 +282,6 @@ internal fun SectionLoading() {
             strokeWidth = 2.dp,
             color = MaterialTheme.colorScheme.primary
         )
-    }
-}
-
-// 区块级的轻量错误提示，不占满整页
-@Composable
-internal fun SectionError(message: String, onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PodcastEdgePadding, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = message.ifBlank { S.podcast.loadFailed },
-            color = MelodiaColors.TextSecondary,
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center
-        )
-        MelodiaTextButton(onClick = onRetry) { Text(S.common.retry) }
     }
 }
 

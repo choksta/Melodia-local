@@ -43,6 +43,7 @@ import com.lin0721.linmusic.core.ui.components.EntityRow
 import com.lin0721.linmusic.core.ui.components.EntityRowData
 import com.lin0721.linmusic.core.ui.components.ErrorState
 import com.lin0721.linmusic.core.ui.components.FilterChipsRow
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.components.SearchResultRowSkeleton
 import com.lin0721.linmusic.core.ui.components.SongRow
@@ -300,11 +301,11 @@ private fun ExternalSearchResultsList(
         }
         is ExternalSearchUiState.Success -> {
             val searchStrings = S.search
-            val shouldLoadMore by remember(listState, state.hasMore, state.isLoadingMore) {
+            val shouldLoadMore by remember(listState, state.hasMore, state.isLoadingMore, state.loadMoreError) {
                 derivedStateOf {
                     val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
                         ?: return@derivedStateOf false
-                    lastVisible >= state.tracks.size - 5 && state.hasMore && !state.isLoadingMore
+                    lastVisible >= state.tracks.size - 5 && state.hasMore && !state.isLoadingMore && state.loadMoreError == null
                 }
             }
             LaunchedEffect(shouldLoadMore) {
@@ -333,7 +334,8 @@ private fun ExternalSearchResultsList(
                             artist = if (track.albumName.isNotBlank()) "${track.artists} · ${track.albumName}" else track.artists,
                             coverUrl = track.coverUrl,
                             durationText = if (track.durationMs > 0) formatTrackDuration(track.durationMs) else null,
-                            copyArtist = track.artists
+                            copyArtist = track.artists,
+                            checkAvailability = false
                         ),
                         isActive = isActive,
                         isPlaying = isPlaying,
@@ -368,6 +370,9 @@ private fun ExternalSearchResultsList(
                             )
                         }
                     }
+                }
+                state.loadMoreError?.let { message ->
+                    item(key = "load_more_error") { LoadMoreError(message, onLoadMore) }
                 }
             }
         }
@@ -422,11 +427,11 @@ private fun SearchResultsList(
         }
         is SearchResultsUiState.Success -> {
             val searchStrings = S.search
-            val shouldLoadMore by remember(listState, state.hasMore, state.isLoadingMore) {
+            val shouldLoadMore by remember(listState, state.hasMore, state.isLoadingMore, state.loadMoreError) {
                 derivedStateOf {
                     val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
                         ?: return@derivedStateOf false
-                    lastVisible >= state.items.size - 5 && state.hasMore && !state.isLoadingMore
+                    lastVisible >= state.items.size - 5 && state.hasMore && !state.isLoadingMore && state.loadMoreError == null
                 }
             }
             LaunchedEffect(shouldLoadMore) {
@@ -593,6 +598,9 @@ private fun SearchResultsList(
                         }
                     }
                 }
+                state.loadMoreError?.let { message ->
+                    item(key = "load_more_error") { LoadMoreError(message, onLoadMore) }
+                }
             }
         }
     }
@@ -605,7 +613,8 @@ private fun Track.toSearchSongRowData(): SongRowData = SongRowData(
     coverUrl = al.picUrl,
     isVip = fee == 1,
     qualitySongId = id.takeIf { it > 0L },
-    maxBrLevel = privilege?.maxBrLevel
+    maxBrLevel = privilege?.maxBrLevel,
+    privilegeSt = privilege?.st
 )
 
 @Composable

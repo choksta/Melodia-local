@@ -91,6 +91,12 @@ class DesktopLibraryPreferences(
     override fun setPinnedIds(uid: Long, ids: Set<String>) =
         putString(accountKey(KEY_PINNED_IDS, uid), ids.joinToString(SEPARATOR))
 
+    override fun localOnlyPinnedIds(uid: Long): Set<String> =
+        splitList(current()[accountKey(KEY_LOCAL_ONLY_PINNED_IDS, uid)].orEmpty()).toSet()
+
+    override fun setLocalOnlyPinnedIds(uid: Long, ids: Set<String>) =
+        putString(accountKey(KEY_LOCAL_ONLY_PINNED_IDS, uid), ids.joinToString(SEPARATOR))
+
     override fun customPlaylistOrder(uid: Long): List<String> {
         val key = accountKey(KEY_CUSTOM_ORDER, uid)
         if (current()[key] == null) claimLegacy(uid)
@@ -150,6 +156,7 @@ class DesktopLibraryPreferences(
 
         private const val SEPARATOR = ","
         private const val KEY_PINNED_IDS = "pinned_ids"
+        private const val KEY_LOCAL_ONLY_PINNED_IDS = "local_only_pinned_ids"
         private const val KEY_CUSTOM_ORDER = "custom_playlist_order"
         private const val KEY_SORT_ORDER = "sort_order"
         private const val KEY_GRID_VIEW_NAME = "is_grid_view"

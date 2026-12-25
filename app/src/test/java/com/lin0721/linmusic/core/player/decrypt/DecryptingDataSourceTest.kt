@@ -65,6 +65,31 @@ class DecryptingDataSourceTest {
         }
     }
 
+    // 首次打开抛错，之后正常打开；未关闭就再次打开时与 DefaultDataSource 一样报错
+    private class FlakyUpstream(private val data: ByteArray) : EncryptedUpstream {
+        private val delegate = MemoryUpstream(data)
+        private var failNext = true
+        private var opened = false
+        var closeCount = 0
+
+        override fun open(url: String, position: Long, length: Long): Long {
+            check(!opened) { "上游未关闭" }
+            opened = true
+            if (failNext) {
+                failNext = false
+                throw IOException("HTTP 403")
+            }
+            return delegate.open(url, position, length)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = delegate.read(buffer, offset, length)
+
+        override fun close() {
+            closeCount++
+            opened = false
+        }
+    }
+
     private fun readAll(reader: EncryptedDataReader, chunkSize: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(chunkSize)
@@ -138,6 +163,52 @@ class DecryptingDataSourceTest {
         val length = reader.open("https://cdn.example.com/p.flac", "https", "cdn.example.com", 0L, C.LENGTH_UNSET.toLong())
         assertEquals(raw.size.toLong(), length)
         assertArrayEquals(raw, readAll(reader, chunkSize = 4))
+        reader.close()
+    }
+
+    @Test
+    fun `passthrough open failure still closes upstream so retry can reopen`() {
+        val raw = "plain-audio-bytes".toByteArray()
+        val upstream = FlakyUpstream(raw)
+        val reader = EncryptedDataReader(upstream, EncryptedStreamRegistry(), fakeDecryptor(0x11))
+        val url = "https://cdn.example.com/p.flac"
+
+        try {
+            reader.open(url, "https", "cdn.example.com", 0L, C.LENGTH_UNSET.toLong())
+            fail("Expected IOException")
+        } catch (_: IOException) {
+            // 预期抛错
+        }
+        reader.close()
+        assertEquals(1, upstream.closeCount)
+
+        assertEquals(raw.size.toLong(), reader.open(url, "https", "cdn.example.com", 0L, C.LENGTH_UNSET.toLong()))
+        assertArrayEquals(raw, readAll(reader, chunkSize = 5))
+        reader.close()
+    }
+
+    @Test
+    fun `encrypted open failure closes upstream and session so retry can reopen`() {
+        val plain = ByteArray(64) { (it * 5).toByte() }
+        val encrypted = xorBytes(plain, 0L, 0x21)
+
+        val registry = EncryptedStreamRegistry()
+        val uriStr = registry.register("https://cdn.example.com/b.mflac", "ok", plain.size.toLong(), 2L, "lossless")
+        val uri = URI(uriStr)
+        val upstream = FlakyUpstream(encrypted)
+        val reader = EncryptedDataReader(upstream, registry, fakeDecryptor(0x21))
+
+        try {
+            reader.open(uriStr, uri.scheme, uri.host, 0L, C.LENGTH_UNSET.toLong())
+            fail("Expected IOException")
+        } catch (_: IOException) {
+            // 预期抛错
+        }
+        reader.close()
+        assertEquals(1, upstream.closeCount)
+
+        assertEquals(plain.size.toLong(), reader.open(uriStr, uri.scheme, uri.host, 0L, C.LENGTH_UNSET.toLong()))
+        assertArrayEquals(plain, readAll(reader, chunkSize = 9))
         reader.close()
     }
 

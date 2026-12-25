@@ -147,6 +147,9 @@ class PrivateChatViewModel(
     private val _isLoadingMore = MutableStateFlow(false)
     val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
 
+    private val _loadMoreError = MutableStateFlow<String?>(null)
+    val loadMoreError: StateFlow<String?> = _loadMoreError.asStateFlow()
+
     private val _sending = MutableStateFlow(false)
     val sending: StateFlow<Boolean> = _sending.asStateFlow()
 
@@ -224,6 +227,7 @@ class PrivateChatViewModel(
         oldestTime = 0L
         _hasMore.value = true
         _isLoadingMore.value = false
+        _loadMoreError.value = null
         _peerUser.value = initialUser
         _draft.value = draftsByPeer[userId].orEmpty()
         publish()
@@ -369,6 +373,9 @@ class PrivateChatViewModel(
         // 新请求会取消进行中的翻页，翻页标记要同步复位，否则上滑加载永久失效
         loadJob?.cancel()
         _isLoadingMore.value = isLoadMore
+        if (isLoadMore || showLoading) {
+            _loadMoreError.value = null
+        }
         if (!isLoadMore && showLoading) {
             errorResolver = null
             _state.value = ChatState.Loading
@@ -383,6 +390,8 @@ class PrivateChatViewModel(
                     val resolver: (MelodiaStrings) -> String = { it.social.message.loginRequiredError }
                     errorResolver = resolver
                     _state.value = ChatState.Error(resolver(AppI18n.current))
+                } else if (isLoadMore) {
+                    _loadMoreError.value = AppI18n.current.social.message.loginRequiredError
                 } else {
                     _toastEvent.emit(AppI18n.current.social.message.loginRequiredError)
                 }
@@ -397,6 +406,7 @@ class PrivateChatViewModel(
                     resolvePeerProfile(targetUid, page.items)
                     publish()
                     _isLoadingMore.value = false
+                    _loadMoreError.value = null
                     errorResolver = null
                     _state.value = ChatState.Ready
                     if (time == 0L) {
@@ -411,6 +421,10 @@ class PrivateChatViewModel(
                     if (byId.isEmpty()) {
                         errorResolver = null
                         _state.value = ChatState.Error(message)
+                    } else if (isLoadMore) {
+                        _loadMoreError.value = message
+                        errorResolver = null
+                        _state.value = ChatState.Ready
                     } else {
                         _toastEvent.emit(message)
                         errorResolver = null

@@ -273,7 +273,6 @@ class AiGuideClient(
     }
 
     suspend fun listModels(baseUrl: String, apiKey: String): Result<AiGuideModelList> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) return@withContext Result.failure(AiGuideError.NotConfigured)
         val primaryBase = normalizeAiGuideBaseUrl(baseUrl)
         if (resolveAiGuideEndpoint(primaryBase, "/models") == null) {
             return@withContext Result.failure(AiGuideError.NotFound)
@@ -298,7 +297,7 @@ class AiGuideClient(
             ?: return ModelsFetchOutcome.Failure(AiGuideError.NotFound, retryable = false)
         val request = Request.Builder()
             .url(endpoint)
-            .header("Authorization", "Bearer $apiKey")
+            .bearerAuth(apiKey)
             .header("Accept", "application/json")
             .get()
             .build()
@@ -355,6 +354,9 @@ class AiGuideClient(
         }
     }
 
+    private fun Request.Builder.bearerAuth(apiKey: String): Request.Builder =
+        if (apiKey.isEmpty()) this else header("Authorization", "Bearer $apiKey")
+
     private fun buildRequest(
         endpoint: String,
         apiKey: String,
@@ -362,7 +364,7 @@ class AiGuideClient(
         acceptSse: Boolean
     ): Request = Request.Builder()
         .url(endpoint)
-        .header("Authorization", "Bearer $apiKey")
+        .bearerAuth(apiKey)
         .header("Accept", if (acceptSse) "text/event-stream" else "application/json")
         .post(body.toRequestBody(JSON_MEDIA_TYPE))
         .build()

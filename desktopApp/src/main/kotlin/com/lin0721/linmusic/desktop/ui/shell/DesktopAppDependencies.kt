@@ -25,6 +25,7 @@ import com.lin0721.linmusic.core.plugin.PluginPageHost
 import com.lin0721.linmusic.core.plugin.PluginRepository
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.songlike.SongLikeRepository
+import com.lin0721.linmusic.core.songavailability.SongAvailabilityCache
 import com.lin0721.linmusic.core.songquality.SongQualityCache
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.theme.CoverColorMemory
@@ -124,7 +125,8 @@ class DesktopAppDependencies internal constructor(
     aiGuideConfigStoreLazy: Lazy<AiGuideConfigStore?> = lazyOf(null),
     aiGuideClientLazy: Lazy<AiGuideClient?> = lazyOf(null),
     aiGuideRepositoryLazy: Lazy<AiGuideRepository?> = lazyOf(null),
-    aiGuideViewModelLazy: Lazy<AiGuideViewModel?> = lazyOf(null)
+    aiGuideViewModelLazy: Lazy<AiGuideViewModel?> = lazyOf(null),
+    val songAvailability: SongAvailabilityCache? = null
 ) {
     val musicViewModel: MusicViewModel by musicViewModelLazy
     private val platformMusicViewModelProvider = platformMusicViewModelFactory

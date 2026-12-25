@@ -10,6 +10,7 @@ import com.lin0721.linmusic.core.player.data.SongUrlItem
 import com.lin0721.linmusic.core.plugin.PluginDownloadLink
 import com.lin0721.linmusic.core.plugin.PluginTrackQuery
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.feature.cloud.data.CloudFileResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,7 +26,8 @@ class DownloadUrlResolverTest {
         private val fallback: Boolean = true,
         private val link: PluginDownloadLink? = null,
         private val pluginThrows: Boolean = false,
-        private val platformInfo: SongPlaybackInfo? = null
+        private val platformInfo: SongPlaybackInfo? = null,
+        private val cloudFile: CloudFileResponse = CloudFileResponse(code = 404)
     ) {
         var pluginCalls = 0
             private set
@@ -41,7 +43,8 @@ class DownloadUrlResolverTest {
                 if (pluginThrows) throw IllegalStateException("插件出错")
                 link
             },
-            platformResolver = { _, _, _, _ -> platformInfo }
+            platformResolver = { _, _, _, _ -> platformInfo },
+            cloudFile = { _, _ -> cloudFile }
         )
     }
 
@@ -141,8 +144,12 @@ class DownloadUrlResolverTest {
 
     @Test
     fun `云盘原文件为压缩格式时直接下载且不询问插件`() = runBlocking {
-        val fixture = Fixture(official("https://music.126.net/a.mp3", encodeType = "mp3", level = null), link = link())
-        val download = ready(fixture.resolver.resolve(900, CLOUD_ORIGINAL_LEVEL, query, cloudOriginal = true))
+        val fixture = Fixture(
+            official(null),
+            link = link(),
+            cloudFile = CloudFileResponse(code = 200, name = "歌手 - 歌.mp3", size = 4096, url = "https://music.126.net/a")
+        )
+        val download = ready(fixture.resolver.resolve(186016, CLOUD_ORIGINAL_LEVEL, query, cloudFileId = 900))
         assertEquals("mp3", download.encodeType)
         assertEquals("exhigh", download.level)
         assertFalse(download.fromPlugin)
@@ -150,9 +157,9 @@ class DownloadUrlResolverTest {
     }
 
     @Test
-    fun `云盘原文件无链接时按官方原因失败且不询问插件`() = runBlocking {
-        val fixture = Fixture(SongDownloadUrlResponse(code = -1), link = link())
-        rejected(fixture.resolver.resolve(900, CLOUD_ORIGINAL_LEVEL, query, cloudOriginal = true))
+    fun `云盘原文件不存在时失败，不改用官方链接也不询问插件`() = runBlocking {
+        val fixture = Fixture(official("https://music.126.net/a.mp3"), link = link())
+        rejected(fixture.resolver.resolve(186016, CLOUD_ORIGINAL_LEVEL, query, cloudFileId = 900))
         assertEquals(0, fixture.pluginCalls)
     }
 

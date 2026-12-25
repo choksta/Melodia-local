@@ -12,6 +12,7 @@ import com.lin0721.linmusic.core.player.PlatformPlaybackRouter
 import com.lin0721.linmusic.core.player.data.LyricsCache
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -655,6 +656,81 @@ class KugouPlaybackServiceTest {
         )
         serviceWithVerify.getSongUrlNew(hash = "B5E3CA48FC0D01F01DB0B6BBA570480F").getOrThrow()
         assertEquals(2, verifyCalls.get())
+    }
+
+    @Test
+    fun `verifyPlaybackAuth 使用并写回指定账号的凭据`() = runTest {
+        val background = StoredAccount(
+            uid = 1001L,
+            nickname = "备用酷狗号",
+            platform = MusicPlatform.KUGOU,
+            platformUid = "1001",
+            credentials = mapOf("token" to "token_1001", "userid" to "1001")
+        )
+        userPreferences.upsertPlatformAccount(background, activate = false)
+        val account = userPreferences.accountsOf(MusicPlatform.KUGOU).first().first { it.uid == 1001L }
+        server.enqueue(MockResponse().setBody("""{"status":1,"error_code":0,"data":{"auth":"auth_1001"}}"""))
+
+        val auth = KugouAuthService(
+            config = config,
+            deviceStore = deviceStore,
+            gatewayClient = gatewayClient,
+            userPreferences = userPreferences,
+            nowMs = { clockMs }
+        ).verifyPlaybackAuth(account).getOrThrow()
+
+        assertEquals("auth_1001", auth)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("token_1001", url.queryParameter("token"))
+        assertEquals("1001", url.queryParameter("userid"))
+        assertEquals(
+            mapOf("889900" to "kg_auth", "1001" to "auth_1001"),
+            userPreferences.accountsOf(MusicPlatform.KUGOU).first()
+                .associate { it.effectivePlatformUid to it.credentials["auth"] }
+        )
+    }
+
+    @Test
+    fun `重新登录后立即重新校验 auth 不受旧登录冷却限制`() = runTest {
+        suspend fun login(token: String) {
+            userPreferences.upsertPlatformAccount(
+                StoredAccount(
+                    uid = 889900L,
+                    nickname = "酷狗测试用户",
+                    platform = MusicPlatform.KUGOU,
+                    platformUid = "889900",
+                    credentials = mapOf("userid" to "889900", "token" to token)
+                )
+            )
+        }
+
+        val verifiedTokens = mutableListOf<String?>()
+        val service = KugouPlaybackService(
+            config = config,
+            deviceStore = deviceStore,
+            gatewayClient = gatewayClient,
+            userPreferences = userPreferences,
+            nowMs = { clockMs },
+            verifyPlaybackAuth = { account ->
+                verifiedTokens += account.credentials["token"]
+                Result.failure(IllegalStateException("临时失败"))
+            }
+        )
+        repeat(3) {
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"status":1,"data":{"quality":"128","url":["https://cdn.kugou.com/128.mp3"]}}"""
+                )
+            )
+        }
+
+        val hash = "B5E3CA48FC0D01F01DB0B6BBA570480F"
+        login("t1")
+        repeat(2) { service.getSongUrlNew(hash = hash).getOrThrow() }
+        login("t2")
+        service.getSongUrlNew(hash = hash).getOrThrow()
+
+        assertEquals(listOf<String?>("t1", "t2"), verifiedTokens)
     }
 
     private fun encodeKrcBase64(plainText: String): String {

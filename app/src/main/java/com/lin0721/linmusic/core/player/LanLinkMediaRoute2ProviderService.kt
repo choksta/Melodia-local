@@ -60,15 +60,14 @@ class LanLinkMediaRoute2ProviderService : MediaRoute2ProviderService(), LanLinkM
         routeId: String,
         sessionHints: Bundle?
     ) {
-        val snapshot = coordinator.createSessionFromProvider(routeId)
-        if (snapshot == null) {
+        val created = coordinator.createSessionFromProvider(routeId)
+        if (created == null) {
             notifyRequestFailed(requestId, REASON_REJECTED)
             return
         }
-        val sessionId = lanLinkSessionIdFor(snapshot.peerDeviceId)
         notifySessionCreated(
             requestId,
-            buildRoutingSessionInfo(sessionId, packageName, snapshot)
+            buildRoutingSessionInfo(created.sessionId, packageName, created.snapshot)
         )
     }
 

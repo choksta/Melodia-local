@@ -32,6 +32,7 @@ sealed interface ProfileUiState {
         val playlists: List<ProfilePlaylistInfo> = emptyList(),
         val playlistsHasMore: Boolean = false,
         val playlistsLoadingMore: Boolean = false,
+        val playlistsLoadMoreError: String? = null,
         val playlistsLoaded: Boolean = false,
         val rankSubTab: Int = 0,
         val rankItems: List<ProfileListenRankItem> = emptyList(),
@@ -166,7 +167,7 @@ class ProfileViewModel(
     fun loadMorePlaylists() {
         val state = _uiState.value as? ProfileUiState.Success ?: return
         if (!state.playlistsHasMore || state.playlistsLoadingMore) return
-        _uiState.value = state.copy(playlistsLoadingMore = true)
+        _uiState.value = state.copy(playlistsLoadingMore = true, playlistsLoadMoreError = null)
         viewModelScope.launch {
             profileRepository.getUserPlaylists(uid, offset = playlistOffset, limit = PLAYLIST_PAGE_SIZE)
                 .first()
@@ -180,9 +181,11 @@ class ProfileViewModel(
                     )
                 }
                 .onFailure { error ->
-                    _toastEvent.emit(error.message ?: AppI18n.current.social.profile.toastLoadMorePlaylistsFailed)
                     val latest = _uiState.value as? ProfileUiState.Success ?: return@onFailure
-                    _uiState.value = latest.copy(playlistsLoadingMore = false)
+                    _uiState.value = latest.copy(
+                        playlistsLoadingMore = false,
+                        playlistsLoadMoreError = error.message ?: AppI18n.current.social.profile.toastLoadMorePlaylistsFailed
+                    )
                 }
         }
     }

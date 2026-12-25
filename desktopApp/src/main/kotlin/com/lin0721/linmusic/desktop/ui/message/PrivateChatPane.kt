@@ -92,6 +92,7 @@ import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
 import com.lin0721.linmusic.desktop.ui.components.DesktopTooltip
 import com.lin0721.linmusic.desktop.ui.components.DialogButton
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.SuccessActionCapsule
 import com.lin0721.linmusic.desktop.ui.components.TooltipSide
 import com.lin0721.linmusic.desktop.ui.components.buildSuccessBannerMessage
@@ -165,6 +166,7 @@ internal fun PrivateChatPane(
     val draft by viewModel.draft.collectAsState()
     val hasMore by viewModel.hasMore.collectAsState()
     val isLoadingMore by viewModel.isLoadingMore.collectAsState()
+    val loadMoreError by viewModel.loadMoreError.collectAsState()
     val sending by viewModel.sending.collectAsState()
     val nowPlaying by viewModel.nowPlaying.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
@@ -292,6 +294,7 @@ internal fun PrivateChatPane(
                                 peerAvatarUrl = peerUser?.avatarUrl,
                                 hasMore = hasMore,
                                 isLoadingMore = isLoadingMore,
+                                loadMoreError = loadMoreError,
                                 currentSongId = nowPlaying?.songId,
                                 isPlaying = isPlaying,
                                 inviteStatuses = inviteStatuses,
@@ -445,6 +448,7 @@ private fun ChatMessageList(
     peerAvatarUrl: String?,
     hasMore: Boolean,
     isLoadingMore: Boolean,
+    loadMoreError: String?,
     currentSongId: Long?,
     isPlaying: Boolean,
     inviteStatuses: Map<String, InviteStatus>,
@@ -495,16 +499,16 @@ private fun ChatMessageList(
         prevItems = chatItems
     }
 
-    val nearTop by remember(peerUid, hasMore, isLoadingMore) {
+    val nearTop by remember(peerUid, hasMore, isLoadingMore, loadMoreError) {
         derivedStateOf {
-            initialScrollDone && hasMore && !isLoadingMore && listState.firstVisibleItemIndex <= 1
+            initialScrollDone && hasMore && !isLoadingMore && loadMoreError == null && listState.firstVisibleItemIndex <= 1
         }
     }
     LaunchedEffect(nearTop, chatItems) {
         if (nearTop) {
             // 让出帧，等待上方 scrollToItem 锚点恢复完成后再判定是否仍处于顶部
             delay(80)
-            if (initialScrollDone && hasMore && !isLoadingMore && listState.firstVisibleItemIndex <= 1) {
+            if (initialScrollDone && hasMore && !isLoadingMore && loadMoreError == null && listState.firstVisibleItemIndex <= 1) {
                 onLoadMore()
             }
         }
@@ -526,6 +530,8 @@ private fun ChatMessageList(
                         )
                     }
                 }
+            } else if (loadMoreError != null) {
+                item(key = "history_load_more_error") { LoadMoreError(loadMoreError, onLoadMore) }
             } else if (!hasMore) {
                 item(key = "history_end") {
                     Box(Modifier.fillMaxWidth().padding(bottom = 10.dp), contentAlignment = Alignment.Center) {

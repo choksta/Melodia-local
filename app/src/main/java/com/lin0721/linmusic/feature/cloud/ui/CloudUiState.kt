@@ -13,6 +13,7 @@ sealed interface CloudUiState {
         val quota: CloudQuota,
         val hasMore: Boolean,
         val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null,
         val isSearchActive: Boolean = false,
         val searchQuery: String = "",
         val isFetchingAll: Boolean = false

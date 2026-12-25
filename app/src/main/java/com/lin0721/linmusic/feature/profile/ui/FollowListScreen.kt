@@ -38,6 +38,7 @@ import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
 import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
@@ -110,10 +111,10 @@ fun FollowListScreen(
                     }
                 } else {
                     val listState = rememberLazyListState()
-                    val shouldLoadMore by remember(state.hasMore, state.isLoadingMore, state.users.size) {
+                    val shouldLoadMore by remember(state.hasMore, state.isLoadingMore, state.loadMoreError, state.users.size) {
                         derivedStateOf {
                             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                            state.users.isNotEmpty() && lastVisible >= state.users.size - 3 && state.hasMore && !state.isLoadingMore
+                            state.users.isNotEmpty() && lastVisible >= state.users.size - 3 && state.hasMore && !state.isLoadingMore && state.loadMoreError == null
                         }
                     }
 
@@ -186,6 +187,9 @@ fun FollowListScreen(
                                     )
                                 }
                             }
+                        }
+                        state.loadMoreError?.let { message ->
+                            item(key = "load_more_error") { LoadMoreError(message, viewModel::loadMore) }
                         }
                     }
                 }

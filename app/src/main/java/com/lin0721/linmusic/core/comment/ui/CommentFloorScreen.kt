@@ -33,6 +33,7 @@ import com.lin0721.linmusic.core.comment.domain.CommentComposerState
 import com.lin0721.linmusic.core.comment.domain.CommentFloorState
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.CommentItem
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.MelodiaButton
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
@@ -123,15 +124,15 @@ fun CommentFloorScreen(
             }
             is CommentFloorState.Success -> {
                 val listState = rememberLazyListState()
-                val shouldLoadMore by remember(listState) {
+                val shouldLoadMore by remember(listState, floorState.replies.size) {
                     derivedStateOf {
                         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                         // 1 条楼首评论 + 回复条数
                         lastVisible >= floorState.replies.size - 2
                     }
                 }
-                LaunchedEffect(shouldLoadMore, floorState.hasMore, floorState.isLoadingMore) {
-                    if (shouldLoadMore && floorState.hasMore && !floorState.isLoadingMore) {
+                LaunchedEffect(shouldLoadMore, floorState.hasMore, floorState.isLoadingMore, floorState.loadMoreError) {
+                    if (shouldLoadMore && floorState.hasMore && !floorState.isLoadingMore && floorState.loadMoreError == null) {
                         onLoadMore()
                     }
                 }
@@ -195,7 +196,10 @@ fun CommentFloorScreen(
                             color = MelodiaColors.Overlay.copy(alpha = 0.06f)
                         )
                     }
-                    if (floorState.hasMore) {
+                    val errorMessage = floorState.loadMoreError
+                    if (errorMessage != null) {
+                        item(key = "load_more_error") { LoadMoreError(errorMessage, onLoadMore) }
+                    } else if (floorState.hasMore) {
                         item {
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = MelodiaSpacing.md),

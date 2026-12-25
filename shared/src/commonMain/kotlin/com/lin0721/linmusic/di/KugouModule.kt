@@ -67,14 +67,14 @@ val kugouModule = module {
         )
     }
     single { KugouAuthService(get(), get(), get(), get()) }
-    single { KugouAuthProvider(get(), get()) }
+    single { KugouAuthProvider(get()) }
     single {
         KugouPlaybackService(
             config = get(),
             deviceStore = get(),
             gatewayClient = get(),
             userPreferences = get(),
-            verifyPlaybackAuth = { get<KugouAuthService>().verifyPlaybackAuth() }
+            verifyPlaybackAuth = { account -> get<KugouAuthService>().verifyPlaybackAuth(account) }
         )
     }
     single { KugouLikeService(get(), get()) }

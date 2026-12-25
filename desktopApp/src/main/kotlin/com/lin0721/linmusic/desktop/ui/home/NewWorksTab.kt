@@ -61,6 +61,7 @@ import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DesktopMenu
 import com.lin0721.linmusic.desktop.ui.components.HoverReveal
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.MenuItem
 import com.lin0721.linmusic.desktop.ui.components.PlayPauseIcon
 import com.lin0721.linmusic.desktop.ui.components.SimpleMenuItem
@@ -157,10 +158,10 @@ private fun NewWorksGrid(
     status: NewWorksReleaseStatus,
     actions: NewWorksTabActions
 ) {
-    val shouldLoadMore by remember(state.releases.size, state.hasMore, state.isLoadingMore) {
+    val shouldLoadMore by remember(state.releases.size, state.hasMore, state.isLoadingMore, state.loadMoreError) {
         derivedStateOf {
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            state.hasMore && !state.isLoadingMore &&
+            state.hasMore && !state.isLoadingMore && state.loadMoreError == null &&
                 lastVisible >= gridState.layoutInfo.totalItemsCount - LOAD_MORE_THRESHOLD
         }
     }
@@ -222,6 +223,11 @@ private fun NewWorksGrid(
                     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = DesktopColors.Accent)
                     }
+                }
+            }
+            state.loadMoreError?.let { message ->
+                item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                    LoadMoreError(message, actions.onLoadMore)
                 }
             }
         }

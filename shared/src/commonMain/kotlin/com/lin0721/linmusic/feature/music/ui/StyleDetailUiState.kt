@@ -28,6 +28,7 @@ data class StyleDetailData(
     val nextCursor: Int = 0,
     val hasMoreSongs: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val loadMoreError: String? = null,
     // 切二级标签时四段内容一起刷新
     val isContentLoading: Boolean = false,
     // 切排序时只刷新曲目

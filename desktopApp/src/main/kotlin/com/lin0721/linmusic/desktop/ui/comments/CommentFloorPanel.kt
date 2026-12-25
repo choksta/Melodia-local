@@ -37,6 +37,7 @@ import com.lin0721.linmusic.core.model.CommentItem
 import com.lin0721.linmusic.core.platform.PlatformMessages
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.OverlayPanelHeader
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
@@ -145,8 +146,8 @@ private fun FloorList(
             lastVisible >= state.replies.size - LOAD_MORE_THRESHOLD
         }
     }
-    LaunchedEffect(nearEnd, state.hasMore, state.isLoadingMore) {
-        if (nearEnd && state.hasMore && !state.isLoadingMore) host.loadMoreFloor()
+    LaunchedEffect(nearEnd, state.hasMore, state.isLoadingMore, state.loadMoreError) {
+        if (nearEnd && state.hasMore && !state.isLoadingMore && state.loadMoreError == null) host.loadMoreFloor()
     }
 
     fun deleteAction(comment: CommentItem): (() -> Unit)? =
@@ -194,6 +195,9 @@ private fun FloorList(
                         CircularProgressIndicator(color = DesktopColors.Accent, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                 }
+            }
+            state.loadMoreError?.let { message ->
+                item(key = "load_more_error") { LoadMoreError(message, host::loadMoreFloor) }
             }
         }
     }

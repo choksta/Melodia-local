@@ -5,11 +5,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lin0721.linmusic.core.log.AppLogger
+import com.lin0721.linmusic.core.model.SongPrivilege
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedTrack
-import com.lin0721.linmusic.core.player.data.PlaybackApi
-import com.lin0721.linmusic.core.player.data.SongDetailRequest
 import com.lin0721.linmusic.core.source.MusicPlatform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -604,19 +603,9 @@ class SongQualityCache(
     }
 }
 
-// song/detail 取最高音质：优先顶层 privileges，缺失时回退 songs 内嵌的 privilege
-suspend fun fetchSongMaxQuality(api: PlaybackApi, songIds: List<Long>): Map<Long, String> {
-    val c = songIds.joinToString(prefix = "[", postfix = "]") { """{"id":$it}""" }
-    val response = api.getSongDetail(SongDetailRequest(c = c))
-    if (!response.isSuccess) error("song/detail code=${response.code}")
-    val result = HashMap<Long, String>()
-    response.songs.forEach { track ->
-        val level = track.privilege?.maxBrLevel
-        if (track.id > 0 && !level.isNullOrBlank()) result[track.id] = level
-    }
-    response.privileges.forEach { privilege ->
+fun List<SongPrivilege>.maxQualityById(): Map<Long, String> = buildMap {
+    this@maxQualityById.forEach { privilege ->
         val level = privilege.maxBrLevel
-        if (privilege.id > 0 && !level.isNullOrBlank()) result[privilege.id] = level
+        if (privilege.id > 0 && !level.isNullOrBlank()) put(privilege.id, level)
     }
-    return result
 }

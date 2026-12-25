@@ -103,8 +103,8 @@ class MpvRecordingTest {
         return condition()
     }
 
-    private fun newPair(): MpvEnginePair =
-        MpvEnginePair(listener, scope, mapOf("ao" to "null"), onRecordingFinished = { tag, path -> finished += tag to path })
+    private fun newPair(diskCacheDir: File? = null): MpvEnginePair =
+        MpvEnginePair(listener, scope, mapOf("ao" to "null"), diskCacheDir, onRecordingFinished = { tag, path -> finished += tag to path })
             .also { pair = it }
 
     @Test
@@ -124,6 +124,18 @@ class MpvRecordingTest {
         pair.load(cached!!.absolutePath, 0L)
         assertTrue("缓存文件应能完整播放", await(10_000) { ended.get() > endedBefore })
         assertTrue("缓存文件应播到接近末尾：${position.get()}", position.get() > 2_500)
+    }
+
+    @Test
+    fun diskCachedPlaybackStillRecordsAndLeavesNoCacheFile() {
+        val pair = newPair(diskCacheDir = cache.dir)
+        val temp = cache.tempFile(4, "standard")
+        pair.load(serve("a.wav", 3, 440.0), 0L, RecordRequest(4, temp.absolutePath))
+
+        assertTrue("播完应触发录制完成回调", await(10_000) { finished.isNotEmpty() })
+        assertTrue("应播到接近末尾：${position.get()}", position.get() > 2_500)
+        assertTrue(runBlocking { cache.commit(File(finished.single().second)) })
+        assertEquals(listOf("4_standard.mka"), cache.dir.list()?.toList())
     }
 
     @Test

@@ -21,6 +21,7 @@ import com.lin0721.linmusic.core.librarystore.LibraryListStore
 import com.lin0721.linmusic.core.librarystore.LibraryStoreCoordinator
 import com.lin0721.linmusic.core.librarystore.PlaylistContentKey
 import com.lin0721.linmusic.core.librarystore.PlaylistContentStore
+import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.model.Album
 import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.ArtistDetailInfo
@@ -28,6 +29,8 @@ import com.lin0721.linmusic.core.model.ArtistInfo
 import com.lin0721.linmusic.core.model.PlaylistCreator
 import com.lin0721.linmusic.core.model.PlaylistDetail
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.network.AppError
+import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlaySource
@@ -63,6 +66,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -124,11 +128,14 @@ class LibraryViewModelStoreTest {
 
     private class InMemoryLibPrefs : LibraryPreferences {
         private val pinned = mutableMapOf<Long, Set<String>>()
+        private val localOnly = mutableMapOf<Long, Set<String>>()
         private val order = mutableMapOf<Long, List<String>>()
         private var sortName: String? = null
         private var grid = false
         override fun pinnedIds(uid: Long) = pinned[uid].orEmpty()
         override fun setPinnedIds(uid: Long, ids: Set<String>) { pinned[uid] = ids }
+        override fun localOnlyPinnedIds(uid: Long) = localOnly[uid].orEmpty()
+        override fun setLocalOnlyPinnedIds(uid: Long, ids: Set<String>) { localOnly[uid] = ids }
         override fun customPlaylistOrder(uid: Long) = order[uid].orEmpty()
         override fun setCustomPlaylistOrder(uid: Long, order: List<String>) { this.order[uid] = order }
         override fun sortOrderName() = sortName
@@ -145,7 +152,12 @@ class LibraryViewModelStoreTest {
             emit(handler(uid))
         }
         override fun updatePlaylistOrder(playlistIds: List<Long>) = flowOf(Result.success(Unit))
-        override fun setPlaylistTop(playlistId: Long, top: Boolean) = flowOf(Result.success(Unit))
+        var topHandler: suspend (Long, Boolean) -> Result<Unit> = { _, _ -> Result.success(Unit) }
+        val topCalls = mutableListOf<Pair<Long, Boolean>>()
+        override fun setPlaylistTop(playlistId: Long, top: Boolean): Flow<Result<Unit>> = flow {
+            topCalls += playlistId to top
+            emit(topHandler(playlistId, top))
+        }
     }
 
     private class FakeLibRepo : LibraryRepository {
@@ -463,5 +475,106 @@ class LibraryViewModelStoreTest {
             (vm.uiState.value as? LibraryUiState.Success)?.takeIf { s -> s.allItems.any { it.id == "99" } }
         }
         assertFalse(afterSwitch.allItems.any { it.id == "1" || it.id == "2" })
+    }
+
+    private suspend fun Harness.vmWithTwoPlaylists(): LibraryViewModel {
+        userPlaylistRepo.handler = {
+            Result.success(
+                listOf(
+                    UserPlaylist(id = 1L, name = "喜欢", userId = 100L),
+                    UserPlaylist(id = 2L, name = "歌单B", userId = 100L)
+                )
+            )
+        }
+        val vm = createVm()
+        waitUntil { vm.takeIf { it.itemOf("2") != null } }
+        waitUntil {
+            libraryListStore.observeUserPlaylists(AccountId.netease(100L)).value.takeIf { !it.isRefreshing }
+        }
+        return vm
+    }
+
+    private fun LibraryViewModel.itemOf(id: String) =
+        (uiState.value as? LibraryUiState.Success)?.filteredItems?.firstOrNull { it.id == id }
+
+    private fun CoroutineScope.collectToasts(vm: LibraryViewModel): Pair<MutableList<String>, Job> {
+        val toasts = java.util.concurrent.CopyOnWriteArrayList<String>()
+        return toasts to launch(testDispatcher) { vm.toastEvent.collect { toasts += it } }
+    }
+
+    @Test
+    fun `置顶成功后才提示且只提示一次`() = runBlocking {
+        val h = Harness(dir, storeScope, { nowMs }, vmStores)
+        val vm = h.vmWithTwoPlaylists()
+        val gate = CompletableDeferred<Result<Unit>>()
+        h.userPlaylistRepo.topHandler = { _, _ -> gate.await() }
+        val (toasts, job) = collectToasts(vm)
+
+        vm.togglePin("2")
+        assertTrue(vm.itemOf("2")!!.isPinned)
+        waitUntil { h.userPlaylistRepo.topCalls.takeIf { it.isNotEmpty() } }
+        assertTrue(toasts.isEmpty())
+
+        gate.complete(Result.success(Unit))
+        waitUntil { toasts.takeIf { it.isNotEmpty() } }
+        delay(100)
+        assertEquals(listOf(AppI18n.current.library.toastPinned("歌单B")), toasts.toList())
+        assertTrue(vm.itemOf("2")!!.isPinned)
+        job.cancel()
+    }
+
+    @Test
+    fun `云端置顶名额用完时保留本机置顶且刷新后不丢`() = runBlocking {
+        val h = Harness(dir, storeScope, { nowMs }, vmStores)
+        val vm = h.vmWithTwoPlaylists()
+        h.userPlaylistRepo.topHandler = { _, _ -> Result.failure(AppError.BizError(400, "最多置顶3个歌单")) }
+        val (toasts, job) = collectToasts(vm)
+
+        vm.togglePin("2")
+        waitUntil { toasts.takeIf { it.isNotEmpty() } }
+        h.libraryListStore.refreshUserPlaylists(AccountId.netease(100L), force = true)
+        delay(100)
+        assertEquals(listOf(AppI18n.current.library.toastPinnedLocalOnly("歌单B")), toasts.toList())
+        assertTrue(vm.itemOf("2")!!.isPinned)
+        assertEquals(setOf("2"), h.libPrefs.localOnlyPinnedIds(100L))
+
+        // 本机置顶取消时不请求云端
+        vm.togglePin("2")
+        waitUntil { toasts.takeIf { it.size == 2 } }
+        assertFalse(vm.itemOf("2")!!.isPinned)
+        assertEquals(listOf(2L to true), h.userPlaylistRepo.topCalls)
+        assertTrue(h.libPrefs.localOnlyPinnedIds(100L).isEmpty())
+        job.cancel()
+    }
+
+    @Test
+    fun `断网置顶失败后撤回本地状态`() = runBlocking {
+        val h = Harness(dir, storeScope, { nowMs }, vmStores)
+        val vm = h.vmWithTwoPlaylists()
+        val (toasts, job) = collectToasts(vm)
+        h.online.set(false)
+
+        vm.togglePin("2")
+        waitUntil { toasts.takeIf { it.isNotEmpty() } }
+        assertEquals(1, toasts.size)
+        assertFalse(toasts.first() == AppI18n.current.library.toastPinned("歌单B"))
+        assertFalse(vm.itemOf("2")!!.isPinned)
+        assertTrue(h.libPrefs.pinnedIds(100L).isEmpty())
+        job.cancel()
+    }
+
+    @Test
+    fun `拖动排序时云端置顶在最前，仅本机置顶的歌单留在原位`() = runBlocking {
+        val h = Harness(dir, storeScope, { nowMs }, vmStores)
+        val vm = h.vmWithTwoPlaylists()
+        val playlists = (1L..4L).map { UserPlaylist(id = it, name = "歌单$it", userId = 100L, top = it == 4L) }
+        h.userPlaylistRepo.handler = { Result.success(playlists) }
+        h.libPrefs.setLocalOnlyPinnedIds(100L, setOf("2"))
+        h.libraryListStore.refreshUserPlaylists(AccountId.netease(100L), force = true)
+        waitUntil { vm.itemOf("4")?.takeIf { it.isPinned } }
+
+        vm.reorderUnpinnedPlaylists(listOf("3", "1"))
+
+        assertEquals(listOf("4", "3", "2", "1"), h.libPrefs.customPlaylistOrder(100L).filter { it.toLong() > 0 })
     }
 }

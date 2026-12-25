@@ -96,6 +96,7 @@ import com.lin0721.linmusic.core.ui.components.AdaptiveContentWidth
 import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
 import com.lin0721.linmusic.core.ui.components.PlaceholderTextField
@@ -174,6 +175,7 @@ fun PrivateChatScreen(
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val hasMore by viewModel.hasMore.collectAsStateWithLifecycle()
     val isLoadingMore by viewModel.isLoadingMore.collectAsStateWithLifecycle()
+    val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
     val sending by viewModel.sending.collectAsStateWithLifecycle()
     val inviteStatus by viewModel.inviteStatus.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
@@ -351,6 +353,7 @@ fun PrivateChatScreen(
                                     selfAvatarUrl = selfProfile?.avatarUrl.orEmpty(),
                                     hasMore = hasMore,
                                     isLoadingMore = isLoadingMore,
+                                    loadMoreError = loadMoreError,
                                     inviteStatus = inviteStatus,
                                     nowPlayingSongId = nowPlaying?.songId,
                                     isPlaying = isPlaying,
@@ -598,6 +601,7 @@ private fun PrivateChatMessageList(
     selfAvatarUrl: String,
     hasMore: Boolean,
     isLoadingMore: Boolean,
+    loadMoreError: String?,
     inviteStatus: Map<String, InviteStatus>,
     nowPlayingSongId: Long?,
     isPlaying: Boolean,
@@ -613,10 +617,10 @@ private fun PrivateChatMessageList(
     val reversedItems = remember(chatItems) { chatItems.asReversed() }
     val listState = rememberLazyListState()
 
-    val shouldLoadMore by remember(hasMore, isLoadingMore, reversedItems.size) {
+    val shouldLoadMore by remember(hasMore, isLoadingMore, loadMoreError, reversedItems.size) {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            reversedItems.isNotEmpty() && lastVisible >= reversedItems.size - 3 && hasMore && !isLoadingMore
+            reversedItems.isNotEmpty() && lastVisible >= reversedItems.size - 3 && hasMore && !isLoadingMore && loadMoreError == null
         }
     }
 
@@ -689,6 +693,8 @@ private fun PrivateChatMessageList(
                     )
                 }
             }
+        } else if (loadMoreError != null) {
+            item(key = "load_more_error") { LoadMoreError(loadMoreError, onLoadMore) }
         }
     }
 }

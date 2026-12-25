@@ -82,6 +82,7 @@ class LanLinkKeepaliveStabilityTest {
                 val hostSocket = hostAccept.await()
 
                 val peerByeReason = CompletableDeferred<String>()
+                val receivedByeMessage = CompletableDeferred<LanLinkMessage.Bye>()
                 val hostSession = LanLinkSession(
                     socket = hostSocket,
                     sessionKey = sessionKey,
@@ -103,6 +104,11 @@ class LanLinkKeepaliveStabilityTest {
                     userPreferences = clientUsers,
                     onUnpairedByPeer = {},
                     onSyncStateChanged = { _, _ -> },
+                    onMessageReceived = { msg ->
+                        if (msg is LanLinkMessage.Bye) {
+                            receivedByeMessage.complete(msg)
+                        }
+                    },
                     onByeByPeer = { reason -> peerByeReason.complete(reason) }
                 )
 
@@ -117,6 +123,7 @@ class LanLinkKeepaliveStabilityTest {
                 hostSession.sendByeAndClose("app_exit")
 
                 assertEquals("app_exit", withTimeout(5_000L) { peerByeReason.await() })
+                assertEquals("app_exit", withTimeout(5_000L) { receivedByeMessage.await() }.reason)
                 withTimeout(5_000L) {
                     hostJob.join()
                     clientJob.join()
@@ -284,6 +291,249 @@ class LanLinkKeepaliveStabilityTest {
         assertEquals(PlaybackTarget.Local, coordinator.activeTarget.value)
         assertNull(coordinator.remoteController.nowPlaying.value)
         assertTrue(coordinator.remoteController.queue.value.isEmpty())
+    }
+
+    @Test
+    fun probeAliveReturnsTrueForHealthySessionAndKeepsSocketOpen(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("melodia-lanlink-probe-ok").toFile()
+        try {
+            val hostStore = PlaylistExternalTrackStore(PreferencesStores.get(File(tempDir, "host_ext.preferences_pb")))
+            val clientStore = PlaylistExternalTrackStore(PreferencesStores.get(File(tempDir, "client_ext.preferences_pb")))
+            val hostUsers = UserPreferences(PreferencesStores.get(File(tempDir, "host_user.preferences_pb")))
+            val clientUsers = UserPreferences(PreferencesStores.get(File(tempDir, "client_user.preferences_pb")))
+            hostUsers.upsertAccount(StoredAccount(uid = 5001L, nickname = "Host"))
+            clientUsers.upsertAccount(StoredAccount(uid = 5001L, nickname = "Client"))
+
+            val deviceKey = LanLinkCrypto.randomBytes(LanLinkCrypto.AES_KEY_BYTES)
+            val sessionKey = LanLinkCrypto.deriveSessionKey(
+                deviceKey = deviceKey,
+                clientNonce = LanLinkCrypto.randomBytes(LanLinkCrypto.NONCE_BYTES),
+                serverNonce = LanLinkCrypto.randomBytes(LanLinkCrypto.NONCE_BYTES)
+            )
+
+            ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { listener ->
+                val hostAccept = async(Dispatchers.IO) { listener.accept() }
+                val clientSocket = withTimeout(5_000L) {
+                    Socket(InetAddress.getByName("127.0.0.1"), listener.localPort)
+                }
+                val hostSocket = hostAccept.await()
+
+                val hostSession = LanLinkSession(
+                    socket = hostSocket,
+                    sessionKey = sessionKey,
+                    isHost = true,
+                    peerDeviceId = "client-1",
+                    peerDeviceName = "Pixel",
+                    store = hostStore,
+                    userPreferences = hostUsers,
+                    onUnpairedByPeer = {},
+                    onSyncStateChanged = { _, _ -> }
+                )
+                val clientSession = LanLinkSession(
+                    socket = clientSocket,
+                    sessionKey = sessionKey,
+                    isHost = false,
+                    peerDeviceId = "host-1",
+                    peerDeviceName = "Desktop",
+                    store = clientStore,
+                    userPreferences = clientUsers,
+                    onUnpairedByPeer = {},
+                    onSyncStateChanged = { _, _ -> }
+                )
+
+                val hostJob = launch(Dispatchers.IO) { runCatching { hostSession.run() } }
+                val clientJob = launch(Dispatchers.IO) { runCatching { clientSession.run() } }
+
+                // 稍等握手帧处理完毕，避免首帧 AccountExchange 直接完成探活
+                delay(200L)
+                assertTrue(clientSession.probeAlive(timeoutMs = 2_000L))
+                assertFalse(clientSocket.isClosed)
+                assertFalse(hostSocket.isClosed)
+
+                clientSession.close()
+                hostSession.close()
+                withTimeout(5_000L) {
+                    clientJob.join()
+                    hostJob.join()
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun probeAliveTimesOutAndClosesSilentSocket(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("melodia-lanlink-probe-timeout").toFile()
+        try {
+            val clientStore = PlaylistExternalTrackStore(PreferencesStores.get(File(tempDir, "client_ext.preferences_pb")))
+            val clientUsers = UserPreferences(PreferencesStores.get(File(tempDir, "client_user.preferences_pb")))
+            clientUsers.upsertAccount(StoredAccount(uid = 5002L, nickname = "Client"))
+
+            val deviceKey = LanLinkCrypto.randomBytes(LanLinkCrypto.AES_KEY_BYTES)
+            val sessionKey = LanLinkCrypto.deriveSessionKey(
+                deviceKey = deviceKey,
+                clientNonce = LanLinkCrypto.randomBytes(LanLinkCrypto.NONCE_BYTES),
+                serverNonce = LanLinkCrypto.randomBytes(LanLinkCrypto.NONCE_BYTES)
+            )
+
+            ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { listener ->
+                val serverAccept = async(Dispatchers.IO) { listener.accept() }
+                val clientSocket = withTimeout(5_000L) {
+                    Socket(InetAddress.getByName("127.0.0.1"), listener.localPort)
+                }
+                val serverSocket = serverAccept.await()
+                try {
+                    val clientSession = LanLinkSession(
+                        socket = clientSocket,
+                        sessionKey = sessionKey,
+                        isHost = false,
+                        peerDeviceId = "host-1",
+                        peerDeviceName = "Desktop",
+                        store = clientStore,
+                        userPreferences = clientUsers,
+                        onUnpairedByPeer = {},
+                        onSyncStateChanged = { _, _ -> }
+                    )
+                    val clientJob = launch(Dispatchers.IO) { runCatching { clientSession.run() } }
+
+                    // 服务端保持 TCP 连接但不回包
+                    assertFalse(clientSession.probeAlive(timeoutMs = 200L))
+                    assertTrue(clientSocket.isClosed)
+
+                    withTimeout(5_000L) {
+                        clientJob.join()
+                    }
+                } finally {
+                    runCatching { serverSocket.close() }
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun probeAliveReturnsFalseImmediatelyWhenClosed(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("melodia-lanlink-probe-closed").toFile()
+        try {
+            val clientStore = PlaylistExternalTrackStore(PreferencesStores.get(File(tempDir, "client_ext.preferences_pb")))
+            val clientUsers = UserPreferences(PreferencesStores.get(File(tempDir, "client_user.preferences_pb")))
+            val deviceKey = LanLinkCrypto.randomBytes(LanLinkCrypto.AES_KEY_BYTES)
+            val sessionKey = LanLinkCrypto.deriveSessionKey(
+                deviceKey = deviceKey,
+                clientNonce = LanLinkCrypto.randomBytes(LanLinkCrypto.NONCE_BYTES),
+                serverNonce = LanLinkCrypto.randomBytes(LanLinkCrypto.NONCE_BYTES)
+            )
+
+            ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { listener ->
+                val serverAccept = async(Dispatchers.IO) { listener.accept() }
+                val clientSocket = withTimeout(5_000L) {
+                    Socket(InetAddress.getByName("127.0.0.1"), listener.localPort)
+                }
+                val serverSocket = serverAccept.await()
+                try {
+                    val clientSession = LanLinkSession(
+                        socket = clientSocket,
+                        sessionKey = sessionKey,
+                        isHost = false,
+                        peerDeviceId = "host-1",
+                        peerDeviceName = "Desktop",
+                        store = clientStore,
+                        userPreferences = clientUsers,
+                        onUnpairedByPeer = {},
+                        onSyncStateChanged = { _, _ -> }
+                    )
+                    clientSession.close()
+                    assertTrue(clientSocket.isClosed)
+                    assertFalse(clientSession.probeAlive(timeoutMs = 5_000L))
+                } finally {
+                    runCatching { serverSocket.close() }
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun probeAliveSecondaryTimeoutDoesNotBreakPrimaryProbeOrCloseSocket(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("melodia-lanlink-probe-concurrent").toFile()
+        try {
+            val clientStore = PlaylistExternalTrackStore(PreferencesStores.get(File(tempDir, "client_ext.preferences_pb")))
+            val clientUsers = UserPreferences(PreferencesStores.get(File(tempDir, "client_user.preferences_pb")))
+            clientUsers.upsertAccount(StoredAccount(uid = 5003L, nickname = "Client"))
+
+            val deviceKey = LanLinkCrypto.randomBytes(LanLinkCrypto.AES_KEY_BYTES)
+            val sessionKey = LanLinkCrypto.deriveSessionKey(
+                deviceKey = deviceKey,
+                clientNonce = LanLinkCrypto.randomBytes(LanLinkCrypto.NONCE_BYTES),
+                serverNonce = LanLinkCrypto.randomBytes(LanLinkCrypto.NONCE_BYTES)
+            )
+            val hostCipher = LanLinkSessionCipher(sessionKey, isHost = true)
+
+            ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { listener ->
+                val serverAccept = async(Dispatchers.IO) { listener.accept() }
+                val clientSocket = withTimeout(5_000L) {
+                    Socket(InetAddress.getByName("127.0.0.1"), listener.localPort)
+                }
+                val serverSocket = serverAccept.await()
+                try {
+                    val clientSession = LanLinkSession(
+                        socket = clientSocket,
+                        sessionKey = sessionKey,
+                        isHost = false,
+                        peerDeviceId = "host-1",
+                        peerDeviceName = "Desktop",
+                        store = clientStore,
+                        userPreferences = clientUsers,
+                        onUnpairedByPeer = {},
+                        onSyncStateChanged = { _, _ -> }
+                    )
+                    val clientJob = launch(Dispatchers.IO) { runCatching { clientSession.run() } }
+
+                    val serverInput = serverSocket.getInputStream()
+                    val serverOutput = serverSocket.getOutputStream()
+
+                    // 先消费客户端首帧 AccountExchange，确保主探活发出的 Ping 随后到达
+                    val firstFrame = withTimeout(5_000L) {
+                        async(Dispatchers.IO) { LanLinkFrameCodec.readFrame(serverInput) }.await()
+                    }
+                    assertTrue(firstFrame != null)
+                    hostCipher.decryptFrame(firstFrame!!)
+
+                    val primaryProbe = async(Dispatchers.IO) { clientSession.probeAlive(timeoutMs = 2_000L) }
+                    val pingFrame = withTimeout(5_000L) {
+                        async(Dispatchers.IO) { LanLinkFrameCodec.readFrame(serverInput) }.await()
+                    }
+                    val pingMsg = LanLinkJson.decodeFromString<LanLinkMessage>(
+                        hostCipher.decryptFrame(pingFrame!!).decodeToString()
+                    ) as LanLinkMessage.Ping
+
+                    // 非发起方以更短超时先退出：不得提前清空 pendingProbe 或关闭连接
+                    assertFalse(clientSession.probeAlive(timeoutMs = 80L))
+                    assertFalse(clientSocket.isClosed)
+
+                    // 对端随后回包 Pong，主探活应成功返回 true
+                    val pongBytes = LanLinkJson.encodeToString<LanLinkMessage>(
+                        LanLinkMessage.Pong(pingMsg.timestampMs)
+                    ).encodeToByteArray()
+                    LanLinkFrameCodec.writeFrame(serverOutput, hostCipher.encryptFrame(pongBytes))
+
+                    assertTrue(withTimeout(5_000L) { primaryProbe.await() })
+                    assertFalse(clientSocket.isClosed)
+
+                    clientSession.close()
+                    withTimeout(5_000L) {
+                        clientJob.join()
+                    }
+                } finally {
+                    runCatching { serverSocket.close() }
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 
     private class SequenceFakeTransport : LanLinkTransport {

@@ -59,7 +59,6 @@ class AiGuideRevealTest {
         val frame = streaming(pacer, "已经收到的内容")
         assertEquals(7, frame.visible)
         assertTrue(frame.settled)
-        assertTrue(pacer.live)
         assertEquals(7, streaming(pacer, "已经收到的内容和后续").visible)
     }
 
@@ -67,10 +66,8 @@ class AiGuideRevealTest {
     fun replacedTextRestartsFromBeginning() {
         val pacer = AiGuideRevealPacer()
         pacer.submit("上一版全文", completed = true, animate = true)
-        assertFalse(pacer.live)
         assertEquals(0, streaming(pacer, "").visible)
         assertEquals(1, pacer.documentId)
-        assertTrue(pacer.live)
         assertEquals(0, streaming(pacer, "新的内容").visible)
     }
 
@@ -86,8 +83,7 @@ class AiGuideRevealTest {
     fun cachedAndReducedMotionShowEverything() {
         val cached = AiGuideRevealPacer()
         streaming(cached, "")
-        assertEquals(4, cached.submit("缓存全文", completed = true, animate = false, fromCache = true).visible)
-        assertFalse(cached.live)
+        assertEquals(4, cached.submit("缓存全文", completed = true, animate = false).visible)
 
         val reduced = AiGuideRevealPacer()
         reduced.submit("", completed = false, animate = false)
@@ -144,26 +140,5 @@ class AiGuideRevealTest {
             assertTrue(plain.startsWith(previous), "length=$length")
             previous = plain
         }
-    }
-
-    @Test
-    fun followerStopsOnScrollBackAndResumesAtLatest() {
-        val follower = AiGuideFollower(snapPending = false)
-        fun step(value: Int) = follower.step(value, 1000, 500, 40, busy = false, deltaSec = 0.016f, snap = false)
-        assertTrue(step(400) > 0f)
-        follower.onScrolled(410)
-        assertEquals(0f, step(300))
-        assertFalse(follower.following)
-        step(380)
-        assertFalse(follower.following)
-        assertTrue(step(470) > 0f)
-        assertTrue(follower.following)
-        assertEquals(0f, step(600))
-    }
-
-    @Test
-    fun followerSnapsOnceForExistingText() {
-        val follower = AiGuideFollower(snapPending = true)
-        assertEquals(500f, follower.step(0, 1000, 500, 40, busy = false, deltaSec = 0f, snap = false))
     }
 }

@@ -53,7 +53,7 @@ class LyricsKeepScreenOnTest {
 
     @Test
     fun settingsSearchFindsKeepScreenOnEntry() {
-        assertTrue(SettingsSearchIndex.search("常亮").any { it.title == "歌词界面保持屏幕常亮" })
-        assertTrue(SettingsSearchIndex.search("息屏").any { it.title == "歌词界面保持屏幕常亮" })
+        assertTrue(SettingsSearchIndex.search("常亮").entries.any { it.title == "歌词界面保持屏幕常亮" })
+        assertTrue(SettingsSearchIndex.search("息屏").entries.any { it.title == "歌词界面保持屏幕常亮" })
     }
 }

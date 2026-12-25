@@ -76,7 +76,8 @@ fun LazyListScope.playlistTrackItems(
                 isVip = track.fee == 1,
                 platform = platform,
                 qualitySongId = track.id.takeIf { platform == null && track.id > 0L },
-                maxBrLevel = track.privilege?.maxBrLevel
+                maxBrLevel = track.privilege?.maxBrLevel,
+                privilegeSt = track.privilege?.st
             )
         }
         // 仅切排序时挂载 animateItem，避免搜索清空与跨屏定位并发时动画层重叠

@@ -36,17 +36,8 @@ data class PlatformRiskChallenge(
     val edt: String? = null
 )
 
-// 平台鉴权成功结果（供各平台 Provider 统一写入 UserPreferences）
-data class PlatformAuthResult(
-    val platform: MusicPlatform,
-    val accountId: AccountId,
-    val nickname: String = "",
-    val avatarUrl: String = "",
-    val cookies: String = "",
-    val credentials: Map<String, String> = emptyMap(),
-    val vipLabel: String = "",
-    val account: StoredAccount? = null
-)
+// 平台鉴权成功结果，由调用方写入 UserPreferences
+data class PlatformAuthResult(val account: StoredAccount)
 
 // 跨平台用户资料详情
 data class PlatformUserDetail(
@@ -56,6 +47,13 @@ data class PlatformUserDetail(
     val vipLabel: String = "",
     val isVip: Boolean = false,
     val extra: Map<String, String> = emptyMap()
+)
+
+// 合入平台返回的资料，空值保留原有内容
+internal fun StoredAccount.withDetail(detail: PlatformUserDetail): StoredAccount = copy(
+    nickname = detail.nickname.ifBlank { nickname },
+    avatarUrl = detail.avatarUrl.ifBlank { avatarUrl },
+    vipLabel = detail.vipLabel.ifBlank { vipLabel }
 )
 
 // 二维码登录方式（默认使用平台主扫码方式；QQ 音乐支持 QQ 与微信）
@@ -79,6 +77,7 @@ interface PlatformAuthProvider {
     suspend fun loginByPhone(mobile: String, code: String, userid: String? = null): Result<PlatformAuthResult> =
         Result.failure(UnsupportedOperationException("${platform.displayName} 暂不支持手机验证码登录"))
 
+    // 在传入账号上更新凭据和资料后返回；写库与续期时间由 SessionMonitor 负责
     suspend fun refreshSession(account: StoredAccount): Result<PlatformAuthResult>
 
     suspend fun fetchUserDetail(account: StoredAccount): Result<PlatformUserDetail>
@@ -92,7 +91,6 @@ interface PlatformAuthProvider {
 // 网易云音乐鉴权提供方（薄封装现有 AuthRepository，保持原有登录态流程）
 class NeteaseAuthProvider(
     private val authRepository: AuthRepository,
-    private val userPreferences: UserPreferences,
     private val nowMs: () -> Long = { System.currentTimeMillis() }
 ) : PlatformAuthProvider {
 
@@ -121,26 +119,19 @@ class NeteaseAuthProvider(
                     if (profile == null) {
                         PlatformQrPollResult.Failed("获取网易云账号信息失败", resp.code)
                     } else {
-                        val accountId = AccountId.netease(profile.userId)
-                        val account = StoredAccount(
-                            uid = profile.userId,
-                            nickname = profile.nickname,
-                            avatarUrl = profile.avatarUrl,
-                            cookies = cookies,
-                            lastLoginRefreshAt = nowMs(),
-                            lastUsedAt = nowMs(),
-                            platform = MusicPlatform.NETEASE,
-                            platformUid = profile.userId.toString()
-                        )
-                        userPreferences.upsertPlatformAccount(account, activate = true)
+                        val now = nowMs()
                         PlatformQrPollResult.Authorized(
                             PlatformAuthResult(
-                                platform = MusicPlatform.NETEASE,
-                                accountId = accountId,
-                                nickname = profile.nickname,
-                                avatarUrl = profile.avatarUrl,
-                                cookies = cookies,
-                                account = account
+                                StoredAccount(
+                                    uid = profile.userId,
+                                    nickname = profile.nickname,
+                                    avatarUrl = profile.avatarUrl,
+                                    cookies = cookies,
+                                    lastLoginRefreshAt = now,
+                                    lastUsedAt = now,
+                                    platform = MusicPlatform.NETEASE,
+                                    platformUid = profile.userId.toString()
+                                )
                             )
                         )
                     }
@@ -150,24 +141,12 @@ class NeteaseAuthProvider(
         }
 
     override suspend fun refreshSession(account: StoredAccount): Result<PlatformAuthResult> {
-        val headers = authRepository.refreshLogin().first().getOrElse { return Result.failure(it) }
+        val headers = authRepository.refreshLogin(account.cookies).first().getOrElse { return Result.failure(it) }
         val merged = mergeCookies(account.cookies, headers)
         if (!merged.contains("$NETEASE_SESSION_COOKIE=")) {
             return Result.failure(AppError.Unauthorized)
         }
-        val refreshedAt = nowMs()
-        val updated = account.copy(cookies = merged, lastLoginRefreshAt = refreshedAt)
-        userPreferences.upsertPlatformAccount(updated, activate = false)
-        return Result.success(
-            PlatformAuthResult(
-                platform = MusicPlatform.NETEASE,
-                accountId = updated.accountId,
-                nickname = updated.nickname,
-                avatarUrl = updated.avatarUrl,
-                cookies = merged,
-                account = updated
-            )
-        )
+        return Result.success(PlatformAuthResult(account.copy(cookies = merged)))
     }
 
     override suspend fun fetchUserDetail(account: StoredAccount): Result<PlatformUserDetail> =
@@ -183,7 +162,7 @@ class NeteaseAuthProvider(
         }
 
     override suspend fun logout(account: StoredAccount): Result<Unit> =
-        authRepository.logout().first()
+        authRepository.logout(account.cookies).first()
             .onFailure { AppLogger.w(TAG, "网易云退出登录失败 uid=${account.uid}", it) }
 }
 

@@ -278,6 +278,7 @@ internal val EnLibraryStrings: LibraryStrings = object : LibraryStrings {
     override fun kugouCollectedPlaylistSubtitle(owner: String) = "Saved Playlist" + if (owner.isNotBlank()) " · $owner" else ""
     override fun kugouPlaylistSubtitle(owner: String) = "Playlist" + if (owner.isNotBlank()) " · $owner" else ""
     override fun toastPinned(title: String) = "Pinned: $title"
+    override fun toastPinnedLocalOnly(title: String) = "Cloud pin limit reached, pinned on this device only: $title"
     override fun toastUnpinned(title: String) = "Unpinned: $title"
 }
 

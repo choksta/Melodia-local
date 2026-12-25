@@ -51,6 +51,7 @@ import com.lin0721.linmusic.desktop.ui.components.TabBar
 import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
 import com.lin0721.linmusic.desktop.ui.components.DialogButton
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.OverlayPanelHeader
 import com.lin0721.linmusic.desktop.ui.components.uiTween
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
@@ -242,8 +243,8 @@ private fun CommentList(
             lastVisible >= comments.size - LOAD_MORE_THRESHOLD
         }
     }
-    LaunchedEffect(nearEnd, state.hasMore, state.isLoadingMore) {
-        if (nearEnd && state.hasMore && !state.isLoadingMore) host.loadMore()
+    LaunchedEffect(nearEnd, state.hasMore, state.isLoadingMore, state.loadMoreError) {
+        if (nearEnd && state.hasMore && !state.isLoadingMore && state.loadMoreError == null) host.loadMore()
     }
 
     HoverScrollbarBox(listState) {
@@ -266,6 +267,9 @@ private fun CommentList(
             }
             if (state.isLoadingMore) {
                 item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { Spinner(20) } }
+            }
+            state.loadMoreError?.let { message ->
+                item(key = "load_more_error") { LoadMoreError(message, host::loadMore) }
             }
         }
     }

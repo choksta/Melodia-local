@@ -15,8 +15,12 @@ import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
+import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRepository
+import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRouter
 import com.lin0721.linmusic.core.platform.repository.UnifiedCollectedAlbum
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserPlaylist
+import com.lin0721.linmusic.core.platform.repository.UnifiedUserRecordTrack
+import com.lin0721.linmusic.core.platform.repository.UnifiedUserSubcount
 import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverMeta
 import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverResolver
 import com.lin0721.linmusic.core.playlistexternal.PlaylistExternalTrackStore
@@ -432,19 +436,11 @@ class LibraryListStoreTest {
             isCollected = true,
             globalCollectionId = "collection_3_100_2_0"
         )
-        val fakeKugouRepo = object : com.lin0721.linmusic.core.platform.repository.PlatformLibraryRepository {
-            override fun getUserPlaylists(accountId: AccountId, limit: Int) = flowOf(Result.success(listOf(cachedPlaylist)))
-            override fun getFavoriteArtists(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedArtist>()))
-            override fun getCollectedAlbums(platform: MusicPlatform, limit: Int) = flowOf(Result.success(emptyList<UnifiedCollectedAlbum>()))
-            override fun getUserSubcount(platform: MusicPlatform) = flowOf(Result.success(com.lin0721.linmusic.core.platform.repository.UnifiedUserSubcount()))
-            override fun getUserRecord(accountId: AccountId, type: Int) = flowOf(Result.success(emptyList<com.lin0721.linmusic.core.platform.repository.UnifiedUserRecordTrack>()))
-            override fun updatePlaylistOrder(platform: MusicPlatform, playlistIds: List<PlaylistId>) = flowOf(Result.success(Unit))
-            override fun setPlaylistTop(playlistId: PlaylistId, top: Boolean) = flowOf(Result.success(Unit))
-        }
-        val router = com.lin0721.linmusic.core.platform.repository.PlatformLibraryRouter(
+        val fakeKugouRepo = FakePlatformLibraryRepo(listOf(cachedPlaylist))
+        val router = PlatformLibraryRouter(
             mapOf(
-                com.lin0721.linmusic.core.source.MusicPlatform.NETEASE to fakeKugouRepo,
-                com.lin0721.linmusic.core.source.MusicPlatform.KUGOU to fakeKugouRepo
+                MusicPlatform.NETEASE to fakeKugouRepo,
+                MusicPlatform.KUGOU to fakeKugouRepo
             )
         )
         val store = LibraryListStore(
@@ -711,5 +707,55 @@ class LibraryListStoreTest {
         assertTrue(contentStore.addNeteaseTracks(88L, listOf(track3)) { Result.success(Unit) }.isSuccess)
         assertEquals("https://p1.music.126.net/third.jpg", listFlow.value.data!!.first().coverUrl)
         assertEquals("https://p1.music.126.net/third.jpg", contentFlow.value.data!!.detail.coverImgUrl)
+    }
+
+    private class FakePlatformLibraryRepo(
+        private val playlists: List<UnifiedUserPlaylist>
+    ) : PlatformLibraryRepository {
+        override fun getUserPlaylists(accountId: AccountId, limit: Int) = flowOf(Result.success(playlists))
+        override fun getFavoriteArtists(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedArtist>()))
+        override fun getCollectedAlbums(platform: MusicPlatform, limit: Int) =
+            flowOf(Result.success(emptyList<UnifiedCollectedAlbum>()))
+        override fun getUserSubcount(platform: MusicPlatform) = flowOf(Result.success(UnifiedUserSubcount()))
+        override fun getUserRecord(accountId: AccountId, type: Int) =
+            flowOf(Result.success(emptyList<UnifiedUserRecordTrack>()))
+        override fun updatePlaylistOrder(platform: MusicPlatform, playlistIds: List<PlaylistId>) =
+            flowOf(Result.success(Unit))
+        override fun setPlaylistTop(playlistId: PlaylistId, top: Boolean) = flowOf(Result.success(Unit))
+    }
+
+    private fun cachedFiles(): Set<String> = dir.walkTopDown()
+        .filter { it.extension == "json" }
+        .map { it.relativeTo(dir).invariantSeparatorsPath }
+        .toSet()
+
+    @Test
+    fun `各账号的列表写入自己的缓存目录`() = runBlocking {
+        val platformRepo = FakePlatformLibraryRepo(
+            listOf(UnifiedUserPlaylist(id = PlaylistId.kugou("1"), name = "酷狗歌单"))
+        )
+        val store = LibraryListStore(
+            userPlaylistRepository = FakeUserPlaylistsRepo {
+                Result.success(listOf(UserPlaylist(id = 1L, name = "网易歌单", userId = 100L)))
+            },
+            userArtistRepository = FakeUserArtistsRepo(),
+            libraryRepository = FakeLibRepo(),
+            platformLibraryRouter = PlatformLibraryRouter(
+                mapOf(MusicPlatform.NETEASE to platformRepo, MusicPlatform.KUGOU to platformRepo)
+            ),
+            metadataCache = testMetadataCache(dir) { 999L },
+            onlineState = FakeOnlineState(true),
+            diskWriteDebounceMs = 0L,
+            nowMs = { nowMs },
+            scope = storeScope
+        )
+        store.observeUserPlaylists(AccountId.kugou("u1"))
+        store.observeUserPlaylists(AccountId.netease(100L))
+
+        waitUntil { cachedFiles().takeIf { it.size == 2 } }
+        assertEquals(
+            setOf("kugou_u1/library_playlists_kugou_u1.json", "100/library_playlists_netease_100.json"),
+            cachedFiles()
+        )
     }
 }

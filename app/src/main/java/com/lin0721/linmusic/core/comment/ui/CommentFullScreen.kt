@@ -38,6 +38,7 @@ import com.lin0721.linmusic.core.comment.data.CommentSortType
 import com.lin0721.linmusic.core.comment.domain.CommentComposerState
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.CommentItem
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.MelodiaButton
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.interaction.pressable
@@ -167,14 +168,14 @@ fun CommentFullScreen(
                         }
                     } else {
                         val listState = rememberLazyListState()
-                        val shouldLoadMore by remember(listState) {
+                        val shouldLoadMore by remember(listState, allComments.size) {
                             derivedStateOf {
                                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                                 lastVisible >= allComments.size - 3
                             }
                         }
-                        LaunchedEffect(shouldLoadMore, commentsState.hasMore, commentsState.isLoadingMore) {
-                            if (shouldLoadMore && commentsState.hasMore && !commentsState.isLoadingMore) {
+                        LaunchedEffect(shouldLoadMore, commentsState.hasMore, commentsState.isLoadingMore, commentsState.loadMoreError) {
+                            if (shouldLoadMore && commentsState.hasMore && !commentsState.isLoadingMore && commentsState.loadMoreError == null) {
                                 onLoadMore()
                             }
                         }
@@ -226,6 +227,9 @@ fun CommentFullScreen(
                                         )
                                     }
                                 }
+                            }
+                            commentsState.loadMoreError?.let { message ->
+                                item(key = "load_more_error") { LoadMoreError(message, onLoadMore) }
                             }
                         }
                     }

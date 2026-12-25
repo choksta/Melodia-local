@@ -203,6 +203,7 @@ internal fun TopSongsSection(
             TrackRow(
                 index = idx,
                 track = song.toTrack(),
+                qualitySongId = song.id.takeIf { it > 0L },
                 isCurrent = currentSongId == song.id,
                 onPlay = { onPlayAt(idx) },
                 addedAtText = strings.playCountText(song.playCount)
@@ -220,6 +221,7 @@ internal fun TopSongsSection(
                         TrackRow(
                             index = idx,
                             track = song.toTrack(),
+                            qualitySongId = song.id.takeIf { it > 0L },
                             isCurrent = currentSongId == song.id,
                             onPlay = { onPlayAt(idx) },
                             addedAtText = strings.playCountText(song.playCount)
@@ -280,6 +282,7 @@ internal fun TodaySongsSection(
             TrackRow(
                 index = idx,
                 track = song.toTrack(),
+                qualitySongId = song.id.takeIf { it > 0L },
                 isCurrent = currentSongId == song.id,
                 onPlay = { onPlayAt(idx) }
             )

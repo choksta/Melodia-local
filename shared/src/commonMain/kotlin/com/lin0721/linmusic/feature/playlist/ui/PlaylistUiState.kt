@@ -20,6 +20,7 @@ sealed interface PlaylistUiState {
         // 因为屏蔽歌手过滤、删歌、排序都会让 tracks 条数与 trackIds 脱节
         val pendingTrackIds: List<Long> = emptyList(),
         val isLoadingMoreTracks: Boolean = false,
+        val loadMoreTracksError: String? = null,
         val trackPlayCounts: Map<Long, Int> = emptyMap(),
         val entityId: String = playlist.id.toString(),
         val platform: MusicPlatform = MusicPlatform.NETEASE,

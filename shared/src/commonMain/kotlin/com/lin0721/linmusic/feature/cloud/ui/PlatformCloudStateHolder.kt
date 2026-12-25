@@ -38,6 +38,7 @@ sealed interface PlatformCloudUiState {
         val page: Int = 1,
         val hasMore: Boolean = false,
         val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null,
         val isDeleting: Boolean = false
     ) : PlatformCloudUiState
 
@@ -138,6 +139,10 @@ class PlatformCloudStateHolder(
             }
             val store = cloudStore
             if (store != null) {
+                val prev = _uiState.value as? PlatformCloudUiState.Success
+                if (refresh && prev != null && prev.loadMoreError != null) {
+                    _uiState.value = prev.copy(loadMoreError = null)
+                }
                 val accountKey = resolveAccountKey(target)
                 val key = ensureStoreObserved(target, accountKey)
                 if (refresh) {
@@ -174,7 +179,7 @@ class PlatformCloudStateHolder(
         val current = _uiState.value as? PlatformCloudUiState.Success ?: return
         if (!current.hasMore || current.isLoadingMore || current.isDeleting) return
 
-        _uiState.value = current.copy(isLoadingMore = true)
+        _uiState.value = current.copy(isLoadingMore = true, loadMoreError = null)
         loadMoreJob?.cancel()
         loadMoreJob = scope.launch {
             val target = cloudRouter.resolveCloudPlatform(current.platform)
@@ -191,7 +196,7 @@ class PlatformCloudStateHolder(
                     val store = cloudStore
                     if (store != null && target.usesPlatformRepository && PlatformCapabilities.of(target).supportsCloudDisk) {
                         val accountKey = resolveAccountKey(target)
-                        _uiState.value = latest.copy(isLoadingMore = false)
+                        _uiState.value = latest.copy(isLoadingMore = false, loadMoreError = null)
                         store.appendPlatformPage(target, accountKey, page.tracks, page.quota, page.page, page.hasMore)
                     } else {
                         val existingKeys = latest.tracks.mapTo(HashSet()) { it.track.id.canonical }
@@ -201,14 +206,17 @@ class PlatformCloudStateHolder(
                             quota = page.quota,
                             page = page.page,
                             hasMore = page.hasMore,
-                            isLoadingMore = false
+                            isLoadingMore = false,
+                            loadMoreError = null
                         )
                     }
                 },
                 onFailure = { err ->
                     val latest = _uiState.value as? PlatformCloudUiState.Success ?: return@fold
-                    _uiState.value = latest.copy(isLoadingMore = false)
-                    _toastEvent.emit(err.toUserMessage(resourceProvider))
+                    _uiState.value = latest.copy(
+                        isLoadingMore = false,
+                        loadMoreError = err.toUserMessage(resourceProvider)
+                    )
                 }
             )
         }
@@ -304,6 +312,7 @@ class PlatformCloudStateHolder(
                         page = data.page,
                         hasMore = data.hasMore,
                         isLoadingMore = prevSuccess?.takeIf { it.platform == data.platform }?.isLoadingMore ?: false,
+                        loadMoreError = prevSuccess?.takeIf { it.platform == data.platform }?.loadMoreError,
                         isDeleting = prevSuccess?.takeIf { it.platform == data.platform }?.isDeleting ?: false
                     )
                 } else if (snapshot.error != null && !snapshot.isRefreshing) {

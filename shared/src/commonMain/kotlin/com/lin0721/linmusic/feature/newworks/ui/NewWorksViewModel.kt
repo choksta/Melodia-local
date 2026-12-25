@@ -105,6 +105,7 @@ class NewWorksViewModel(
 
     private var feedQueue: FeedQueue? = null
     private var extending = false
+    private var extendTriedIndex = -1
 
     init {
         // 队列接近末尾、翻页结果到达、播放上下文变化时都重新判断是否要追加
@@ -162,7 +163,7 @@ class NewWorksViewModel(
 
         job?.cancel()
         job = viewModelScope.launch {
-            _uiState.value = current.copy(isLoadingMore = true)
+            _uiState.value = current.copy(isLoadingMore = true, loadMoreError = null)
             fetch("新发布-翻页") { repository.getReleases(cursor, firstRequest = false) }
                 .onSuccess { page ->
                     cursor = page.nextCursor
@@ -171,14 +172,18 @@ class NewWorksViewModel(
                         _uiState.value = latest.copy(
                             releases = (latest.releases + page.items).distinctByReleaseKey(),
                             hasMore = page.hasMore,
-                            isLoadingMore = false
+                            isLoadingMore = false,
+                            loadMoreError = null
                         )
                     }
                 }
-                .onFailure {
+                .onFailure { error ->
                     val latest = _uiState.value
                     if (latest is NewWorksUiState.Success) {
-                        _uiState.value = latest.copy(isLoadingMore = false)
+                        _uiState.value = latest.copy(
+                            isLoadingMore = false,
+                            loadMoreError = error.toUserMessage(resourceProvider)
+                        )
                     }
                 }
         }
@@ -219,7 +224,12 @@ class NewWorksViewModel(
         val state = _uiState.value as? NewWorksUiState.Success ?: return
         val pending = state.releases.drop(queue.endIndex + 1)
         if (pending.isEmpty()) {
-            if (state.hasMore && !state.isLoadingMore) loadMore()
+            // 翻页失败后换歌才再试，避免状态回流触发连续请求
+            val index = playbackController.currentIndex.value
+            if (state.hasMore && !state.isLoadingMore && (state.loadMoreError == null || index != extendTriedIndex)) {
+                extendTriedIndex = index
+                loadMore()
+            }
             return
         }
         extending = true

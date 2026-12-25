@@ -1,12 +1,12 @@
 package com.lin0721.linmusic.desktop.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +27,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,10 +41,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
@@ -78,7 +79,13 @@ private val PanelElevation = 8.dp
 private val PanelShadowMargin = 12.dp
 private val PanelVerticalPadding = 8.dp
 private val DefaultMenuPadding = PaddingValues(horizontal = 4.dp, vertical = PanelVerticalPadding)
-private val ScreenMargin = 8.dp
+
+// 不得小于阴影留白，否则弹层越出窗口会被整体推移，指针下的条目随之错位
+private val ScreenMargin = PanelShadowMargin
+
+private const val SUB_ENTER_MS = 120
+private const val SUB_EXIT_MS = 80
+private val SubSlideDistance = 6.dp
 
 // 二级菜单到窗口底部的可用高度
 internal val LocalSubMenuMaxHeight = compositionLocalOf { Dp.Infinity }
@@ -87,17 +94,25 @@ val DefaultMenuWidth = 188.dp
 val DefaultSubMenuWidth = 224.dp
 
 // 二级菜单的内容槽：内容用 State 持有，调用方重组后展示的始终是最新内容
-internal class SubMenuSlot(val width: Dp, val content: State<@Composable () -> Unit>)
+internal class SubMenuSlot(val width: Dp, val content: State<@Composable () -> Unit>) {
+    var topOffsetPx by mutableIntStateOf(0)
+}
 
 @Stable
 class MenuScope internal constructor() {
     internal var activeSub by mutableStateOf<SubMenuSlot?>(null)
+
+    // 实际显示的二级菜单，收起动画期间晚于 activeSub 清空
+    internal var shownSub by mutableStateOf<SubMenuSlot?>(null)
     internal var subMaxHeightPx by mutableIntStateOf(Int.MAX_VALUE)
     internal var mainHeightPx = 0
 
+    // 主菜单上方可供二级菜单占用的高度；二级菜单向上越过主菜单顶边的部分记在 liftPx，由定位弹层抵消
+    internal var spaceAbovePx = 0
+    internal var liftPx = 0
+
     // 主菜单顶边的窗口坐标，与悬停条目的窗口坐标相减得到二级菜单的垂直偏移
     internal var mainTopPx = 0f
-    internal var subTopOffsetPx by mutableIntStateOf(0)
 
     // 组合阶段登记，供定位弹层与左侧预留位计算宽度；只在布局阶段读取
     internal var subWidth by mutableStateOf(0.dp)
@@ -132,46 +147,73 @@ fun DesktopMenu(
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true)
     ) {
-        Row(
-            modifier.graphicsLayer { alpha = fade.value }.padding(PanelShadowMargin),
-            horizontalArrangement = Arrangement.spacedBy(PanelGap),
-            verticalAlignment = Alignment.Top
-        ) {
-            val subPanel: @Composable () -> Unit = {
-                scope.activeSub?.let { slot ->
-                    val maxHeight = if (scope.subMaxHeightPx == Int.MAX_VALUE) Dp.Infinity else with(density) { scope.subMaxHeightPx.toDp() }
-                    CompositionLocalProvider(LocalSubMenuMaxHeight provides maxHeight) {
-                        // 顶边对齐触发条目，放不下时整体上移到窗口可用范围内
-                        Box(
-                            Modifier.layout { measurable, constraints ->
-                                val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                                val maxY = (scope.subMaxHeightPx - placeable.height).coerceAtLeast(0)
-                                val y = scope.subTopOffsetPx.coerceIn(0, maxY)
-                                layout(placeable.width, y + placeable.height) { placeable.place(0, y) }
-                            }
-                        ) {
-                            Column(Modifier.menuPanel(slot.width, DesktopColors.PopupSurface)) { slot.content.value() }
-                        }
-                    }
-                }
+        Layout(
+            modifier = modifier.graphicsLayer { alpha = fade.value }.padding(PanelShadowMargin),
+            content = {
+                Column(
+                    Modifier.onGloballyPositioned { scope.mainTopPx = it.positionInWindow().y }
+                        .menuPanel(width, DesktopColors.PopupSurface, shape, contentPadding)
+                ) { scope.content() }
+                SubMenuPanel(scope)
             }
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val shadow = PanelShadowMargin.roundToPx()
+            val gap = PanelGap.roundToPx()
+            val main = measurables[0].measure(loose)
+            val sub = measurables.getOrNull(1)?.measure(loose.offset(2 * shadow, 2 * shadow))
+            val subWidth = sub?.let { it.width - 2 * shadow } ?: 0
+            val subHeight = sub?.let { it.height - 2 * shadow } ?: 0
+            // 顶边对齐触发条目，放不下时整体上移到窗口可用范围内
+            val subY = if (sub == null) 0 else {
+                (scope.shownSub?.topOffsetPx ?: 0).coerceAtMost(scope.subMaxHeightPx - subHeight).coerceAtLeast(-scope.spaceAbovePx)
+            }
+            val lift = (-subY).coerceAtLeast(0)
+            scope.mainHeightPx = main.height
+            scope.liftPx = lift
             // 左侧预留位始终占住二级菜单的宽度，主菜单位置不随二级菜单展开收起而移动
-            if (scope.subOnLeft) {
-                Box(
-                    Modifier.layout { measurable, constraints ->
-                        val reserved = scope.subWidth.roundToPx()
-                        val placeable = measurable.measure(constraints.copy(minWidth = reserved, maxWidth = reserved))
-                        layout(reserved, placeable.height) { placeable.place(0, 0) }
-                    },
-                    contentAlignment = Alignment.TopEnd
-                ) { subPanel() }
+            val reserved = if (scope.subOnLeft) scope.subWidth.roundToPx() + gap else 0
+            val subX = if (scope.subOnLeft) reserved - gap - subWidth else main.width + gap
+            val totalWidth = reserved + main.width + if (sub != null && !scope.subOnLeft) gap + subWidth else 0
+            layout(totalWidth, lift + maxOf(main.height, subY + subHeight)) {
+                main.place(reserved, lift)
+                sub?.place(subX - shadow, lift + subY - shadow)
             }
-            Column(
-                Modifier.onSizeChanged { scope.mainHeightPx = it.height }
-                    .onGloballyPositioned { scope.mainTopPx = it.positionInWindow().y }
-                    .menuPanel(width, DesktopColors.PopupSurface, shape, contentPadding)
-            ) { scope.content() }
-            if (!scope.subOnLeft) subPanel()
+        }
+    }
+}
+
+// 收起时保留内容直到淡出结束；自带阴影留白，避免半透明合成时阴影被裁掉
+@Composable
+private fun SubMenuPanel(scope: MenuScope) {
+    val motion = LocalUiMotion.current
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(scope.activeSub) {
+        val slot = scope.activeSub
+        if (slot == null) {
+            progress.animateTo(0f, motion.tween(SUB_EXIT_MS))
+            scope.shownSub = null
+        } else {
+            if (scope.shownSub !== slot) {
+                progress.snapTo(0f)
+                scope.shownSub = slot
+            }
+            progress.animateTo(1f, motion.tween(SUB_ENTER_MS, easing = LinearOutSlowInEasing))
+        }
+    }
+    val slot = scope.shownSub ?: return
+    val maxHeight = if (scope.subMaxHeightPx == Int.MAX_VALUE) Dp.Infinity else with(LocalDensity.current) { scope.subMaxHeightPx.toDp() }
+    CompositionLocalProvider(LocalSubMenuMaxHeight provides maxHeight) {
+        Box(
+            Modifier.graphicsLayer {
+                alpha = progress.value
+                val hidden = (1f - progress.value) * SubSlideDistance.toPx()
+                translationX = if (scope.subOnLeft) hidden else -hidden
+            }.padding(PanelShadowMargin)
+        ) {
+            key(slot) {
+                Column(Modifier.menuPanel(slot.width, DesktopColors.PopupSurface)) { slot.content.value() }
+            }
         }
     }
 }
@@ -204,11 +246,12 @@ private class MenuPositionProvider(
         popupContentSize: IntSize
     ): IntOffset {
         val key = anchorBounds to windowSize
-        if (lockedKey == key) return lockedPosition
+        if (lockedKey == key) return lockedPosition.lifted()
         val position = with(density) {
             val margin = PanelShadowMargin.roundToPx()
             val hasSub = scope.subWidth > 0.dp
             val subExtra = if (hasSub) (PanelGap + scope.subWidth).roundToPx() else 0
+            val rightMargin = if (hasSub) margin else 0
             val mainWidth = menuWidth.roundToPx()
             val panelHeight = if (scope.mainHeightPx > 0) scope.mainHeightPx else popupContentSize.height - 2 * margin
             val offsetX = offset.x.roundToPx()
@@ -220,12 +263,12 @@ private class MenuPositionProvider(
             val rightAligned = anchorBounds.right - mainWidth - offsetX
             var subOnLeft = false
             val x = when {
-                leftAligned >= 0 && leftAligned + mainWidth + subExtra <= windowSize.width -> leftAligned
+                leftAligned >= 0 && leftAligned + mainWidth + subExtra + rightMargin <= windowSize.width -> leftAligned
                 rightAligned - subExtra >= 0 && rightAligned + mainWidth <= windowSize.width -> {
                     subOnLeft = hasSub
                     rightAligned
                 }
-                else -> (windowSize.width - mainWidth - subExtra).coerceAtLeast(0)
+                else -> (windowSize.width - mainWidth - subExtra - rightMargin).coerceAtLeast(0)
             }
             if (scope.subOnLeft != subOnLeft) scope.subOnLeft = subOnLeft
             // offset.y 为负是锚点内的点击位置，向上翻转时底边贴着该点，否则贴着锚点上沿
@@ -237,13 +280,18 @@ private class MenuPositionProvider(
             )
             val y = vertical.firstOrNull { it >= verticalMargin && it + panelHeight <= windowSize.height - verticalMargin }
                 ?: vertical[1].coerceAtLeast(verticalMargin)
-            if (hasSub) scope.subMaxHeightPx = windowSize.height - y - verticalMargin
+            if (hasSub) {
+                scope.subMaxHeightPx = windowSize.height - y - verticalMargin
+                scope.spaceAbovePx = (y - verticalMargin).coerceAtLeast(0)
+            }
             IntOffset(x - margin - if (subOnLeft) subExtra else 0, y - margin)
         }
         lockedKey = key
         lockedPosition = position
-        return position
+        return position.lifted()
     }
+
+    private fun IntOffset.lifted() = IntOffset(x, y - scope.liftPx)
 }
 
 @Composable
@@ -281,7 +329,7 @@ fun MenuScope.SubMenuItem(
     val open = {
         if (activeSub !== slot) {
             // 二级面板与主面板的上内边距相同，减去后两边的首个条目对齐
-            subTopOffsetPx = (itemTop[0] - mainTopPx - panelPaddingPx).roundToInt().coerceAtLeast(0)
+            slot.topOffsetPx = (itemTop[0] - mainTopPx - panelPaddingPx).roundToInt().coerceAtLeast(0)
             activeSub = slot
             onOpen()
         }

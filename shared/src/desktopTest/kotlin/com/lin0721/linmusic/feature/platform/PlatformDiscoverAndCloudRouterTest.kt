@@ -268,9 +268,13 @@ class PlatformDiscoverAndCloudRouterTest {
             }
             val gateway = KugouGatewayClient(config, deviceStore, prefs)
             val authService = KugouAuthService(config, deviceStore, gateway, prefs)
-            val playbackService = KugouPlaybackService(config, deviceStore, gateway, prefs) {
-                authService.verifyPlaybackAuth()
-            }
+            val playbackService = KugouPlaybackService(
+                config = config,
+                deviceStore = deviceStore,
+                gatewayClient = gateway,
+                userPreferences = prefs,
+                verifyPlaybackAuth = { account -> authService.verifyPlaybackAuth(account) }
+            )
             val cloudService = KugouCloudService(config, deviceStore, gateway, prefs)
             val provider = KugouPlaybackProvider(
                 playbackService = playbackService,
@@ -665,6 +669,8 @@ class PlatformDiscoverAndCloudRouterTest {
         override fun getDailySongCategoryConfigs() = flowOf(Result.success(emptyList<com.lin0721.linmusic.feature.home.domain.DailySongCategory>()))
         override fun getCategoryDailySongs() = flowOf(Result.success(com.lin0721.linmusic.feature.home.domain.CategoryDailySongs(null, emptyList())))
         override fun saveDailySongCategoryTags(categoryId: Long, tagIds: List<Long>) = flowOf(Result.success(Unit))
+        override fun resolveRadarPlaylist(current: com.lin0721.linmusic.feature.home.data.PersonalizedPlaylist?) =
+            flowOf(Result.success(current))
     }
 
     private class SimpleRecentRepo : RecentRepository {

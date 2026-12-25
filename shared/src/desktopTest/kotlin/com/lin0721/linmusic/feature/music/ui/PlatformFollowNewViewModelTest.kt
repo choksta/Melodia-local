@@ -53,6 +53,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -340,11 +342,20 @@ class PlatformFollowNewViewModelTest {
         assertEquals(listOf("1", "2"), page1.albums.map { it.id.rawId })
         assertTrue(page1.hasMore)
 
+        shouldFail = true
+        vm.loadMore()
+        val afterFail = vm.uiState.value as PlatformFollowNewUiState.Success
+        assertEquals(page1.albums, afterFail.albums)
+        assertFalse(afterFail.isLoadingMore)
+        assertNotNull(afterFail.loadMoreError)
+
+        shouldFail = false
         vm.loadMore()
 
         val page2 = vm.uiState.value as PlatformFollowNewUiState.Success
         assertEquals(listOf("1", "2", "3"), page2.albums.map { it.id.rawId })
         assertEquals(3L, page2.lastAlbumId)
+        assertNull(page2.loadMoreError)
         assertFalse(page2.hasMore)
     }
 

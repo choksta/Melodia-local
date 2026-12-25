@@ -37,10 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.core.aiguide.AiGuideError
-import com.lin0721.linmusic.core.aiguide.AiGuideFollowEffect
 import com.lin0721.linmusic.core.aiguide.AiGuideRevealText
 import com.lin0721.linmusic.core.aiguide.AiGuideWaiting
-import com.lin0721.linmusic.core.aiguide.aiGuidePressTracker
 import com.lin0721.linmusic.core.aiguide.rememberAiGuideReveal
 import com.lin0721.linmusic.core.aiguide.AiGuideSectionParser
 import com.lin0721.linmusic.core.aiguide.AiGuideState
@@ -396,20 +394,10 @@ private fun AiGuideCardArticle(
         )
     } else {
         val scrollState = rememberScrollState()
-        var articleHeight by remember { mutableIntStateOf(0) }
-        AiGuideFollowEffect(
-            state = reveal,
-            scrollState = scrollState,
-            completed = completed,
-            animate = motion.enabled,
-            anchorFraction = 1f,
-            contentEnd = { articleHeight }
-        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = AiGuideStreamMaxHeight)
-                .aiGuidePressTracker(reveal)
                 .verticalScroll(scrollState)
         ) {
             AiGuideRevealText(
@@ -419,8 +407,7 @@ private fun AiGuideCardArticle(
                 ),
                 bodyStyle = bodyStyle,
                 sectionSpacing = MelodiaSpacing.xs,
-                titleSpacing = MelodiaSpacing.xs,
-                modifier = Modifier.onSizeChanged { articleHeight = it.height }
+                titleSpacing = MelodiaSpacing.xs
             )
         }
     }

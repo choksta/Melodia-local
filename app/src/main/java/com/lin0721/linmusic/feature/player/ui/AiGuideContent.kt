@@ -279,7 +279,6 @@ private fun AiGuideArticleView(
         state = reveal,
         scrollState = scrollState,
         completed = completed,
-        animate = motion.enabled,
         verticalPadding = MelodiaSpacing.lg,
         footerSpacing = MelodiaSpacing.lg,
         modifier = Modifier.fillMaxSize().verticalEdgeFade(top = 24.dp, bottom = 24.dp),

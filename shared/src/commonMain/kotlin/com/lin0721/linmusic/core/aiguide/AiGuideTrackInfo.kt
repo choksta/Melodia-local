@@ -18,6 +18,7 @@ data class AiGuideTrackInfo(
     val creators: String = "",
     val style: String = "",
     val releaseDate: String = "",
+    val entertainment: String = "",
     val awards: List<String> = emptyList(),
     val durationMs: Long = 0L
 )

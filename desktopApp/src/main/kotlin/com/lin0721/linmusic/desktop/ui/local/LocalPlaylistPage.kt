@@ -150,6 +150,8 @@ fun LocalPlaylistPage(
     var removing by remember(playlistId) { mutableStateOf(false) }
     var editingTrack by remember(playlistId) { mutableStateOf<LocalTrack?>(null) }
     var matchingTrack by remember(playlistId) { mutableStateOf<LocalTrack?>(null) }
+    val trackActions = rememberLocalTrackActions(repository)
+    val onlineCollect = rememberOnlineCollectActions(songActions)
 
     val rows = remember(tracks) { tracks.map { LocalTrackRowModel(it.toDisplayTrack(repository.coverUri(it)), it) } }
     val shown = remember(rows, query, order) { filterAndSortLocalRows(rows, query, order) }
@@ -304,11 +306,13 @@ fun LocalPlaylistPage(
                     modifier = Modifier.padding(horizontal = 16.dp)
                         .then(if (LocalUiMotion.current.enabled) Modifier.animateItem() else Modifier),
                     columns = columnState,
+                    checkAvailability = false,
                     menuContent = { dismiss ->
                         LocalTrackMenuItems(
                             track = row.track,
                             isLiked = isLocalLiked,
                             dismiss = dismiss,
+                            actions = trackActions,
                             onPlay = { playFrom(row) },
                             onPlayNext = {
                                 actions.addToPlayNext(listOf(row.track))
@@ -322,6 +326,7 @@ fun LocalPlaylistPage(
                             } else {
                                 { matchingTrack = row.track }
                             },
+                            onlineCollect = onlineCollect,
                             onRemove = if (isEditableUserPlaylist) {
                                 { repository.removeTracks(playlistId, listOf(row.track.path)) }
                             } else {
@@ -356,6 +361,7 @@ fun LocalPlaylistPage(
             renaming = false
         }
     }
+    LocalTrackActionDialogs(trackActions)
     editingTrack?.let { track ->
         LocalTagEditorDialog(track, repository) { editingTrack = null }
     }

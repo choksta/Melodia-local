@@ -31,6 +31,36 @@ class PendingTrackStateTest {
     }
 
     @Test
+    fun `待播失败后跳回真实曲目时清掉残留待播`() {
+        val state = state()
+        state.show("b", real = "c", playWhenReady = true)
+
+        assertTrue(state.show("c", real = "c", playWhenReady = true))
+
+        assertNull(state.pending)
+        assertEquals("c", state.display("c"))
+    }
+
+    @Test
+    fun `跳回真实曲目后开播前撤销仍还原播放意图`() {
+        val state = state()
+        state.show("b", real = "c", playWhenReady = false)
+        state.show("c", real = "c", playWhenReady = true)
+
+        assertEquals(false, state.clear())
+    }
+
+    @Test
+    fun `跳回真实曲目并开播后没有可还原的播放意图`() {
+        val state = state()
+        state.show("b", real = "c", playWhenReady = false)
+        state.show("c", real = "c", playWhenReady = true)
+        state.onRealTrack("c")
+
+        assertNull(state.clear())
+    }
+
+    @Test
     fun `真实曲目到达后待播退场`() {
         val state = state()
         state.show("b", real = "a", playWhenReady = true)

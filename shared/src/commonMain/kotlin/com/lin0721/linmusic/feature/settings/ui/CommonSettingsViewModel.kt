@@ -2,11 +2,13 @@ package com.lin0721.linmusic.feature.settings.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.i18n.AppLanguage
 import com.lin0721.linmusic.core.kugou.KugouClientMode
 import com.lin0721.linmusic.core.kugou.KugouConfig
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackMode
 import com.lin0721.linmusic.core.log.AppLogger
+import com.lin0721.linmusic.core.model.PlatformQualityOptions
 import com.lin0721.linmusic.core.player.CrossfadePolicy
 import com.lin0721.linmusic.core.player.domain.LyricFilterConfig
 import com.lin0721.linmusic.core.player.domain.LyricFilterRules
@@ -18,20 +20,27 @@ import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.preferences.ThemeMode
 import com.lin0721.linmusic.core.preferences.ThemeSettings
 import com.lin0721.linmusic.core.preferences.UiScale
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.source.SourcePreferences
 import com.lin0721.linmusic.core.ui.skin.SkinRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 // 各端共有的本地设置项；平台专属的设置由各端自己的 ViewModel 负责
+@OptIn(ExperimentalCoroutinesApi::class)
 class CommonSettingsViewModel(
     private val settingsPreferences: SettingsPreferences,
     private val sourcePreferences: SourcePreferences,
     val skins: SkinRepository,
-    private val kugouConfig: KugouConfig? = null
+    private val kugouConfig: KugouConfig? = null,
+    private val userPreferences: UserPreferences? = null
 ) : ViewModel() {
 
     private fun <T> Flow<T>.asState(initial: T): StateFlow<T> = stateIn(
@@ -44,8 +53,16 @@ class CommonSettingsViewModel(
         viewModelScope.launch { block() }
     }
 
-    val wifiQuality = settingsPreferences.wifiQuality.asState("lossless")
-    val downloadQuality = settingsPreferences.downloadQuality.asState("lossless")
+    val qualityPlatform: StateFlow<MusicPlatform> = (userPreferences?.currentPlatform ?: flowOf(MusicPlatform.NETEASE))
+        .map(PlatformQualityOptions::normalizePlatform)
+        .asState(MusicPlatform.NETEASE)
+
+    val wifiQuality: StateFlow<String> = qualityPlatform
+        .flatMapLatest { settingsPreferences.wifiQuality(it) }
+        .asState(PlatformQualityOptions.DEFAULT_WIFI_QUALITY)
+    val downloadQuality: StateFlow<String> = qualityPlatform
+        .flatMapLatest { settingsPreferences.downloadQuality(it) }
+        .asState(PlatformQualityOptions.DEFAULT_DOWNLOAD_QUALITY)
     val askDownloadQuality = settingsPreferences.askDownloadQuality.asState(true)
     val downloadFallbackHighestQuality = settingsPreferences.downloadFallbackHighestQuality.asState(false)
     val autoPlayNext = settingsPreferences.autoPlayNext.asState(true)
@@ -104,9 +121,13 @@ class CommonSettingsViewModel(
     val kugouClientMode = settingsPreferences.kugouClientMode.asState(KugouClientMode.LITE)
     val qqPlatformEnabled = settingsPreferences.qqPlatformEnabled.asState(true)
 
-    fun updateWifiQuality(quality: String) = launchSave { settingsPreferences.saveWifiQuality(quality) }
+    fun updateWifiQuality(quality: String) = launchSave {
+        settingsPreferences.saveWifiQuality(qualityPlatform.value, quality)
+    }
 
-    fun updateDownloadQuality(quality: String) = launchSave { settingsPreferences.saveDownloadQuality(quality) }
+    fun updateDownloadQuality(quality: String) = launchSave {
+        settingsPreferences.saveDownloadQuality(qualityPlatform.value, quality)
+    }
 
     fun updateAskDownloadQuality(ask: Boolean) = launchSave { settingsPreferences.saveAskDownloadQuality(ask) }
 

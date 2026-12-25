@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -68,11 +69,16 @@ import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.listentogether.ListenTogetherState
 import com.lin0721.linmusic.core.listentogether.domain.ListenTogetherMember
 import com.lin0721.linmusic.core.player.QueueItem
+import com.lin0721.linmusic.core.songavailability.SongAvailabilityCache
+import com.lin0721.linmusic.core.songavailability.availabilityLookupId
+import com.lin0721.linmusic.core.songavailability.rememberSongUnavailable
+import com.lin0721.linmusic.core.ui.components.DISABLED_ROW_ALPHA
 import com.lin0721.linmusic.core.ui.components.AntiFlickerCoverImage
 import com.lin0721.linmusic.core.ui.components.MelodiaButton
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.components.MelodiaSwitch
 import com.lin0721.linmusic.core.ui.components.PlayingEqualizerBars
+import com.lin0721.linmusic.core.ui.components.rememberVerifiedDownloadRecord
 import com.lin0721.linmusic.core.ui.theme.FallbackBackdropPalette
 import com.lin0721.linmusic.core.ui.theme.ImmersiveTheme
 import com.lin0721.linmusic.core.ui.theme.LocalUiMotion
@@ -97,6 +103,7 @@ import com.lin0721.linmusic.core.ui.icons.ChevronDown
 import com.lin0721.linmusic.core.ui.icons.Copy
 import com.lin0721.linmusic.core.ui.icons.Star
 import com.lin0721.linmusic.core.ui.icons.Swap
+import org.koin.compose.koinInject
 
 private val CoverSize = 220.dp
 private val AvatarSize = 44.dp
@@ -520,9 +527,16 @@ private fun RoomTrackRow(
     secondary: Color,
     onClick: () -> Unit
 ) {
+    val isUnavailable = rememberSongUnavailable(
+        cache = koinInject<SongAvailabilityCache>(),
+        songId = item.availabilityLookupId(),
+        knownSt = null,
+        downloaded = rememberVerifiedDownloadRecord(koinInject(), item.songId) != null
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (isUnavailable) Modifier.alpha(DISABLED_ROW_ALPHA) else Modifier)
             .then(if (clickable) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = MelodiaSpacing.lg, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically

@@ -59,6 +59,7 @@ import com.lin0721.linmusic.core.ui.theme.paneBackdrop
 import com.lin0721.linmusic.desktop.ui.components.TabBar
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.onDoubleClick
 import com.lin0721.linmusic.desktop.ui.components.uiSpring
 import com.lin0721.linmusic.desktop.ui.palette.FallbackCoverPalette
@@ -197,11 +198,14 @@ private fun ProfileContent(
                                 ) { navigator.openPlaylist(playlist.id, playlist.name) }
                             }
                         }
-                        if (rowIndex == rows.lastIndex && state.playlistsHasMore) {
+                        if (rowIndex == rows.lastIndex && state.playlistsHasMore && state.playlistsLoadMoreError == null) {
                             LaunchedEffect(rows.size) { viewModel.loadMorePlaylists() }
                         }
                     }
                     if (state.playlistsLoadingMore) item(key = "playlists_loading") { LoadingRow() }
+                    state.playlistsLoadMoreError?.let { message ->
+                        item(key = "playlists_load_more_error") { LoadMoreError(message, viewModel::loadMorePlaylists) }
+                    }
                     if (state.playlistsLoaded && state.playlists.isEmpty()) {
                         item(key = "playlists_empty") { EmptyRow(S.social.profile.emptyPlaylistsTitle) }
                     }

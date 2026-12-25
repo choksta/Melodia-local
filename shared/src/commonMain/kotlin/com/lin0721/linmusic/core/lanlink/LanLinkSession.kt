@@ -7,6 +7,7 @@ import com.lin0721.linmusic.core.i18n.strings.ConnectivityStrings
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.playlistexternal.PlaylistExternalTrackStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
@@ -81,6 +82,9 @@ internal class LanLinkSession(
 
     // 发送锁可能被导听批次占用，读循环不能等它；积压时只应答最新一次心跳
     private val pendingPong = Channel<Long>(Channel.CONFLATED)
+
+    private val probeLock = Any()
+    private var pendingProbe: CompletableDeferred<Boolean>? = null
 
     suspend fun run() {
         try {
@@ -202,8 +206,58 @@ internal class LanLinkSession(
         sendEncrypted(message)
     }
 
+    // 主动发送 Ping 探活，收到任意非终止合法帧即视为存活；超时或已关闭时返回 false 并断开连接
+    suspend fun probeAlive(timeoutMs: Long = LanLinkConstants.FOREGROUND_PROBE_TIMEOUT_MS): Boolean {
+        if (closed || socket.isClosed) return false
+        var shouldSendPing = false
+        val deferred = synchronized(probeLock) {
+            if (closed || socket.isClosed) return false
+            val existing = pendingProbe
+            if (existing != null && !existing.isCompleted) {
+                existing
+            } else {
+                CompletableDeferred<Boolean>().also {
+                    pendingProbe = it
+                    shouldSendPing = true
+                }
+            }
+        }
+        // 发送与等待共同受 timeoutMs 约束，防止旧写阻塞占用 sendMutex 导致探活无限挂起
+        val alive = try {
+            withTimeoutOrNull(timeoutMs) {
+                if (shouldSendPing) {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            sendEncrypted(LanLinkMessage.Ping(System.currentTimeMillis()))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        deferred.complete(false)
+                        return@withTimeoutOrNull false
+                    }
+                }
+                deferred.await()
+            } == true
+        } finally {
+            synchronized(probeLock) {
+                if ((shouldSendPing || deferred.isCompleted) && pendingProbe === deferred) {
+                    pendingProbe = null
+                }
+            }
+        }
+        if (!alive && (shouldSendPing || deferred.isCompleted)) {
+            close()
+        }
+        return alive
+    }
+
     fun close() {
         closed = true
+        val probe = synchronized(probeLock) {
+            pendingProbe.also { pendingProbe = null }
+        }
+        probe?.complete(false)
         runCatching { socket.close() }
     }
 
@@ -230,6 +284,16 @@ internal class LanLinkSession(
             } catch (e: Exception) {
                 AppLogger.w(TAG, "收到非法 JSON 控制消息，忽略", e)
                 continue
+            }
+
+            if (message !is LanLinkMessage.Bye &&
+                message !is LanLinkMessage.UnpairedNotice &&
+                message !is LanLinkMessage.ErrorMessage
+            ) {
+                val probe = synchronized(probeLock) {
+                    pendingProbe.also { pendingProbe = null }
+                }
+                probe?.complete(true)
             }
 
             when (message) {
@@ -263,6 +327,7 @@ internal class LanLinkSession(
                 is LanLinkMessage.Bye -> {
                     AppLogger.i(TAG, "收到对端断开通知: ${message.reason}")
                     onByeByPeer?.invoke(message.reason)
+                    onMessageReceived?.invoke(message)
                     break
                 }
 

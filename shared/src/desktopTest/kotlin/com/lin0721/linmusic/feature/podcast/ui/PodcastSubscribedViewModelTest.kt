@@ -85,19 +85,35 @@ class PodcastSubscribedViewModelTest {
     }
 
     @Test
-    fun `翻页失败时停止翻页并保留已有内容`() {
+    fun `翻页失败时保留hasMore与已有内容，重试成功后清空错误并追加`() {
+        var failNext = true
         repository.subscribedRadios = { offset ->
-            if (offset == 0) page(true, testRadio(1), testRadio(2)) else failure()
+            when {
+                offset == 0 -> page(true, testRadio(1), testRadio(2))
+                failNext -> {
+                    failNext = false
+                    failure()
+                }
+                else -> page(false, testRadio(3))
+            }
         }
         val vm = viewModel()
         vm.loadIfNeeded()
 
         vm.loadMore()
 
-        val state = vm.success()
-        assertEquals(2, state.radios.size)
-        assertEquals(false, state.hasMore)
-        assertEquals(false, state.isLoadingMore)
+        val failed = vm.success()
+        assertEquals(2, failed.radios.size)
+        assertEquals(true, failed.hasMore)
+        assertEquals(false, failed.isLoadingMore)
+        assertTrue(!failed.loadMoreError.isNullOrBlank())
+
+        vm.loadMore()
+
+        val retried = vm.success()
+        assertEquals(listOf(1L, 2L, 3L), retried.radios.map { it.id })
+        assertEquals(false, retried.hasMore)
+        assertEquals(null, retried.loadMoreError)
     }
 
     @Test

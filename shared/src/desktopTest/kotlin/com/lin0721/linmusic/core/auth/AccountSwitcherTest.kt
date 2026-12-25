@@ -1,5 +1,7 @@
 package com.lin0721.linmusic.core.auth
 
+import com.lin0721.linmusic.core.platform.AccountId
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
@@ -46,7 +48,7 @@ class AccountSwitcherTest {
 
         assertEquals(1, player.stopAndClearCalls)
         assertEquals(1L, prefs.activeUid.first())
-        assertEquals(500L, prefs.storedAccounts.first().first { it.uid == 1L }.lastUsedAt)
+        assertEquals(500L, prefs.accountsOf(MusicPlatform.NETEASE).first().first { it.uid == 1L }.lastUsedAt)
         assertEquals(1, repo.accountCalls)
         assertEquals(
             listOf(AccountSwitchEvent(previousUid = 2L, currentUid = 1L, reason = AccountSwitchReason.SWITCHED)),
@@ -89,7 +91,7 @@ class AccountSwitcherTest {
         val next = switcher.logoutCurrent()
         assertEquals(2L, next?.uid)
         assertEquals(1, player.stopAndClearCalls)
-        // logout() 必须在 removeAccount(3L) 之前发出，此时 activeUid 仍为 3L
+        // logout() 必须在移除账户之前发出，此时 activeUid 仍为 3L
         assertEquals(listOf<Long?>(3L), repo.logoutActiveUids)
         assertEquals(2L, prefs.activeUid.first())
         assertEquals(listOf(1L, 2L), prefs.accounts.first().map { it.uid })
@@ -109,5 +111,19 @@ class AccountSwitcherTest {
             AccountSwitchEvent(previousUid = 2L, currentUid = 1L, reason = AccountSwitchReason.LOGGED_OUT),
             events[1]
         )
+    }
+
+    @Test
+    fun logoutOfBackgroundAccountUsesItsOwnCookieAndKeepsCurrentAccount() = runTest {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        prefs.upsertAccount(StoredAccount(uid = 1L, nickname = "Background", cookies = "MUSIC_U=1"))
+        prefs.upsertAccount(StoredAccount(uid = 2L, nickname = "Current", cookies = "MUSIC_U=2"))
+        val repo = FakeAuthRepository(prefs)
+
+        AccountSwitcher(prefs, repo).logout(AccountId.netease(1L))
+
+        assertEquals(listOf("MUSIC_U=1"), repo.logoutCookies)
+        assertEquals(listOf(2L), prefs.accounts.first().map { it.uid })
+        assertEquals(2L, prefs.activeUid.first())
     }
 }

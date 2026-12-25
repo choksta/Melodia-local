@@ -39,7 +39,7 @@ import com.lin0721.linmusic.core.model.PlaylistDetail
 import com.lin0721.linmusic.core.ui.components.DiscoverySectionSkeleton
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
-import com.lin0721.linmusic.core.ui.components.ToastManager
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
@@ -64,10 +64,6 @@ fun PlaylistCategoryScreen(
 
     LaunchedEffect(category) {
         viewModel.load(category)
-    }
-
-    LaunchedEffect(viewModel) {
-        viewModel.toastEvent.collect { ToastManager.showToast(it) }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -99,11 +95,11 @@ fun PlaylistCategoryScreen(
                 }
                 is PlaylistCategoryUiState.Success -> {
                     val gridState = rememberLazyGridState()
-                    val shouldLoadMore by remember(state.hasMore, state.isLoadingMore) {
+                    val shouldLoadMore by remember(state.hasMore, state.isLoadingMore, state.loadMoreError) {
                         derivedStateOf {
                             // 网格里第 0 项是头图，歌单项的 grid index 相应整体 +1
                             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                            lastVisible >= state.playlists.size - 3 && state.hasMore && !state.isLoadingMore
+                            lastVisible >= state.playlists.size - 3 && state.hasMore && !state.isLoadingMore && state.loadMoreError == null
                         }
                     }
                     LaunchedEffect(shouldLoadMore) {
@@ -147,6 +143,11 @@ fun PlaylistCategoryScreen(
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
+                            }
+                        }
+                        state.loadMoreError?.let { message ->
+                            item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                                LoadMoreError(message, viewModel::loadMore)
                             }
                         }
                     }

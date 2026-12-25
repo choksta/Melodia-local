@@ -144,7 +144,8 @@ fun LocalTrackRow(
             durationText = track.durationMs.takeIf { it > 0 }?.let(::formatTime),
             // 已匹配网易云歌曲走下载/线上音质，未匹配本地歌曲显示文件推断音质
             qualitySongId = track.songId,
-            localQualityLevel = track.qualityLevel
+            localQualityLevel = track.qualityLevel,
+            checkAvailability = false
         ),
         isActive = playingMediaId == track.queueSongId.toString(),
         isPlaying = isPlaying,

@@ -45,7 +45,8 @@ sealed interface CommentFloorState {
         val ownerComment: CommentItem,
         val replies: List<CommentItem>,
         val hasMore: Boolean,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null
     ) : CommentFloorState
     data class Error(val message: String) : CommentFloorState
 }
@@ -129,7 +130,7 @@ class CommentsSectionController(
     fun loadMore() {
         val state = _commentsState.value as? CommentsState.Success ?: return
         if (!state.hasMore || state.isLoadingMore) return
-        _commentsState.value = state.copy(isLoadingMore = true)
+        _commentsState.value = state.copy(isLoadingMore = true, loadMoreError = null)
         fetchPage(pageNo = currentPageNo + 1, sortType = currentSortType, previousCursor = state.cursor, append = true)
     }
 
@@ -203,8 +204,12 @@ class CommentsSectionController(
                     }.onFailure { error ->
                         if (append) {
                             val previous = _commentsState.value as? CommentsState.Success
-                            if (previous != null) _commentsState.value = previous.copy(isLoadingMore = false)
-                            scope.launch { onToast(error.toUserMessage(resourceProvider)) }
+                            if (previous != null) {
+                                _commentsState.value = previous.copy(
+                                    isLoadingMore = false,
+                                    loadMoreError = error.toUserMessage(resourceProvider)
+                                )
+                            }
                         } else {
                             val lastTotal = _commentsState.value.totalCount
                             _commentsState.value = CommentsState.Error(
@@ -246,8 +251,12 @@ class CommentsSectionController(
                 }.onFailure { error ->
                     if (append) {
                         val previous = _commentsState.value as? CommentsState.Success
-                        if (previous != null) _commentsState.value = previous.copy(isLoadingMore = false)
-                        scope.launch { onToast(error.toUserMessage(resourceProvider)) }
+                        if (previous != null) {
+                            _commentsState.value = previous.copy(
+                                isLoadingMore = false,
+                                loadMoreError = error.toUserMessage(resourceProvider)
+                            )
+                        }
                     } else {
                         val lastTotal = _commentsState.value.totalCount
                         _commentsState.value = CommentsState.Error(
@@ -527,7 +536,7 @@ class CommentsSectionController(
         val state = _floorState.value as? CommentFloorState.Success ?: return
         if (!state.hasMore || state.isLoadingMore) return
         val lastTime = currentFloorCursor ?: state.replies.lastOrNull()?.time ?: -1
-        _floorState.value = state.copy(isLoadingMore = true)
+        _floorState.value = state.copy(isLoadingMore = true, loadMoreError = null)
         fetchFloor(state.ownerComment, time = lastTime, pageNo = currentFloorPageNo + 1, append = true)
     }
 
@@ -578,8 +587,12 @@ class CommentsSectionController(
                     }.onFailure { error ->
                         if (append) {
                             val previous = _floorState.value as? CommentFloorState.Success
-                            if (previous != null) _floorState.value = previous.copy(isLoadingMore = false)
-                            onToast(error.toUserMessage(resourceProvider))
+                            if (previous != null) {
+                                _floorState.value = previous.copy(
+                                    isLoadingMore = false,
+                                    loadMoreError = error.toUserMessage(resourceProvider)
+                                )
+                            }
                         } else {
                             _floorState.value = CommentFloorState.Error(error.toUserMessage(resourceProvider))
                         }
@@ -601,8 +614,12 @@ class CommentsSectionController(
                     }.onFailure { error ->
                         if (append) {
                             val previous = _floorState.value as? CommentFloorState.Success
-                            if (previous != null) _floorState.value = previous.copy(isLoadingMore = false)
-                            onToast(error.toUserMessage(resourceProvider))
+                            if (previous != null) {
+                                _floorState.value = previous.copy(
+                                    isLoadingMore = false,
+                                    loadMoreError = error.toUserMessage(resourceProvider)
+                                )
+                            }
                         } else {
                             _floorState.value = CommentFloorState.Error(error.toUserMessage(resourceProvider))
                         }

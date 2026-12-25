@@ -190,7 +190,9 @@ fun AiGuideSettingsContent(
                     OutlinedTextField(
                         value = uiState.apiKey,
                         onValueChange = viewModel::updateApiKey,
-                        label = { Text(strings.apiKeyLabel) },
+                        label = {
+                            Text(if (uiState.provider.requiresApiKey) strings.apiKeyLabel else strings.apiKeyOptionalLabel)
+                        },
                         placeholder = { Text(strings.apiKeyPlaceholder) },
                         singleLine = true,
                         visualTransformation = if (showApiKey) {

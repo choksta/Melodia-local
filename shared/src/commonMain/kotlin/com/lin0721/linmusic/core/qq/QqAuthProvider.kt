@@ -7,16 +7,15 @@ import com.lin0721.linmusic.core.auth.PlatformQrPollResult
 import com.lin0721.linmusic.core.auth.PlatformUserDetail
 import com.lin0721.linmusic.core.auth.QrLoginMethod
 import com.lin0721.linmusic.core.auth.StoredAccount
-import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.network.AppError
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.source.MusicPlatform
 
 private const val QQ_VIP_LABEL = "QQ音乐会员"
 
-// QQ 音乐平台鉴权提供方：登录与续期成功后统一落盘到 UserPreferences(QQ)
+// QQ 音乐平台鉴权提供方
 class QqAuthProvider(
     private val authService: QqAuthService,
-    private val userPreferences: UserPreferences,
     private val nowMs: () -> Long = { System.currentTimeMillis() }
 ) : PlatformAuthProvider {
 
@@ -36,12 +35,10 @@ class QqAuthProvider(
         authService.sendPhoneCaptcha(mobile)
 
     override suspend fun loginByPhone(mobile: String, code: String, userid: String?): Result<PlatformAuthResult> =
-        authService.loginByPhone(mobile, code).map { credential ->
-            persistQqAccount(credential, activate = true)
-        }
+        authService.loginByPhone(mobile, code).mapCatching(::toAuthResult)
 
     override suspend fun pollQrLogin(key: String): Result<PlatformQrPollResult> =
-        authService.pollQrLogin(key).map { poll ->
+        authService.pollQrLogin(key).mapCatching { poll ->
             when (poll.state) {
                 QqQrPollResult.State.WAITING -> PlatformQrPollResult.Waiting
                 QqQrPollResult.State.CONFIRMING -> PlatformQrPollResult.Confirming()
@@ -56,8 +53,8 @@ class QqAuthProvider(
                 )
                 QqQrPollResult.State.AUTHORIZED -> {
                     val credential = poll.credential
-                        ?: return@map PlatformQrPollResult.Failed("获取 QQ 登录凭证失败", poll.rawCode)
-                    PlatformQrPollResult.Authorized(persistQqAccount(credential, activate = true))
+                        ?: return@mapCatching PlatformQrPollResult.Failed("获取 QQ 登录凭证失败", poll.rawCode)
+                    PlatformQrPollResult.Authorized(toAuthResult(credential))
                 }
             }
         }
@@ -69,26 +66,12 @@ class QqAuthProvider(
         )
         return authService.refreshToken(currentCredential).map { refreshed ->
             val merged = mergeCredential(currentCredential, refreshed)
-            val refreshedAt = nowMs()
-            val targetId = merged.effectiveMusicId.ifBlank { account.effectivePlatformUid }
-            val accountId = AccountId.qq(targetId)
-            val updatedAccount = account.copy(
-                uid = targetId.toLongOrNull() ?: account.uid,
-                platformUid = targetId,
-                nickname = merged.nick.ifBlank { account.nickname },
-                avatarUrl = merged.logo.ifBlank { account.avatarUrl },
-                credentials = account.credentials + merged.toCredentialMap(),
-                lastLoginRefreshAt = refreshedAt
-            )
-            userPreferences.upsertPlatformAccount(updatedAccount, activate = false)
             PlatformAuthResult(
-                platform = MusicPlatform.QQ,
-                accountId = accountId,
-                nickname = updatedAccount.nickname,
-                avatarUrl = updatedAccount.avatarUrl,
-                credentials = updatedAccount.credentials,
-                vipLabel = updatedAccount.vipLabel,
-                account = updatedAccount
+                account.copy(
+                    nickname = merged.nick.ifBlank { account.nickname },
+                    avatarUrl = merged.logo.ifBlank { account.avatarUrl },
+                    credentials = account.credentials + merged.toCredentialMap()
+                )
             )
         }
     }
@@ -121,33 +104,21 @@ class QqAuthProvider(
 
     override fun isSessionInvalid(error: Throwable): Boolean = isExplicitQqTokenInvalid(error)
 
-    private suspend fun persistQqAccount(
-        credential: QqCredential,
-        activate: Boolean
-    ): PlatformAuthResult {
-        val now = nowMs()
+    private fun toAuthResult(credential: QqCredential): PlatformAuthResult {
         val uid = credential.effectiveMusicId
-        val accountId = AccountId.qq(uid)
-        val credentialsMap = credential.toCredentialMap()
-        val account = StoredAccount(
-            uid = uid.toLongOrNull() ?: 0L,
-            nickname = credential.nick,
-            avatarUrl = credential.logo,
-            cookies = "",
-            lastLoginRefreshAt = now,
-            lastUsedAt = now,
-            platform = MusicPlatform.QQ,
-            platformUid = uid,
-            credentials = credentialsMap
-        )
-        userPreferences.upsertPlatformAccount(account, activate = activate)
+        if (uid.isBlank()) throw AppError.ParseError
+        val now = nowMs()
         return PlatformAuthResult(
-            platform = MusicPlatform.QQ,
-            accountId = accountId,
-            nickname = credential.nick,
-            avatarUrl = credential.logo,
-            credentials = credentialsMap,
-            account = account
+            StoredAccount(
+                uid = uid.toLongOrNull() ?: 0L,
+                nickname = credential.nick,
+                avatarUrl = credential.logo,
+                lastLoginRefreshAt = now,
+                lastUsedAt = now,
+                platform = MusicPlatform.QQ,
+                platformUid = uid,
+                credentials = credential.toCredentialMap()
+            )
         )
     }
 

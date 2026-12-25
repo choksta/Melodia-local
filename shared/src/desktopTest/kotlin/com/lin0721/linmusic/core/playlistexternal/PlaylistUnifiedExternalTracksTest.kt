@@ -1,5 +1,7 @@
 package com.lin0721.linmusic.core.playlistexternal
 
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.KugouTrackMeta
 import com.lin0721.linmusic.core.platform.PlaylistId
@@ -139,5 +141,24 @@ class PlaylistUnifiedExternalTracksTest {
         )
         assertEquals("kugou:oldest", full.last().id.canonical)
         assertEquals(6, full.size)
+    }
+
+    @Test
+    fun `混排歌单含不认识的平台时其余歌曲可读且写回不丢`() = runBlocking {
+        val dataStore = InMemoryPreferencesStore()
+        val key = stringPreferencesKey("playlist_unified_entries")
+        val store = PlaylistExternalTrackStore(dataStore)
+        val pid = PlaylistId.netease(1L)
+        store.add(pid, listOf(kugouTrack("aa"), kugouTrack("bb")), now = 100L)
+        dataStore.edit { it[key] = it[key]!!.replace("kugou:aa", "ytmusic:aa") }
+
+        assertEquals(listOf(TrackId.kugou("bb")), store.entriesOf(pid).first().map { it.track.id })
+
+        store.remove(pid, setOf(TrackId.kugou("bb")))
+        assertTrue(store.entriesOf(pid).first().isEmpty())
+        assertTrue(dataStore.data.first()[key]!!.contains("ytmusic:aa"))
+
+        store.clearPlaylist(pid)
+        assertFalse(dataStore.data.first()[key].orEmpty().contains("ytmusic:aa"))
     }
 }

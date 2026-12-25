@@ -29,12 +29,14 @@ class DesktopLibraryPreferencesTest {
         val prefs = DesktopLibraryPreferences(store(fileName), legacyPrefsProvider = { null })
 
         prefs.setPinnedIds(42L, setOf("p1", "p2"))
+        prefs.setLocalOnlyPinnedIds(42L, setOf("p2"))
         prefs.setCustomPlaylistOrder(42L, listOf("p2", "p1"))
         prefs.setSortOrderName("RECENT")
         prefs.setGridView(true)
 
         val reloaded = DesktopLibraryPreferences(store(fileName), legacyPrefsProvider = { null })
         assertEquals(setOf("p1", "p2"), reloaded.pinnedIds(42L))
+        assertEquals(setOf("p2"), reloaded.localOnlyPinnedIds(42L))
         assertEquals(listOf("p2", "p1"), reloaded.customPlaylistOrder(42L))
         assertEquals("RECENT", reloaded.sortOrderName())
         assertTrue(reloaded.isGridView())

@@ -506,18 +506,6 @@ internal fun PodcastInlineLoading() {
     HomeTabLoading(Modifier.fillMaxWidth().height(120.dp))
 }
 
-// 区块级的轻量错误提示，不占满整页
-@Composable
-internal fun PodcastInlineError(message: String, onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PodcastEdgePadding),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(message.ifBlank { S.podcast.loadFailed }, color = DesktopColors.TextGray, fontSize = 13.sp)
-        TextButton(onClick = onRetry) { Text(S.common.retry, color = DesktopColors.TextPrimary) }
-    }
-}
-
 @Composable
 internal fun PodcastHint(text: String, modifier: Modifier = Modifier, actionText: String? = null, onAction: (() -> Unit)? = null) {
     Column(

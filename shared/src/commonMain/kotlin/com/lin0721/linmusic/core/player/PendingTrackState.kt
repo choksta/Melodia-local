@@ -11,9 +11,14 @@ class PendingTrackState<T : Any>(private val idOf: (T) -> String) {
 
     fun display(real: T?): T? = pending ?: real
 
-    // 与真实曲目同一首时无需乐观显示，返回 false
+    // 与真实曲目同一首时无需乐观显示，只清掉残留的其他待播曲目；返回显示状态是否变化
     fun show(item: T, real: T?, playWhenReady: Boolean): Boolean {
-        if (real != null && idOf(real) == idOf(item)) return false
+        if (real != null && idOf(real) == idOf(item)) {
+            val hadPending = pending != null
+            // 真实曲目重新开播前仍可能撤销，保留原播放意图
+            pending = null
+            return hadPending
+        }
         if (pending == null) playWhenReadyBefore = playWhenReady
         pending = item
         return true
@@ -21,8 +26,8 @@ class PendingTrackState<T : Any>(private val idOf: (T) -> String) {
 
     // 真实曲目就是待播曲目、或真实曲目被清空时退场；其余真实切换不影响待播显示
     fun onRealTrack(real: T?) {
-        val current = pending ?: return
-        if (real == null || idOf(real) == idOf(current)) reset()
+        val current = pending
+        if (current == null || real == null || idOf(real) == idOf(current)) reset()
     }
 
     // 失败或撤销：清掉待播曲目，返回应还原的播放意图（原本没有待播时为 null）

@@ -59,6 +59,7 @@ import com.lin0721.linmusic.core.ui.theme.floatingOutline
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DesktopTooltip
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.TooltipSide
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
@@ -365,10 +366,10 @@ private fun PrivateConversationList(
                 }
             } else {
                 val listState = rememberLazyListState()
-                val shouldLoadMore by remember(current.hasMore, current.isLoadingMore, current.items.size) {
+                val shouldLoadMore by remember(current.hasMore, current.isLoadingMore, current.loadMoreError, current.items.size) {
                     derivedStateOf {
                         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                        lastVisible >= current.items.size - LOAD_MORE_THRESHOLD && current.hasMore && !current.isLoadingMore
+                        lastVisible >= current.items.size - LOAD_MORE_THRESHOLD && current.hasMore && !current.isLoadingMore && current.loadMoreError == null
                     }
                 }
                 LaunchedEffect(shouldLoadMore) {
@@ -399,6 +400,9 @@ private fun PrivateConversationList(
                                     )
                                 }
                             }
+                        }
+                        current.loadMoreError?.let { message ->
+                            item(key = "conv_load_more_error") { LoadMoreError(message, pager::loadMore) }
                         }
                     }
                 }
@@ -613,10 +617,10 @@ private fun <T> MessageFeedPane(
                         }
                     } else {
                         val listState = rememberLazyListState()
-                        val shouldLoadMore by remember(current.hasMore, current.isLoadingMore, current.items.size) {
+                        val shouldLoadMore by remember(current.hasMore, current.isLoadingMore, current.loadMoreError, current.items.size) {
                             derivedStateOf {
                                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                lastVisible >= current.items.size - LOAD_MORE_THRESHOLD && current.hasMore && !current.isLoadingMore
+                                lastVisible >= current.items.size - LOAD_MORE_THRESHOLD && current.hasMore && !current.isLoadingMore && current.loadMoreError == null
                             }
                         }
                         LaunchedEffect(shouldLoadMore) {
@@ -641,6 +645,9 @@ private fun <T> MessageFeedPane(
                                             )
                                         }
                                     }
+                                }
+                                current.loadMoreError?.let { message ->
+                                    item(key = "feed_load_more_error") { LoadMoreError(message, pager::loadMore) }
                                 }
                             }
                         }

@@ -539,4 +539,41 @@ class PrivateChatViewModelTest {
         assertEquals(InviteStatus.Ended, vm.inviteStatus.value["room_a"])
         assertEquals(3, listenRepo.checkRoomCalls.count { it == "room_a" })
     }
+
+    @Test
+    fun `loadMore失败保留hasMore与已有消息且不弹toast，重试成功后清空错误并追加`() = runTest {
+        val repo = FakeMessageRepository()
+        var call = 0
+        repo.historyHandler = { _, _, _ ->
+            call++
+            when (call) {
+                1 -> Result.success(
+                    MessagePage(items = listOf(testPrivateMessage(id = 1L, time = 2000L)), hasMore = true, nextCursor = 2000L)
+                )
+                2 -> Result.failure(IllegalStateException("加载失败"))
+                else -> Result.success(
+                    MessagePage(items = listOf(testPrivateMessage(id = 2L, time = 1000L)), hasMore = false, nextCursor = 1000L)
+                )
+            }
+        }
+        val (vm, prefs, _) = build(messageRepository = repo)
+        prefs.loginAs(10L)
+
+        vm.open(20L)
+        advanceUntilIdle()
+        assertTrue(vm.hasMore.value)
+
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(listOf(1L), vm.messages.value.map { it.id })
+        assertTrue(vm.hasMore.value)
+        assertFalse(vm.isLoadingMore.value)
+        assertEquals("加载失败", vm.loadMoreError.value)
+
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(listOf(2L, 1L), vm.messages.value.map { it.id })
+        assertFalse(vm.hasMore.value)
+        assertNull(vm.loadMoreError.value)
+    }
 }

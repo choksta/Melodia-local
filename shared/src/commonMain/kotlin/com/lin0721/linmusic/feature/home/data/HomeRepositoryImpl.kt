@@ -11,9 +11,12 @@ import com.lin0721.linmusic.feature.home.domain.HomeBlockPage
 import com.lin0721.linmusic.feature.home.domain.ToplistInfo
 import com.lin0721.linmusic.feature.home.domain.toHomeBlockPage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+private const val KEY_RADAR_PLAYLIST = "home_radar_playlist"
 private val DefaultHomeJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 class HomeRepositoryImpl(
@@ -34,11 +37,11 @@ class HomeRepositoryImpl(
             )
         }
         // 只缓存第一页，翻页游标依赖服务端会话，离线时无意义
-        return if (cursor.isEmpty()) offline.cached("home_block_page", remote) else remote()
+        return if (cursor.isEmpty()) offline.cached("home_block_page", source = remote) else remote()
     }
 
     override fun getPersonalizedPlaylists(): Flow<Result<PersonalizedData>> =
-        offline.cached("personalized_playlists") {
+        offline.cached("personalized_playlists", fallbackOnFailure = true) {
             apiFlow(
                 request = { apiService.getPersonalizedPlaylists() },
                 isSuccess = { it.isSuccess },
@@ -48,7 +51,7 @@ class HomeRepositoryImpl(
         }
 
     override fun getToplistDetail(): Flow<Result<List<ToplistInfo>>> =
-        offline.cached("toplist_detail") {
+        offline.cached("toplist_detail", fallbackOnFailure = true) {
             apiFlow(
                 request = { apiService.getToplistDetail() },
                 isSuccess = { it.code == 200 },
@@ -145,6 +148,18 @@ class HomeRepositoryImpl(
         code = { it.code },
         transform = { Unit }
     )
+
+    override fun resolveRadarPlaylist(current: PersonalizedPlaylist?): Flow<Result<PersonalizedPlaylist?>> {
+        if (current != null) {
+            // 离线时 OfflineFallback 不会执行写入分支，仍保证返回本次找到的雷达歌单
+            return offline.cached(KEY_RADAR_PLAYLIST) {
+                flowOf(Result.success(current))
+            }.map { Result.success(current) }
+        }
+        return offline.cached(KEY_RADAR_PLAYLIST, fallbackOnFailure = true) {
+            flowOf(Result.failure<PersonalizedPlaylist>(NoSuchElementException("radar playlist not found")))
+        }.map { result -> Result.success(result.getOrNull()) }
+    }
 
     private suspend fun filterDailySongs(songs: List<DailySong>): List<DailySong> {
         val blockedFiltered = contentFilter.filterBlockedArtists(songs) { song -> song.ar.map { a -> a.id } }

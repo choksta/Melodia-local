@@ -17,6 +17,7 @@ import com.lin0721.linmusic.core.auth.SyncProfileAfterLoginUseCase
 import com.lin0721.linmusic.feature.home.data.HomeRepository
 import com.lin0721.linmusic.feature.recent.data.RecentRepository
 import com.lin0721.linmusic.feature.home.data.PersonalizedData
+import com.lin0721.linmusic.feature.home.data.PersonalizedPlaylist
 import com.lin0721.linmusic.feature.home.domain.HomeCard
 import com.lin0721.linmusic.feature.home.domain.IntelligenceStartResult
 import com.lin0721.linmusic.feature.home.domain.StartIntelligenceModeUseCase
@@ -24,13 +25,15 @@ import com.lin0721.linmusic.feature.home.domain.toIntelligenceSeed
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
 import com.lin0721.linmusic.feature.home.domain.ToplistInfo
 import com.lin0721.linmusic.feature.home.domain.pickHotlist
+import com.lin0721.linmusic.feature.home.domain.pickRadarPlaylist
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.transformLatest
 import com.lin0721.linmusic.core.network.AppString
 import com.lin0721.linmusic.core.network.OnlineStateProvider
 import com.lin0721.linmusic.core.network.ResourceProvider
@@ -57,6 +60,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.lin0721.linmusic.core.download.SongDownloader
+import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.model.isLikedSongsPlaylist
 import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverMeta
 import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverResolver
@@ -218,20 +222,98 @@ class HomeViewModel(
     val recentFmTracks: StateFlow<List<RecentFmTrack>> = playbackPreferences.recentFmTracks
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    // 榜单接口只返回前几首的歌名，热歌榜卡片要的榜首封面借歌单详情补，拿不到时为空串
+    // 首页加载或刷新成功的信号；StateFlow 会去重相同数据，刷新时就无法重试
+    private val _homeFeedLoaded = MutableSharedFlow<HomeFeedData>(
+        replay = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+
+    private var lastHotlistId: Long? = null
+    private var lastHotlistCoverUrl: String = ""
+
+    // 榜单接口只返回前几首的歌名，热歌榜卡片要的榜首封面借歌单详情补，每次加载完成都重新获取
     @OptIn(ExperimentalCoroutinesApi::class)
-    val hotlistTopCoverUrl: StateFlow<String> = _uiState
-        .mapNotNull { (it as? HomeUiState.Success)?.data?.toplistItems?.pickHotlist()?.id }
-        .distinctUntilChanged()
-        .mapLatest { id ->
-            runCatching { playlistRepository.getPlaylistDetail(id).first() }
-                .getOrNull()?.getOrNull()
-                ?.tracks?.firstOrNull()?.al?.picUrl
-                ?.takeIf { it.isNotBlank() }
-                ?.let { if ('?' in it) it else "$it?param=300y300" }
-                .orEmpty()
+    val hotlistTopCoverUrl: StateFlow<String> = _homeFeedLoaded
+        .mapLatest { feed ->
+            val id = feed.takeIf { it.browsePlatform == MusicPlatform.NETEASE }?.toplistItems?.pickHotlist()?.id
+            if (id != lastHotlistId) {
+                lastHotlistId = id
+                lastHotlistCoverUrl = ""
+            }
+            if (id != null) {
+                runCatchingCancellable { playlistRepository.getPlaylistDetail(id).first() }
+                    .getOrNull()?.getOrNull()
+                    ?.tracks?.firstOrNull()?.al?.picUrl
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { lastHotlistCoverUrl = if ('?' in it) it else "$it?param=300y300" }
+            }
+            lastHotlistCoverUrl
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val radarPlaylist: StateFlow<PersonalizedPlaylist?> = _homeFeedLoaded
+        .mapLatest { feed ->
+            if (feed.browsePlatform != MusicPlatform.NETEASE) return@mapLatest null
+            val picked = pickRadarPlaylist(feed.recommendPlaylists, feed.shelves)
+            runCatchingCancellable { homeRepository.resolveRadarPlaylist(picked).first() }
+                .getOrNull()?.getOrNull() ?: picked
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    data class FmPreview(
+        val uid: Long,
+        val mode: PersonalFmMode,
+        val items: List<QueueItem>,
+        val consumed: Boolean = false
+    )
+
+    private data class FmPreviewTrigger(
+        val isNeteaseLoaded: Boolean,
+        val showForYou: Boolean,
+        val uid: Long?,
+        val hasRecentCover: Boolean,
+        val mode: PersonalFmMode
+    )
+
+    private var cachedFmPreview: FmPreview? = null
+
+    // 桌面端不订阅，用 Lazily 避免多余请求；偏好每次写入都会重发，各输入须去重，否则反复触发预取
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val fmPreview: StateFlow<FmPreview?> = combine(
+        _homeFeedLoaded.map { it.browsePlatform == MusicPlatform.NETEASE },
+        settingsPreferences.homeForYouEnabled.distinctUntilChanged(),
+        userPreferences.userProfile.map { it?.uid }.distinctUntilChanged(),
+        playbackPreferences.recentFmTracks.map { list -> list.any { it.coverUrl.isNotBlank() } }.distinctUntilChanged(),
+        settingsPreferences.personalFmMode.distinctUntilChanged(),
+        ::FmPreviewTrigger
+    )
+        .transformLatest { trigger ->
+            val uid = trigger.uid
+            // 已有播放记录时旧预取不再展示，留着会在之后点击时播出过期内容
+            val reusable = cachedFmPreview?.takeIf {
+                it.uid == uid && it.mode == trigger.mode && !it.consumed && !trigger.hasRecentCover
+            }
+            cachedFmPreview = reusable
+            if (!trigger.isNeteaseLoaded || !trigger.showForYou || uid == null || trigger.hasRecentCover) {
+                emit(null)
+                return@transformLatest
+            }
+            emit(reusable)
+            if (reusable != null) return@transformLatest
+
+            runCatchingCancellable { playbackRepository.getPersonalFmSongs(trigger.mode).first().getOrThrow() }
+                .onSuccess { tracks ->
+                    val items = tracks.toFmQueueItems()
+                    if (items.isNotEmpty()) {
+                        val preview = FmPreview(uid = uid, mode = trigger.mode, items = items)
+                        cachedFmPreview = preview
+                        emit(preview)
+                    }
+                }
+                .onFailure { AppLogger.w(TAG, "预取私人FM失败 mode=${trigger.mode}", it) }
+        }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     private val _toastEvent = MutableSharedFlow<String>()
     val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
@@ -474,6 +556,7 @@ class HomeViewModel(
                 onSuccess = { HomeUiState.Success(it) },
                 onFailure = { HomeUiState.Error(it.toUserMessage(resourceProvider)) }
             )
+            result.onSuccess { _homeFeedLoaded.tryEmit(it) }
         }
     }
 
@@ -484,7 +567,10 @@ class HomeViewModel(
 
         viewModelScope.launch {
             fetchHomeFeedData(refresh = true).fold(
-                onSuccess = { _uiState.value = HomeUiState.Success(it) },
+                onSuccess = {
+                    _uiState.value = HomeUiState.Success(it)
+                    _homeFeedLoaded.tryEmit(it)
+                },
                 onFailure = { _toastEvent.emit(it.toUserMessage(resourceProvider)) }
             )
             _isRefreshing.value = false
@@ -637,23 +723,24 @@ class HomeViewModel(
             if (!current.data.hasMore) return
             val nextPage = existing.playlistPage + 1
             val expectedAccountKey = existing.accountKey
-            _uiState.value = HomeUiState.Success(current.data.copy(isLoadingMore = true))
+            _uiState.value = HomeUiState.Success(current.data.copy(isLoadingMore = true, loadMoreError = null))
             viewModelScope.launch {
-                val pageResult = runCatchingCancellable {
+                val result = runCatchingCancellable {
                     router.getRecommendedPlaylists(targetPlatform, page = nextPage, pageSize = 30).first()
-                }.getOrNull()?.getOrNull()
+                }.getOrElse { Result.failure(it) }
+                val pageResult = result.getOrNull()
                 val latest = _uiState.value as? HomeUiState.Success ?: return@launch
                 if (latest.data.browsePlatform != targetPlatform) return@launch
                 val latestState = latest.data.platformState(targetPlatform) ?: return@launch
                 if (latestState.accountKey != expectedAccountKey) return@launch
                 _uiState.value = if (pageResult == null) {
-                    AppLogger.w(TAG, "${targetPlatform.shortName}首页推荐歌单翻页失败，停止继续加载")
-                    val updated = latestState.copy(hasMore = false)
+                    val errorMsg = result.exceptionOrNull()?.toUserMessage(resourceProvider)
+                        ?: resourceProvider.getString(AppString.ErrorBizDefault)
+                    AppLogger.w(TAG, "${targetPlatform.shortName}首页推荐歌单翻页失败")
                     HomeUiState.Success(
                         latest.data.copy(
                             isLoadingMore = false,
-                            hasMore = false,
-                            platformStates = latest.data.platformStates + (targetPlatform to updated)
+                            loadMoreError = errorMsg
                         )
                     )
                 } else {
@@ -668,6 +755,7 @@ class HomeViewModel(
                         latest.data.copy(
                             hasMore = updated.hasMore,
                             isLoadingMore = false,
+                            loadMoreError = null,
                             platformStates = latest.data.platformStates + (targetPlatform to updated)
                         )
                     )
@@ -678,25 +766,28 @@ class HomeViewModel(
         if (current.data.browsePlatform != MusicPlatform.NETEASE) return
         val cursor = current.data.nextCursor ?: return
 
-        _uiState.value = HomeUiState.Success(current.data.copy(isLoadingMore = true))
+        _uiState.value = HomeUiState.Success(current.data.copy(isLoadingMore = true, loadMoreError = null))
 
         viewModelScope.launch {
-            val result = runCatching { homeRepository.getHomeBlockPage(cursor = cursor).first() }
-                .getOrNull()
-                ?.getOrNull()
+            val rawResult = runCatchingCancellable { homeRepository.getHomeBlockPage(cursor = cursor).first() }
+                .getOrElse { Result.failure(it) }
+            val result = rawResult.getOrNull()
 
             val latest = _uiState.value as? HomeUiState.Success ?: return@launch
+            if (latest.data.browsePlatform != MusicPlatform.NETEASE) return@launch
             _uiState.value = if (result == null) {
-                // 追加失败不打断已渲染内容，仅收起加载态并停止继续翻页
-                AppLogger.w(TAG, "翻页失败，停止继续加载货架")
-                HomeUiState.Success(latest.data.copy(isLoadingMore = false, hasMore = false, nextCursor = null))
+                val errorMsg = rawResult.exceptionOrNull()?.toUserMessage(resourceProvider)
+                    ?: resourceProvider.getString(AppString.ErrorBizDefault)
+                AppLogger.w(TAG, "翻页失败，保留游标等待重试")
+                HomeUiState.Success(latest.data.copy(isLoadingMore = false, loadMoreError = errorMsg))
             } else {
                 HomeUiState.Success(
                     latest.data.copy(
                         shelves = latest.data.shelves + result.shelves,
                         nextCursor = result.nextCursor,
                         hasMore = result.hasMore,
-                        isLoadingMore = false
+                        isLoadingMore = false,
+                        loadMoreError = null
                     )
                 )
             }
@@ -1062,7 +1153,8 @@ class HomeViewModel(
                 return@launch
             }
 
-            if (userPreferences.userProfile.first() == null) {
+            val profile = userPreferences.userProfile.first()
+            if (profile == null) {
                 _toastEvent.emit(AppI18n.current.home.toastLoginAccountFirst)
                 return@launch
             }
@@ -1071,19 +1163,18 @@ class HomeViewModel(
                 return@launch
             }
             val targetMode = mode ?: settingsPreferences.personalFmMode.first()
+            val preview = cachedFmPreview
+            if (preview != null && !preview.consumed && preview.uid == profile.uid && preview.mode == targetMode) {
+                cachedFmPreview = preview.copy(consumed = true)
+                if (mode != null) {
+                    playerManager.switchPersonalFmMode(targetMode)
+                }
+                playerManager.startPersonalFm(preview.items, MusicPlatform.NETEASE)
+                return@launch
+            }
             playbackRepository.getPersonalFmSongs(targetMode).collect { result ->
                 result.onSuccess { tracks ->
-                    val items = tracks
-                        .filter { it.id > 0L }
-                        .distinctBy { it.id }
-                        .map { track ->
-                            QueueItem(
-                                songId = track.id,
-                                title = track.name,
-                                artist = track.ar.joinToString("/") { it.name },
-                                coverUrl = track.al.picUrl
-                            )
-                        }
+                    val items = tracks.toFmQueueItems()
                     if (items.isNotEmpty()) {
                         if (mode != null) {
                             playerManager.switchPersonalFmMode(targetMode)
@@ -1098,6 +1189,18 @@ class HomeViewModel(
             }
         }
     }
+
+    private fun List<Track>.toFmQueueItems(): List<QueueItem> =
+        filter { it.id > 0L }
+            .distinctBy { it.id }
+            .map { track ->
+                QueueItem(
+                    songId = track.id,
+                    title = track.name,
+                    artist = track.ar.joinToString("/") { it.name },
+                    coverUrl = track.al.picUrl
+                )
+            }
 
     fun switchPersonalFmMode(mode: PersonalFmMode) {
         viewModelScope.launch {

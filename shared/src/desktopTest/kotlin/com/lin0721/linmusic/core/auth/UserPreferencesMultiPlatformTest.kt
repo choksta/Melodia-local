@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -116,11 +117,9 @@ class UserPreferencesMultiPlatformTest {
         assertEquals(5L, prefs.activeUid.first())
 
         // 增量更新酷狗凭据不覆盖已有键
-        prefs.updatePlatformCredentials(
-            accountId = AccountId.kugou("8001"),
-            credentials = mapOf("auth" to "kg_auth_xyz"),
-            lastRefreshAt = 99_999L
-        )
+        prefs.updateAccount(prefs.activeAccountOf(MusicPlatform.KUGOU).first()!!) {
+            it.copy(credentials = it.credentials + ("auth" to "kg_auth_xyz"), lastLoginRefreshAt = 99_999L)
+        }
         val updatedKg = prefs.activeAccountOf(MusicPlatform.KUGOU).first()!!
         assertEquals("kg_tok_1", updatedKg.credentials["token"])
         assertEquals("kg_auth_xyz", updatedKg.credentials["auth"])
@@ -196,5 +195,74 @@ class UserPreferencesMultiPlatformTest {
         } finally {
             rootDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `账号表含不认识的平台时其余账号可读且写回不丢`() = runTest {
+        val store = InMemoryPreferencesStore()
+        val key = stringPreferencesKey("accounts_json")
+        store.edit { raw ->
+            raw[key] = """
+                [
+                  {"uid":1,"nickname":"网易号","cookies":"MUSIC_U=n1"},
+                  {"uid":2,"nickname":"新平台号","platform":"YTMUSIC","platformUid":"yt-2"}
+                ]
+            """.trimIndent()
+            raw[longPreferencesKey("active_uid")] = 1L
+        }
+        val prefs = newPrefs(store)
+        assertEquals(listOf(1L), prefs.allAccounts.first().map { it.uid })
+        assertEquals(1L, prefs.activeUid.first())
+
+        prefs.upsertPlatformAccount(
+            StoredAccount(uid = 3L, nickname = "酷狗号", platform = MusicPlatform.KUGOU, platformUid = "3")
+        )
+
+        val stored = Json.parseToJsonElement(store.data.first()[key]!!).jsonArray
+        assertEquals(3, stored.size)
+        assertTrue(stored.any { it.toString().contains("YTMUSIC") })
+        assertEquals(setOf(1L, 3L), prefs.allAccounts.first().map { it.uid }.toSet())
+    }
+
+    private fun kugouAccount(vararg credentials: Pair<String, String>) = StoredAccount(
+        uid = 8001L,
+        nickname = "酷狗号",
+        platform = MusicPlatform.KUGOU,
+        platformUid = "8001",
+        credentials = mapOf(*credentials)
+    )
+
+    @Test
+    fun `重新登录整体替换旧凭据且旧登录的结果不再生效`() = runTest {
+        val prefs = newPrefs()
+        prefs.upsertPlatformAccount(kugouAccount("token" to "old", "vip_token" to "old_vip"))
+        val oldLogin = prefs.activeAccountOf(MusicPlatform.KUGOU).first()!!
+
+        prefs.upsertPlatformAccount(kugouAccount("token" to "new"))
+        val newLogin = prefs.activeAccountOf(MusicPlatform.KUGOU).first()!!
+        assertEquals(mapOf("token" to "new"), newLogin.credentials)
+        assertFalse(newLogin.isSameLogin(oldLogin))
+
+        assertNull(prefs.updateAccount(oldLogin) { it.copy(credentials = mapOf("token" to "stale")) })
+        assertFalse(prefs.removeAccountIfCurrent(oldLogin))
+        assertEquals(newLogin, prefs.activeAccountOf(MusicPlatform.KUGOU).first())
+
+        assertTrue(prefs.removeAccountIfCurrent(newLogin))
+        assertNull(prefs.activeAccountOf(MusicPlatform.KUGOU).first())
+    }
+
+    @Test
+    fun `没有登录标识的老账号仍能更新`() = runTest {
+        val store = InMemoryPreferencesStore()
+        store.edit { raw ->
+            raw[stringPreferencesKey("accounts_json")] = """[{"uid":1,"nickname":"老账号","cookies":"MUSIC_U=n1"}]"""
+            raw[longPreferencesKey("active_uid")] = 1L
+        }
+        val prefs = newPrefs(store)
+        val account = prefs.activeAccountOf(MusicPlatform.NETEASE).first()!!
+        assertEquals("", account.loginId)
+
+        assertNotNull(prefs.updateAccount(account) { it.copy(cookies = "MUSIC_U=n2") })
+        assertEquals("MUSIC_U=n2", prefs.cookies.first())
     }
 }

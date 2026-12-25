@@ -118,15 +118,18 @@ class AccountSwitcher(
         if (isCurrent) {
             playbackControllerProvider()?.stopAndClearForAccountChange()
         }
-        if (platform == MusicPlatform.NETEASE && wasActive) {
-            // 须在移除前调用，保证请求携带即将退出账号的凭据
-            runCatchingCancellable { authRepository.logout().first() }
-                .onFailure { AppLogger.w(TAG, "服务端退出登录失败，继续移除本地账户 accountId=${accountId.canonical}", it) }
-        } else {
-            runCatchingCancellable { platformSessionRegistry?.providerOf(platform)?.logout(target) }
-                .onFailure { AppLogger.w(TAG, "平台服务端退出失败，继续移除本地账户 accountId=${accountId.canonical}", it) }
+        runCatchingCancellable {
+            if (platform == MusicPlatform.NETEASE) {
+                authRepository.logout(target.cookies).first().getOrThrow()
+            } else {
+                platformSessionRegistry?.providerOf(platform)?.logout(target)?.getOrThrow()
+            }
+        }.onFailure { AppLogger.w(TAG, "服务端退出失败，继续移除本地账户 accountId=${accountId.canonical}", it) }
+        // 等待注销期间又登录了同一账号，保留新登录
+        if (!userPreferences.removeAccountIfCurrent(target)) {
+            return@withLock userPreferences.currentAccountId.first()
         }
-        val nextSame = userPreferences.removePlatformAccount(accountId)
+        val nextSame = userPreferences.activeAccountOf(platform).first()?.accountId
         clearCacheScopesOf(platform, accountId, nextSame)
         if (platform == MusicPlatform.NETEASE && wasActive) {
             AccountEvents.notifySwitched(
@@ -357,16 +360,7 @@ class AccountSwitcher(
         val provider = platformSessionRegistry?.providerOf(account.platform) ?: return
         runCatching { provider.fetchUserDetail(account).getOrNull() }
             .onSuccess { detail ->
-                if (detail != null) {
-                    val enriched = account.copy(
-                        nickname = detail.nickname.ifBlank { account.nickname },
-                        avatarUrl = detail.avatarUrl.ifBlank { account.avatarUrl },
-                        vipLabel = detail.vipLabel.ifBlank { account.vipLabel }
-                    )
-                    if (enriched != account) {
-                        userPreferences.upsertPlatformAccount(enriched, activate = false)
-                    }
-                }
+                if (detail != null) userPreferences.updateAccount(account) { it.withDetail(detail) }
             }
             .onFailure { AppLogger.w(TAG, "登录后同步平台资料失败 accountId=${account.accountId.canonical}", it) }
     }

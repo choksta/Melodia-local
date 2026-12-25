@@ -53,6 +53,7 @@ import com.lin0721.linmusic.desktop.ui.components.DialogLabel
 import com.lin0721.linmusic.desktop.ui.components.DialogTextField
 import com.lin0721.linmusic.desktop.ui.components.DownloadQualityDropdown
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.sizedCoverUrl
 import com.lin0721.linmusic.desktop.ui.home.HomeTabError
 import com.lin0721.linmusic.desktop.ui.home.HomeTabLoading
@@ -212,7 +213,7 @@ private fun RadioDetailContent(
                 } else if (!state.isReloadingPrograms) {
                     state.loadMoreError?.let { message ->
                         item(key = "load_more_error") {
-                            PodcastInlineError(message = message, onRetry = viewModel::loadMore)
+                            LoadMoreError(message = message, onRetry = viewModel::loadMore)
                         }
                     }
                 }

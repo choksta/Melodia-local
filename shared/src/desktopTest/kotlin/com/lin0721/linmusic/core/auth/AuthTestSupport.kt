@@ -48,31 +48,22 @@ internal class FakeAuthRepository(
     var overrideAccountCalls = 0
     var lastOverrideCookies: String? = null
     var logoutCalls = 0
+    var logoutCookies = mutableListOf<String>()
     var logoutActiveUids = mutableListOf<Long?>()
     var refreshCalls = 0
 
-    override fun getAccountInfo(): Flow<Result<AccountInfoResponse>> = flow {
-        val result = accountResults[minOf(accountCalls, accountResults.lastIndex)]
-        accountCalls++
-        emit(result)
-    }
-
-    override fun getAccountInfo(overrideCookies: String): Flow<Result<AccountInfoResponse>> = flow {
-        lastOverrideCookies = overrideCookies
+    override fun getAccountInfo(cookies: String): Flow<Result<AccountInfoResponse>> = flow {
+        lastOverrideCookies = cookies
         overrideAccountCalls++
-        val mapped = accountResultByCookie[overrideCookies]
-        val result = if (mapped != null) {
-            mapped
-        } else {
-            val r = accountResults[minOf(accountCalls, accountResults.lastIndex)]
-            accountCalls++
-            r
-        }
-        emit(result)
+        emit(
+            accountResultByCookie[cookies]
+                ?: accountResults[minOf(accountCalls, accountResults.lastIndex)].also { accountCalls++ }
+        )
     }
 
-    override fun logout(): Flow<Result<Unit>> = flow {
+    override fun logout(cookies: String): Flow<Result<Unit>> = flow {
         logoutCalls++
+        logoutCookies += cookies
         // 记录触发 logout 时活跃账户仍在列表内
         if (userPreferences != null) {
             logoutActiveUids.add(userPreferences.activeUid.firstOrNull())
@@ -84,7 +75,7 @@ internal class FakeAuthRepository(
 
     override fun checkQrStatus(key: String): Flow<Result<QrCheckResponse>> = flow { emit(Result.failure(AppError.NetworkError)) }
 
-    override fun refreshLogin(): Flow<Result<List<String>>> = flow {
+    override fun refreshLogin(cookies: String): Flow<Result<List<String>>> = flow {
         refreshCalls++
         emit(refreshResult)
     }

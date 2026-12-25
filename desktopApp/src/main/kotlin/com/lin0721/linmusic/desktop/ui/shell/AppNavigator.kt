@@ -16,7 +16,6 @@ internal fun desktopNavigator(
     state: DesktopAppState,
     deps: DesktopAppDependencies,
     isLoggedIn: Boolean,
-    downloadLevel: String,
     defaultPlaylistPrivate: Boolean,
     isKugouLoggedIn: Boolean = false,
     isKugouEnabled: Boolean = false,
@@ -31,7 +30,6 @@ internal fun desktopNavigator(
     state,
     deps,
     isLoggedIn,
-    downloadLevel,
     defaultPlaylistPrivate,
     isKugouLoggedIn,
     isKugouEnabled,
@@ -82,7 +80,6 @@ internal fun desktopNavigator(
                 state.platformLoginDialog = platform
             }
         },
-        downloadLevel = downloadLevel,
         defaultPlaylistPrivate = defaultPlaylistPrivate,
         downloadTrackAt = downloadAt,
         showMessage = state::showMessage,

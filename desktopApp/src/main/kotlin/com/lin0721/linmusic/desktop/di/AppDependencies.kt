@@ -83,6 +83,7 @@ fun Koin.desktopAppDependencies(): DesktopAppDependencies {
         aiGuideConfigStoreLazy = lazy { get() },
         aiGuideClientLazy = lazy { get() },
         aiGuideRepositoryLazy = lazy { get() },
-        aiGuideViewModelLazy = lazy { get() }
+        aiGuideViewModelLazy = lazy { get() },
+        songAvailability = getOrNull()
     )
 }

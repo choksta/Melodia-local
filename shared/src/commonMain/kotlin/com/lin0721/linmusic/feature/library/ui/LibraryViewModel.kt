@@ -57,6 +57,7 @@ import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.userartist.UserArtistRepository
 import com.lin0721.linmusic.core.userplaylist.UserPlaylist
 import com.lin0721.linmusic.core.userplaylist.UserPlaylistRepository
+import com.lin0721.linmusic.core.userplaylist.isPlaylistTopLimitReached
 import com.lin0721.linmusic.feature.artist.data.ArtistRepository
 import com.lin0721.linmusic.feature.create.data.CreateRepository
 import com.lin0721.linmusic.feature.create.data.playlistPrivacyOf
@@ -161,6 +162,7 @@ class LibraryViewModel(
     // 置顶与自定义顺序按账户存，切换账户时重新读取
     private var prefsUid: Long? = null
     private val _pinnedIds = MutableStateFlow<Set<String>>(emptySet())
+    private val pinSyncingIds = mutableSetOf<String>()
 
     private val _uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -348,6 +350,9 @@ class LibraryViewModel(
 
     private fun getPinnedIdsFromPrefs(): Set<String> =
         prefsUid?.let { libraryPreferences.pinnedIds(it) } ?: emptySet()
+
+    private fun getLocalOnlyPinnedIdsFromPrefs(): Set<String> =
+        prefsUid?.let { libraryPreferences.localOnlyPinnedIds(it) } ?: emptySet()
 
     private fun savePinnedIdsToPrefs(ids: Set<String>) {
         prefsUid?.let { libraryPreferences.setPinnedIds(it, ids) }
@@ -555,7 +560,13 @@ class LibraryViewModel(
                 .map { it.id.rawId }
                 .toSet()
             val currentLocalPinned = getPinnedIdsFromPrefs()
-            val updatedPinned = (currentLocalPinned - ownedPlaylistIds) + cloudPinnedIds
+            val savedLocalOnly = getLocalOnlyPinnedIdsFromPrefs()
+            // 已删除或已在云端置顶的不再单独记为本机置顶
+            val localOnlyPinned = savedLocalOnly.intersect(ownedPlaylistIds) - cloudPinnedIds
+            if (localOnlyPinned != savedLocalOnly) {
+                prefsUid?.let { libraryPreferences.setLocalOnlyPinnedIds(it, localOnlyPinned) }
+            }
+            val updatedPinned = (currentLocalPinned - ownedPlaylistIds) + cloudPinnedIds + localOnlyPinned
             if (_pinnedIds.value != updatedPinned) {
                 _pinnedIds.value = updatedPinned
                 savePinnedIdsToPrefs(updatedPinned)
@@ -1021,78 +1032,100 @@ class LibraryViewModel(
     }
 
     fun togglePin(itemId: String) {
-        val currentPinned = _pinnedIds.value.toMutableSet()
-        val willPin = !currentPinned.contains(itemId)
-        if (willPin) {
-            currentPinned.add(itemId)
-        } else {
-            currentPinned.remove(itemId)
-        }
-        _pinnedIds.value = currentPinned
-        savePinnedIdsToPrefs(currentPinned)
-        applyFilterAndSort()
+        if (itemId in pinSyncingIds) return
+        val item = (_uiState.value as? LibraryUiState.Success)?.allItems?.firstOrNull { it.id == itemId } ?: return
+        val uid = prefsUid
+        val willPin = itemId !in _pinnedIds.value
+        val target = if (itemId in getLocalOnlyPinnedIdsFromPrefs()) null else cloudPinTarget(item)
+        setPinnedLocally(uid, itemId, willPin)
 
-        val item = (_uiState.value as? LibraryUiState.Success)?.allItems?.firstOrNull { it.id == itemId }
-        val title = item?.title
-        if (title != null) {
-            viewModelScope.launch {
-                val libStrings = AppI18n.current.library
-                _toastEvent.emit(if (willPin) libStrings.toastPinned(title) else libStrings.toastUnpinned(title))
-            }
-        }
-
-        val playlistId = itemId.toLongOrNull()
-        if (playlistId != null && playlistId > 0 && item?.type == LibraryItemType.PLAYLIST) {
-            if (item.isOwnedByMe) {
-                val uid = lastLoadedUid ?: userProfile.value?.uid
-                viewModelScope.launch {
-                    val result = if (uid != null) {
-                        listStore.setPlaylistTop(
-                            AccountId.netease(uid),
-                            PlaylistId.netease(playlistId),
-                            willPin
-                        ) { userPlaylistRepository.setPlaylistTop(playlistId, willPin).first() }
-                    } else {
-                        userPlaylistRepository.setPlaylistTop(playlistId, willPin).first()
-                    }
-                    result.onSuccess {
-                        syncPlaylistOrderToCloud()
-                    }.onFailure { e ->
-                        AppLogger.w(TAG, "云端歌单置顶状态同步失败", e)
-                        _toastEvent.emit(e.toUserMessage(resourceProvider))
-                    }
-                }
-            } else {
+        if (target == null) {
+            viewModelScope.launch { emitPinToast(item.title, willPin) }
+            if (item.platform == MusicPlatform.NETEASE && item.type == LibraryItemType.PLAYLIST && !item.isOwnedByMe) {
                 syncPlaylistOrderToCloud()
             }
-        } else if (item?.platform == MusicPlatform.KUGOU &&
-            item.type == LibraryItemType.PLAYLIST &&
-            item.isOwnedByMe &&
-            PlatformSpecialIds.recentPlaylistPlatformOf(item.entityId) == null
-        ) {
-            // QQ 仓库暂不支持置顶歌单，仅在酷狗同步云端置顶状态
-            val kugouPid = PlaylistId.parseOrNull(item.entityId)
-            val kugouAcc = platformAccounts.value[item.platform]
-            if (kugouPid != null && kugouPid.rawId.toLongOrNull() != null && platformLibraryRouter != null) {
-                viewModelScope.launch {
-                    val result = if (kugouAcc != null) {
-                        listStore.setPlaylistTop(kugouAcc.accountId, kugouPid, willPin) {
-                            platformLibraryRouter.setPlaylistTop(kugouPid, willPin).first()
-                        }
-                    } else {
-                        platformLibraryRouter.setPlaylistTop(kugouPid, willPin).first()
+            return
+        }
+
+        pinSyncingIds += itemId
+        viewModelScope.launch {
+            try {
+                val error = pushPinToCloud(uid, itemId, target, willPin).exceptionOrNull()
+                when {
+                    error == null -> {
+                        if (item.platform == MusicPlatform.NETEASE && prefsUid == uid) syncPlaylistOrderToCloud()
+                        emitPinToast(item.title, willPin)
                     }
-                    result.onFailure { e ->
-                        AppLogger.w(TAG, "云端歌单置顶同步失败", e)
+                    willPin && error.isPlaylistTopLimitReached() -> {
+                        setPinnedLocally(uid, itemId, true)
+                        _toastEvent.emit(AppI18n.current.library.toastPinnedLocalOnly(item.title))
+                    }
+                    else -> {
+                        AppLogger.w(TAG, "云端歌单置顶状态同步失败", error)
+                        setPinnedLocally(uid, itemId, !willPin)
+                        _toastEvent.emit(error.toUserMessage(resourceProvider))
                     }
                 }
+            } finally {
+                pinSyncingIds -= itemId
             }
         }
     }
 
+    // 返回 null 表示该条目只在本机置顶；QQ 仓库暂不支持置顶歌单
+    private fun cloudPinTarget(item: LibraryItem): PlaylistId? {
+        if (item.type != LibraryItemType.PLAYLIST || !item.isOwnedByMe) return null
+        return when (item.platform) {
+            MusicPlatform.NETEASE -> item.id.toLongOrNull()?.takeIf { it > 0 }?.let { PlaylistId.netease(it) }
+            MusicPlatform.KUGOU -> PlaylistId.parseOrNull(item.entityId)?.takeIf {
+                platformLibraryRouter != null &&
+                    it.rawId.toLongOrNull() != null &&
+                    PlatformSpecialIds.recentPlaylistPlatformOf(item.entityId) == null
+            }
+            else -> null
+        }
+    }
+
+    private suspend fun pushPinToCloud(uid: Long?, itemId: String, target: PlaylistId, pin: Boolean): Result<Unit> {
+        val remoteCall: suspend () -> Result<Unit> = {
+            val neteaseId = target.rawId.toLongOrNull()?.takeIf { target.platform == MusicPlatform.NETEASE }
+            val result = when {
+                neteaseId != null -> userPlaylistRepository.setPlaylistTop(neteaseId, pin).first()
+                platformLibraryRouter != null -> platformLibraryRouter.setPlaylistTop(target, pin).first()
+                else -> Result.failure(IllegalStateException("平台仓库不可用"))
+            }
+            // 须先于列表缓存回滚登记，否则回滚后的快照会清掉本机置顶
+            if (pin && uid != null && result.exceptionOrNull()?.isPlaylistTopLimitReached() == true) {
+                libraryPreferences.setLocalOnlyPinnedIds(uid, libraryPreferences.localOnlyPinnedIds(uid) + itemId)
+            }
+            result
+        }
+        val accountId = activeAccountId()?.takeIf { it.platform == target.platform }
+        return if (accountId != null) listStore.setPlaylistTop(accountId, target, pin, remoteCall) else remoteCall()
+    }
+
+    // 请求期间可能切换账户，按发起时的账户落盘
+    private fun setPinnedLocally(uid: Long?, itemId: String, pinned: Boolean) {
+        if (uid != null) {
+            val saved = libraryPreferences.pinnedIds(uid)
+            libraryPreferences.setPinnedIds(uid, if (pinned) saved + itemId else saved - itemId)
+            val localOnly = libraryPreferences.localOnlyPinnedIds(uid)
+            if (!pinned && itemId in localOnly) libraryPreferences.setLocalOnlyPinnedIds(uid, localOnly - itemId)
+        }
+        if (prefsUid == uid) {
+            _pinnedIds.update { if (pinned) it + itemId else it - itemId }
+            applyFilterAndSort()
+        }
+    }
+
+    private suspend fun emitPinToast(title: String, pinned: Boolean) {
+        val libStrings = AppI18n.current.library
+        _toastEvent.emit(if (pinned) libStrings.toastPinned(title) else libStrings.toastUnpinned(title))
+    }
+
     private fun syncPlaylistOrderToCloud() {
         val state = _uiState.value as? LibraryUiState.Success ?: return
-        val currentPinned = _pinnedIds.value
+        val currentPinned = _pinnedIds.value - getLocalOnlyPinnedIdsFromPrefs()
         val allPlaylists = state.allItems.filter { it.type == LibraryItemType.PLAYLIST }
         val customOrderMap = getCustomPlaylistOrderFromPrefs().mapIndexed { index, id -> id to index }.toMap()
 
@@ -1272,6 +1305,15 @@ class LibraryViewModel(
                 _toastEvent.emit(e.toUserMessage(resourceProvider))
             }
         }
+    }
+
+    fun reorderUnpinnedPlaylists(unpinnedOrderedIds: List<String>) {
+        val state = _uiState.value as? LibraryUiState.Success ?: return
+        // 仅本机置顶的歌单在云端仍是普通歌单，保留其原有位置
+        val pinned = _pinnedIds.value - getLocalOnlyPinnedIdsFromPrefs()
+        val pinnedPlaylists = state.allItems.filter { it.type == LibraryItemType.PLAYLIST && it.id in pinned }
+        val unpinnedPlaylists = getPlaylistsForReorder().filter { it.id !in pinned }
+        savePlaylistOrder(pinnedPlaylists + applyPartialOrder(unpinnedPlaylists, unpinnedOrderedIds))
     }
 
     // 拖拽调整排序页的初始顺序：沿用已保存的自定义顺序，未纳入过的条目排在最前面
@@ -1980,4 +2022,13 @@ class LibraryViewModel(
             }
         }
     }
+}
+
+// 只在 orderedIds 涉及的位置上换序，被筛选隐藏的条目留在原位
+internal fun applyPartialOrder(items: List<LibraryItem>, orderedIds: List<String>): List<LibraryItem> {
+    val byId = items.associateBy { it.id }
+    val moved = orderedIds.distinct().mapNotNull(byId::get)
+    val movedIds = moved.mapTo(HashSet()) { it.id }
+    val next = moved.iterator()
+    return items.map { if (it.id in movedIds) next.next() else it }
 }

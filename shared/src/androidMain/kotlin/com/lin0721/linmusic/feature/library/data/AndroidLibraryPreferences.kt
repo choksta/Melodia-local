@@ -17,6 +17,13 @@ class AndroidLibraryPreferences(context: Context) : LibraryPreferences {
         prefs.edit().putStringSet(accountKey(KEY_PINNED_IDS, uid), ids).apply()
     }
 
+    override fun localOnlyPinnedIds(uid: Long): Set<String> =
+        prefs.getStringSet(accountKey(KEY_LOCAL_ONLY_PINNED_IDS, uid), emptySet())?.toSet() ?: emptySet()
+
+    override fun setLocalOnlyPinnedIds(uid: Long, ids: Set<String>) {
+        prefs.edit().putStringSet(accountKey(KEY_LOCAL_ONLY_PINNED_IDS, uid), ids).apply()
+    }
+
     override fun customPlaylistOrder(uid: Long): List<String> {
         val key = accountKey(KEY_CUSTOM_ORDER, uid)
         if (!prefs.contains(key)) claimLegacy(uid)
@@ -58,6 +65,7 @@ class AndroidLibraryPreferences(context: Context) : LibraryPreferences {
 
     private companion object {
         const val KEY_PINNED_IDS = "pinned_ids"
+        const val KEY_LOCAL_ONLY_PINNED_IDS = "local_only_pinned_ids"
         const val KEY_CUSTOM_ORDER = "custom_playlist_order"
         const val KEY_SORT_ORDER = "sort_order"
         const val KEY_GRID_VIEW = "is_grid_view"

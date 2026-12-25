@@ -6,6 +6,7 @@ import com.lin0721.linmusic.desktop.player.AUTO_AUDIO_DEVICE
 import com.lin0721.linmusic.desktop.player.AudioDevice
 import com.lin0721.linmusic.desktop.player.parseAudioDevices
 import com.sun.jna.Pointer
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToLong
 
@@ -25,12 +26,17 @@ private const val OBSERVE_PAUSED_FOR_CACHE = 11L
 
 private const val CACHE_STALL_WARN_MS = 10_000L
 
+// 0.37 起改名，AppImage 内置的 0.36 与部分发行版仍用旧名
+private val DISK_CACHE_DIR_OPTIONS = listOf("demuxer-cache-dir", "cache-dir")
+private const val DISK_CACHE_READAHEAD_SECS = "900"
+
 // 纯音频播放内核：只负责“播这个地址/暂停/跳转/音量”，队列与取地址由上层决定
 // 仅测试用：初始化前写入的额外选项
 class MpvEngine private constructor(
     private val listener: Listener,
     extraOptions: Map<String, String>,
-    private val mpv: LibMpv
+    private val mpv: LibMpv,
+    diskCacheDir: File? = null
 ) {
 
     constructor(listener: Listener, extraOptions: Map<String, String> = emptyMap()) : this(
@@ -43,8 +49,9 @@ class MpvEngine private constructor(
         internal fun createWith(
             listener: Listener,
             extraOptions: Map<String, String>,
-            mpv: LibMpv
-        ): MpvEngine = MpvEngine(listener, extraOptions, mpv)
+            mpv: LibMpv,
+            diskCacheDir: File? = null
+        ): MpvEngine = MpvEngine(listener, extraOptions, mpv, diskCacheDir)
     }
 
     interface Listener {
@@ -86,6 +93,7 @@ class MpvEngine private constructor(
         // 在线播放的读取缓存默认前向 150MiB、后向 50MiB，两个实例并存时占用可观；单曲文件通常远小于此
         setOption("demuxer-max-bytes", "32MiB")
         setOption("demuxer-max-back-bytes", "16MiB")
+        diskCacheDir?.let(::enableDiskCache)
         extraOptions.forEach { (name, value) -> setOption(name, value) }
         check(mpv.mpv_initialize(ctx) >= 0) { "mpv_initialize 失败" }
         mpv.mpv_observe_property(ctx, OBSERVE_TIME_POS, "time-pos", MpvConst.FORMAT_DOUBLE)
@@ -103,6 +111,17 @@ class MpvEngine private constructor(
             isDaemon = true
             start()
         }
+    }
+
+    // 在线播放的读取缓存写入磁盘，内存里只留索引；建文件或写入失败时 mpv 自动退回内存
+    private fun enableDiskCache(dir: File) {
+        if (DISK_CACHE_DIR_OPTIONS.none { mpv.mpv_set_option_string(ctx, it, dir.absolutePath) >= 0 }) {
+            AppLogger.w(TAG, "当前 mpv 不支持磁盘缓存，读取缓存留在内存")
+            return
+        }
+        setOption("cache-on-disk", "yes")
+        // 此时 demuxer-max-bytes 只统计索引，需另按时长限制，避免长播客一开播就整段下载
+        setOption("cache-secs", DISK_CACHE_READAHEAD_SECS)
     }
 
     // paused 为真时载入后停在开头，用于预载

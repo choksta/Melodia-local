@@ -1,10 +1,13 @@
 package com.lin0721.linmusic.desktop.data.download
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lin0721.linmusic.core.download.DownloadRecord
+import com.lin0721.linmusic.core.json.TolerantListSerializer
+import com.lin0721.linmusic.core.json.encodeKeepingUnknown
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.platform.TrackId
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +16,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -61,7 +63,10 @@ class DesktopDownloadPreferences(private val dataStore: DataStore<Preferences>) 
     private suspend fun verifyAndPurgeCandidates(candidates: List<DownloadRecord>): List<DownloadRecord> {
         if (candidates.isEmpty()) return emptyList()
         val (alive, stale) = withContext(Dispatchers.IO) { candidates.partition { File(it.mediaStoreUri).isFile } }
-        if (stale.isNotEmpty()) removeRecordsByKeys(stale.mapTo(HashSet()) { it.storageKey })
+        if (stale.isNotEmpty()) {
+            val keys = stale.mapTo(HashSet()) { it.storageKey }
+            removeRecords { it.storageKey in keys }
+        }
         return alive
     }
 
@@ -74,7 +79,7 @@ class DesktopDownloadPreferences(private val dataStore: DataStore<Preferences>) 
     suspend fun addRecord(record: DownloadRecord) {
         dataStore.edit { prefs ->
             val updated = decodeRecords(prefs[KEY_RECORDS]).filterNot { it.storageKey == record.storageKey } + record
-            prefs[KEY_RECORDS] = json.encodeToString(updated)
+            writeRecords(prefs, updated)
         }
     }
 
@@ -83,7 +88,7 @@ class DesktopDownloadPreferences(private val dataStore: DataStore<Preferences>) 
         val keys = newRecords.mapTo(HashSet()) { it.storageKey }
         dataStore.edit { prefs ->
             val updated = decodeRecords(prefs[KEY_RECORDS]).filterNot { it.storageKey in keys } + newRecords
-            prefs[KEY_RECORDS] = json.encodeToString(updated)
+            writeRecords(prefs, updated)
         }
     }
 
@@ -92,25 +97,33 @@ class DesktopDownloadPreferences(private val dataStore: DataStore<Preferences>) 
     suspend fun loadTasks(): List<DownloadTask> {
         val raw = dataStore.data.first()[KEY_TASKS]
         if (raw.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<DownloadTask>>(raw) }
+        return runCatching { json.decodeFromString(TolerantListSerializer(DownloadTask.serializer()), raw) }
             .onFailure { AppLogger.w(TAG, "下载任务反序列化失败", it) }
             .getOrDefault(emptyList())
     }
 
     suspend fun saveTasks(tasks: List<DownloadTask>) {
-        dataStore.edit { prefs -> prefs[KEY_TASKS] = json.encodeToString(tasks) }
+        dataStore.edit { prefs ->
+            prefs[KEY_TASKS] =
+                json.encodeKeepingUnknown(DownloadTask.serializer(), tasks, previousRaw = prefs[KEY_TASKS])
+        }
     }
 
-    private suspend fun removeRecordsByKeys(keys: Set<String>) {
+    suspend fun removeRecords(predicate: (DownloadRecord) -> Boolean) {
         dataStore.edit { prefs ->
-            val updated = decodeRecords(prefs[KEY_RECORDS]).filterNot { it.storageKey in keys }
-            prefs[KEY_RECORDS] = json.encodeToString(updated)
+            val updated = decodeRecords(prefs[KEY_RECORDS]).filterNot(predicate)
+            writeRecords(prefs, updated)
         }
+    }
+
+    private fun writeRecords(prefs: MutablePreferences, records: List<DownloadRecord>) {
+        prefs[KEY_RECORDS] =
+            json.encodeKeepingUnknown(DownloadRecord.serializer(), records, previousRaw = prefs[KEY_RECORDS])
     }
 
     private fun decodeRecords(raw: String?): List<DownloadRecord> {
         if (raw.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<DownloadRecord>>(raw) }
+        return runCatching { json.decodeFromString(TolerantListSerializer(DownloadRecord.serializer()), raw) }
             .onFailure { AppLogger.w(TAG, "下载记录反序列化失败", it) }
             .getOrDefault(emptyList())
     }

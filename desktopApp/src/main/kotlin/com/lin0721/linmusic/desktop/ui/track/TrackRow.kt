@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +77,11 @@ import com.lin0721.linmusic.core.format.formatDuration
 import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.QualityBadge
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.player.QueueItem
+import com.lin0721.linmusic.core.songavailability.LocalSongAvailabilityCache
+import com.lin0721.linmusic.core.songavailability.availabilityLookupId
+import com.lin0721.linmusic.core.songavailability.rememberSongUnavailable
+import com.lin0721.linmusic.core.songquality.LocalDownloadedQualities
 import com.lin0721.linmusic.core.songquality.LocalSongQualityCache
 import com.lin0721.linmusic.core.songquality.rememberSongQualityBadge
 import androidx.compose.foundation.border
@@ -116,15 +123,16 @@ import com.lin0721.linmusic.core.ui.icons.Share
 import com.lin0721.linmusic.core.ui.icons.Album
 import com.lin0721.linmusic.core.ui.icons.Group
 import com.lin0721.linmusic.core.ui.icons.HeartBroken
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 // 控制列表行已喜欢歌曲是否常驻显示 ✓（关闭时仅悬停显示）
 val LocalAlwaysShowLikedBadge = compositionLocalOf { true }
 // 控制列表行是否显示 VIP 徽标
 val LocalShowSongVipBadge = compositionLocalOf { true }
 
-// 双击播放，右键或悬停出现的更多按钮打开操作菜单
-// 离线不可播放的歌曲行置灰程度
-private const val DISABLED_ROW_ALPHA = 0.38f
+// 离线或无版权不可播放的歌曲行置灰程度
+internal const val DISABLED_ROW_ALPHA = 0.38f
 
 // 与歌单页表头的“添加日期”列同宽
 internal val ADDED_COLUMN_WIDTH = 120.dp
@@ -154,6 +162,23 @@ data class LocalLikeControl(
     val onToggle: () -> Unit
 )
 
+@Composable
+private fun rememberSongDownloaded(songId: Long): Boolean {
+    val downloaded = LocalDownloadedQualities.current ?: return false
+    val flow = remember(downloaded, songId) { downloaded.map { songId in it }.distinctUntilChanged() }
+    return flow.collectAsState(initial = songId in downloaded.value).value
+}
+
+// 队列行没有 privilege，按歌曲 id 查版权状态
+@Composable
+internal fun rememberQueueItemUnavailable(item: QueueItem): Boolean = rememberSongUnavailable(
+    cache = LocalSongAvailabilityCache.current,
+    songId = item.availabilityLookupId(),
+    knownSt = null,
+    downloaded = rememberSongDownloaded(item.songId)
+)
+
+// 双击播放，右键或悬停出现的更多按钮打开操作菜单
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TrackRow(
@@ -189,7 +214,9 @@ fun TrackRow(
     // 标题行尾部内联附加内容，保持歌曲行严格两行高度
     titleTrailingSlot: (@Composable () -> Unit)? = null,
     // 非 null 时接入表头列宽联动与横向滚动
-    columns: TrackColumnState? = null
+    columns: TrackColumnState? = null,
+    // 为 false 时不做版权置灰也不发补查（本地、云盘、播客、插件等非网易线上版权音源）
+    checkAvailability: Boolean = true
 ) {
     val activeActions = actions.takeIf { selection == null }
     val activeMenu = menuContent.takeIf { selection == null }
@@ -207,6 +234,13 @@ fun TrackRow(
     val dragging = reorder?.dragging == true
     val lifted = reorder != null && (dragging || reorder.offsetY != 0f)
     val rowShape = RoundedCornerShape(4.dp)
+    val isUnavailable = checkAvailability && rememberSongUnavailable(
+        cache = LocalSongAvailabilityCache.current,
+        songId = qualitySongId.takeIf { sourcePlatform == null },
+        knownSt = track.privilege?.st,
+        downloaded = rememberSongDownloaded(track.id)
+    )
+    val rowAlpha = if (!enabled || isUnavailable) DISABLED_ROW_ALPHA else 1f
 
     Box(
         modifier.fillMaxWidth()
@@ -218,7 +252,7 @@ fun TrackRow(
                     Modifier
                 }
             )
-            .alpha(if (enabled) 1f else DISABLED_ROW_ALPHA)
+            .alpha(rowAlpha)
             .onSizeChanged { rowHeightPx = it.height }
     ) {
         Row(
@@ -428,11 +462,7 @@ private fun TrackRowLeadingContent(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
-            if (sourcePlatform != null) {
-                PlatformBadge(sourcePlatform, Modifier.padding(start = 6.dp))
-            } else if (track.fee == 1 && LocalShowSongVipBadge.current) {
-                SongVipBadgeTag(Modifier.padding(start = 6.dp))
-            }
+            if (sourcePlatform != null) PlatformBadge(sourcePlatform, Modifier.padding(start = 6.dp))
             titleTrailingSlot?.invoke()
         }
         val qualityBadge = rememberSongQualityBadge(
@@ -442,6 +472,9 @@ private fun TrackRowLeadingContent(
             localLevel = localQualityLevel.takeIf { sourcePlatform == null }
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (sourcePlatform == null && track.fee == 1 && LocalShowSongVipBadge.current) {
+                SongVipBadgeTag(Modifier.padding(end = 6.dp))
+            }
             AnimatedSongQualityBadge(qualityBadge)
             Text(
                 artistLinks(
@@ -673,16 +706,13 @@ private fun AnimatedSongQualityBadge(badge: QualityBadge?, modifier: Modifier = 
     }
 }
 
-// 列表行描边徽标共用样式
+// 歌手名前的最高音质描边标签
 @Composable
-private fun OutlinedBadgeTag(
-    label: String,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
+private fun SongQualityBadgeTag(badge: QualityBadge, modifier: Modifier = Modifier) {
+    val color = badge.colorArgb?.let { Color(it) } ?: DesktopColors.TextGray
     val shape = RoundedCornerShape(3.dp)
     Text(
-        label,
+        badge.label,
         color = color,
         fontSize = 10.sp,
         lineHeight = 12.sp,
@@ -695,17 +725,21 @@ private fun OutlinedBadgeTag(
     )
 }
 
-// 歌手名前的最高音质描边标签
-@Composable
-private fun SongQualityBadgeTag(badge: QualityBadge, modifier: Modifier = Modifier) {
-    val color = badge.colorArgb?.let { Color(it) } ?: DesktopColors.TextGray
-    OutlinedBadgeTag(badge.label, color, modifier)
-}
-
-// 歌名后的 VIP 描边标签
+// 会员标签：不描边，和同为金色的超清母带标签区分开
 @Composable
 private fun SongVipBadgeTag(modifier: Modifier = Modifier) {
-    OutlinedBadgeTag("VIP", DesktopColors.Accent, modifier)
+    Text(
+        "VIP",
+        color = DesktopColors.Vip,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 12.sp,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+            .background(DesktopColors.Vip.copy(alpha = 0.18f), RoundedCornerShape(3.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp)
+    )
 }
 
 // 当前账号所在平台，同平台内容不显示平台标识

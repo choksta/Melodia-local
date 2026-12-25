@@ -67,6 +67,7 @@ class AiGuideTrackInfoProviderImpl(
             style = songWiki?.style.orEmpty(),
             releaseDate = songWiki?.publishTime?.takeIf { it.isNotBlank() }
                 ?: formatDate(albumDetail?.publishTimeMs ?: 0L),
+            entertainment = songWiki?.entertainment.orEmpty(),
             awards = songWiki?.awards.orEmpty(),
             durationMs = track?.dt?.takeIf { it > 0L } ?: source.durationMs
         )

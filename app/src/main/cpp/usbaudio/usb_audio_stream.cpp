@@ -18,6 +18,10 @@ namespace {
 
 constexpr int kDataTransfers = 8;
 constexpr size_t kNoFlush = SIZE_MAX;
+constexpr uint8_t kDeviceQualifierType = 0x06;
+constexpr int kDeviceQualifierBytes = 10;
+constexpr uint8_t kSuperSpeedEp0Exponent = 9;
+constexpr uint8_t kHighSpeedEp0Bytes = 64;
 
 size_t inputSampleBytes(InputEncoding encoding) {
     switch (encoding) {
@@ -85,6 +89,30 @@ void writeSample(uint8_t* out, int32_t sample, int subslotBytes) {
     }
 }
 
+// 内核低于 4.13 时取不到速度，改由描述符推断
+bool detectHighSpeed(libusb_device_handle* handle) {
+    libusb_device* device = libusb_get_device(handle);
+    int speed = libusb_get_device_speed(device);
+    if (speed != LIBUSB_SPEED_UNKNOWN) return speed >= LIBUSB_SPEED_HIGH;
+
+    libusb_device_descriptor descriptor{};
+    int r = libusb_get_device_descriptor(device, &descriptor);
+    if (r != LIBUSB_SUCCESS) {
+        LOGW("速度未知且读取设备描述符失败 %s，按全速处理", libusb_error_name(r));
+        return false;
+    }
+    uint8_t ep0Size = descriptor.bMaxPacketSize0;
+    if (ep0Size == kSuperSpeedEp0Exponent) return true;
+    if (ep0Size != kHighSpeedEp0Bytes) return false;
+
+    // 全速设备的端点 0 也可能是 64 字节，但不支持高速的设备会拒绝限定描述符请求
+    uint8_t qualifier[kDeviceQualifierBytes] = {};
+    r = libusb_get_descriptor(handle, kDeviceQualifierType, 0, qualifier, kDeviceQualifierBytes);
+    bool high = r == kDeviceQualifierBytes && qualifier[1] == kDeviceQualifierType;
+    LOGI("速度未知，限定描述符返回 %d，按%s速处理", r, high ? "高" : "全");
+    return high;
+}
+
 }  // namespace
 
 std::unique_ptr<UsbAudioStream> UsbAudioStream::open(int fd, int* error) {
@@ -103,7 +131,7 @@ std::unique_ptr<UsbAudioStream> UsbAudioStream::open(int fd, int* error) {
         *error = r;
         return nullptr;
     }
-    stream->highSpeed_ = libusb_get_device_speed(libusb_get_device(stream->handle_)) >= LIBUSB_SPEED_HIGH;
+    stream->highSpeed_ = detectHighSpeed(stream->handle_);
     stream->eventRunning_.store(true);
     stream->eventThread_ = std::thread(&UsbAudioStream::eventLoop, stream.get());
     *error = 0;

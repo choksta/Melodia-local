@@ -30,6 +30,7 @@ import coil3.compose.AsyncImage
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.i18n.strings.ProfileStrings
 import com.lin0721.linmusic.core.ui.components.EmptyState
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.theme.RadiusCompact
@@ -40,6 +41,8 @@ import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 fun LazyListScope.profilePlaylistItems(
     playlists: List<ProfilePlaylistInfo>,
     isLoading: Boolean,
+    loadMoreError: String?,
+    onRetryLoadMore: () -> Unit,
     strings: ProfileStrings,
     onPlaylistClick: (id: Long) -> Unit
 ) {
@@ -70,6 +73,9 @@ fun LazyListScope.profilePlaylistItems(
         )
     }
 
+    loadMoreError?.let { message ->
+        item(key = "playlist_load_more_error") { LoadMoreError(message, onRetryLoadMore) }
+    }
     if (isLoading) {
         item(key = "playlist_loading_more") {
             Box(

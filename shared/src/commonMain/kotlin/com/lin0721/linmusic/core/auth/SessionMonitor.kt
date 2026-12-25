@@ -27,17 +27,20 @@ private const val SESSION_COOKIE = "MUSIC_U"
 // 会话过期后的本地状态通知，供壳层区分“还有剩余账户已自动切换”与“已无登录账户”
 data class ExpiredAccountNotice(
     val expiredProfile: UserProfile,
-    val nextProfile: UserProfile?
+    val nextProfile: UserProfile?,
+    // 为 false 时失效的是后台账号，未发生切换
+    val wasActive: Boolean
 )
 
 // 跨平台账号过期通知（如酷狗会话失效回退/清理通知）
 data class PlatformExpiredAccountNotice(
     val platform: MusicPlatform,
     val expiredAccount: StoredAccount,
-    val nextAccount: StoredAccount?
+    val nextAccount: StoredAccount?,
+    val wasActive: Boolean
 )
 
-// 登录会话的守护：启动与切号时校验并按间隔续期，运行中遇到 301 再核对一次，确认失效时仅移除当前失效账户并回退到最近账户
+// 登录会话守护：启动、切号和遇到 301 时校验，按间隔续期；只移除确认失效的账户
 class SessionMonitor(
     private val userPreferences: UserPreferences,
     private val authRepository: AuthRepository,
@@ -131,10 +134,8 @@ class SessionMonitor(
     suspend fun handleUnauthorized(onExpired: suspend () -> Unit) {
         checkMutex.withLock {
             if (userPreferences.currentPlatform.first() == MusicPlatform.LOCAL) return@withLock
-            if (!isLoggedInLocally()) return@withLock
-            if (isSessionInvalid()) {
-                expireLocked(onExpired)
-            }
+            val account = userPreferences.activeAccountOf(MusicPlatform.NETEASE).first() ?: return@withLock
+            if (isSessionInvalid(account)) expireLocked(account, onExpired)
         }
     }
 
@@ -159,10 +160,7 @@ class SessionMonitor(
             val refreshResult = provider.refreshSession(activeAccount)
             val refreshErr = refreshResult.exceptionOrNull()
             if (refreshErr == null) {
-                val refreshed = refreshResult.getOrNull()?.account
-                if (refreshed != null) {
-                    userPreferences.upsertPlatformAccount(refreshed, activate = false)
-                }
+                saveRefreshed(activeAccount, refreshResult.getOrThrow().account)
                 return@withLock
             }
             if (provider.isSessionInvalid(refreshErr)) {
@@ -183,17 +181,16 @@ class SessionMonitor(
         checkFallbackChain: Boolean
     ) {
         if (userPreferences.currentPlatform.first() == MusicPlatform.LOCAL) return
-        val visited = HashSet<Long>()
+        val visited = HashSet<AccountId>()
         repeat(UserPreferences.MAX_ACCOUNTS) {
-            val activeUid = userPreferences.activeUid.first() ?: return
-            if (!visited.add(activeUid)) return
-            if (isSessionInvalid()) {
-                val nextProfile = expireLocked(onExpired)
-                if (!checkFallbackChain || nextProfile == null) return
-            } else {
-                refreshIfDue()
+            val account = userPreferences.activeAccountOf(MusicPlatform.NETEASE).first() ?: return
+            if (!visited.add(account.accountId)) return
+            if (!isSessionInvalid(account)) {
+                refreshIfDue(account)
                 return
             }
+            expireLocked(account, onExpired)
+            if (!checkFallbackChain) return
         }
     }
 
@@ -225,9 +222,8 @@ class SessionMonitor(
                     AppLogger.w(TAG, "${platform.displayName}会话续期遇到非致命异常，保留当前账号 accountId=${currentAccount.accountId.canonical}", refreshErr)
                     return
                 }
-                currentAccount = refreshResult.getOrNull()?.account
-                    ?: userPreferences.activeAccountOf(platform).first()
-                    ?: currentAccount
+                // 续期期间账号已退出或重新登录时不再继续
+                currentAccount = saveRefreshed(currentAccount, refreshResult.getOrThrow().account) ?: return
             }
 
             val detailResult = provider.fetchUserDetail(currentAccount)
@@ -242,18 +238,22 @@ class SessionMonitor(
             }
 
             val detail = detailResult.getOrNull() ?: return
-            val updated = currentAccount.copy(
-                nickname = detail.nickname.ifBlank { currentAccount.nickname },
-                avatarUrl = detail.avatarUrl.ifBlank { currentAccount.avatarUrl },
-                vipLabel = detail.vipLabel,
-                lastLoginRefreshAt = if (currentAccount.lastLoginRefreshAt <= 0L) nowMs() else currentAccount.lastLoginRefreshAt
-            )
-            if (updated != currentAccount) {
-                userPreferences.upsertPlatformAccount(updated, activate = false)
-            }
+            userPreferences.updateAccount(currentAccount) { it.withDetail(detail) }
             return
         }
     }
+
+    // 续期结果只写回发起续期的那次登录，期间已退出或重新登录则丢弃
+    private suspend fun saveRefreshed(snapshot: StoredAccount, refreshed: StoredAccount): StoredAccount? =
+        userPreferences.updateAccount(snapshot) {
+            it.copy(
+                nickname = refreshed.nickname,
+                avatarUrl = refreshed.avatarUrl,
+                cookies = refreshed.cookies,
+                credentials = it.credentials + refreshed.credentials,
+                lastLoginRefreshAt = nowMs()
+            )
+        }
 
     private suspend fun expirePlatformLocked(
         platform: MusicPlatform,
@@ -262,29 +262,29 @@ class SessionMonitor(
         stage: String,
         reason: Throwable
     ) {
+        val wasActive =
+            userPreferences.activeAccountOf(platform).first()?.accountId == expiredAccount.accountId
+        // 请求期间账号已退出或重新登录，结果作废
+        if (!userPreferences.removeAccountIfCurrent(expiredAccount)) return
         val reasonDesc = (reason as? AppError.BizError)
             ?.let { "BizError(code=${it.code}, msg=${it.rawMsg})" }
             ?: reason::class.simpleName
         AppLogger.w(
             TAG,
-            "${platform.displayName}会话已明确失效，移除失效账号 accountId=${expiredAccount.accountId.canonical} stage=$stage reason=$reasonDesc",
+            "${platform.displayName}会话已明确失效，已移除账号 accountId=${expiredAccount.accountId.canonical} stage=$stage reason=$reasonDesc",
             reason
         )
-        runCatching { provider.logout(expiredAccount) }
-        val nextId = userPreferences.removePlatformAccount(expiredAccount.accountId)
         metadataCache?.clearScope(platform.key)
         metadataCache?.clearScope(expiredAccount.accountId.canonical)
-        val nextAccount = if (nextId != null) {
-            userPreferences.accountsOf(platform).first().firstOrNull { it.accountId == nextId }
-        } else {
-            null
+        val nextAccount = userPreferences.activeAccountOf(platform).first()
+        if (wasActive) {
+            AccountEvents.notifyPlatformSwitched(
+                platform = platform,
+                previousAccountId = expiredAccount.accountId,
+                currentAccountId = nextAccount?.accountId,
+                reason = AccountSwitchReason.EXPIRED
+            )
         }
-        AccountEvents.notifyPlatformSwitched(
-            platform = platform,
-            previousAccountId = expiredAccount.accountId,
-            currentAccountId = nextAccount?.accountId,
-            reason = AccountSwitchReason.EXPIRED
-        )
         // 当前平台已无账号时回落到网易（有活跃账号用账号，否则为游客）
         if (nextAccount == null && userPreferences.currentPlatform.first() == platform) {
             playbackControllerProvider()?.stopAndClearForAccountChange()
@@ -301,88 +301,82 @@ class SessionMonitor(
             PlatformExpiredAccountNotice(
                 platform = platform,
                 expiredAccount = expiredAccount,
-                nextAccount = nextAccount
+                nextAccount = nextAccount,
+                wasActive = wasActive
             )
         )
+        runCatching { provider.logout(expiredAccount) }
     }
-
-    private suspend fun isLoggedInLocally(): Boolean = userPreferences.userProfile.first() != null
 
     // 服务端明确答复未登录才算失效，并隔一小段时间复核一次防止偶发返回；网络错误等无法判断时按仍有效处理
-    private suspend fun isSessionInvalid(): Boolean {
-        if (!queryInvalid()) return false
+    private suspend fun isSessionInvalid(account: StoredAccount): Boolean {
+        if (!queryInvalid(account)) return false
         delay(CONFIRM_DELAY_MS)
-        return queryInvalid()
+        return queryInvalid(account)
     }
 
-    private suspend fun queryInvalid(): Boolean = authRepository.getAccountInfo().first().fold(
-        onSuccess = { it.profile == null },
-        onFailure = { it is AppError.Unauthorized }
-    )
+    private suspend fun queryInvalid(account: StoredAccount): Boolean =
+        authRepository.getAccountInfo(account.cookies).first().fold(
+            onSuccess = { it.profile == null },
+            onFailure = { it is AppError.Unauthorized }
+        )
 
-    private suspend fun expireLocked(onExpired: suspend () -> Unit): UserProfile? {
-        val activeUid = userPreferences.activeUid.first() ?: return null
-        val expiredAccount = userPreferences.storedAccounts.first()
-            .firstOrNull { it.uid == activeUid }
-        val expiredProfile = expiredAccount?.toUserProfile()
-            ?: userPreferences.userProfile.first()
-            ?: UserProfile(uid = activeUid, nickname = "", avatarUrl = "")
-
-        AppLogger.w(TAG, "账户会话已失效，移除失效账户 uid=$activeUid")
+    private suspend fun expireLocked(expired: StoredAccount, onExpired: suspend () -> Unit) {
+        val wasActive =
+            userPreferences.activeAccountOf(MusicPlatform.NETEASE).first()?.accountId == expired.accountId
+        // 校验期间账号已退出或重新登录，结果作废
+        if (!userPreferences.removeAccountIfCurrent(expired)) return
+        AppLogger.w(TAG, "账户会话已失效，已移除 uid=${expired.uid}")
+        val nextAccount = userPreferences.activeAccountOf(MusicPlatform.NETEASE).first()
         // 后台网易账号失效不打断其他平台的播放
-        if (userPreferences.currentPlatform.first() == MusicPlatform.NETEASE) {
+        if (wasActive && userPreferences.currentPlatform.first() == MusicPlatform.NETEASE) {
             playbackControllerProvider()?.stopAndClearForAccountChange()
         }
-        // 必须在 removeAccount 前调用 logout，保证请求仍携带即将失效的账户凭据且不误注销回落账户
-        runCatching { authRepository.logout().first() }
-        val nextUid = userPreferences.removeAccount(activeUid)
-        clearNeteaseCacheScopes(activeUid, nextUid)
-
-        val nextAccount = if (nextUid != null) {
-            userPreferences.storedAccounts.first().firstOrNull { it.uid == nextUid }
-        } else {
-            null
+        clearNeteaseCacheScopes(expired.uid, nextAccount?.uid.takeIf { wasActive })
+        if (wasActive) {
+            AccountEvents.notifySwitched(
+                previousUid = expired.uid,
+                currentUid = nextAccount?.uid,
+                reason = AccountSwitchReason.EXPIRED
+            )
+            AccountEvents.notifyPlatformSwitched(
+                platform = MusicPlatform.NETEASE,
+                previousAccountId = expired.accountId,
+                currentAccountId = nextAccount?.accountId,
+                reason = AccountSwitchReason.EXPIRED
+            )
         }
-        val nextProfile = nextAccount?.toUserProfile()
-        AccountEvents.notifySwitched(
-            previousUid = activeUid,
-            currentUid = nextProfile?.uid,
-            reason = AccountSwitchReason.EXPIRED
-        )
-        AccountEvents.notifyPlatformSwitched(
-            platform = MusicPlatform.NETEASE,
-            previousAccountId = AccountId.netease(activeUid),
-            currentAccountId = nextProfile?.uid?.let { AccountId.netease(it) },
-            reason = AccountSwitchReason.EXPIRED
-        )
         _expiredNotices.tryEmit(
             ExpiredAccountNotice(
-                expiredProfile = expiredProfile,
-                nextProfile = nextProfile
+                expiredProfile = expired.toUserProfile(),
+                nextProfile = nextAccount?.toUserProfile(),
+                wasActive = wasActive
             )
         )
-        if (expiredAccount != null) {
-            _platformExpiredNotices.tryEmit(
-                PlatformExpiredAccountNotice(
-                    platform = MusicPlatform.NETEASE,
-                    expiredAccount = expiredAccount,
-                    nextAccount = nextAccount
-                )
+        _platformExpiredNotices.tryEmit(
+            PlatformExpiredAccountNotice(
+                platform = MusicPlatform.NETEASE,
+                expiredAccount = expired,
+                nextAccount = nextAccount,
+                wasActive = wasActive
             )
-        }
+        )
         onExpired()
-        return nextProfile
+        runCatching { authRepository.logout(expired.cookies).first() }
     }
 
-    private suspend fun refreshIfDue() {
-        if (nowMs() - userPreferences.lastLoginRefreshAt.first() < REFRESH_INTERVAL_MS) return
-        authRepository.refreshLogin().first()
+    private suspend fun refreshIfDue(account: StoredAccount) {
+        if (nowMs() - account.lastLoginRefreshAt < REFRESH_INTERVAL_MS) return
+        authRepository.refreshLogin(account.cookies).first()
             .onSuccess { headers ->
-                val merged = mergeCookies(userPreferences.cookies.first(), headers)
-                // 刷新响应异常时不覆盖现有会话
-                if (merged.contains("$SESSION_COOKIE=")) {
-                    userPreferences.saveCookies(merged)
-                    userPreferences.saveLastLoginRefreshAt(nowMs())
+                userPreferences.updateAccount(account) {
+                    val merged = mergeCookies(it.cookies, headers)
+                    // 刷新响应异常时不覆盖现有会话
+                    if (merged.contains("$SESSION_COOKIE=")) {
+                        it.copy(cookies = merged, lastLoginRefreshAt = nowMs())
+                    } else {
+                        it
+                    }
                 }
             }
             .onFailure { AppLogger.w(TAG, "登录续期失败", it) }

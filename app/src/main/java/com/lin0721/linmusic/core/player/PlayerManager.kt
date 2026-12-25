@@ -44,6 +44,7 @@ import com.lin0721.linmusic.core.model.PlaybackSourceKind
 import com.lin0721.linmusic.core.model.StreamAudioInfo
 import com.lin0721.linmusic.core.decrypt.EncryptedAudioDecryptor
 import com.lin0721.linmusic.core.decrypt.UnavailableAudioDecryptor
+import com.lin0721.linmusic.core.player.decrypt.DecryptComponentManager
 import com.lin0721.linmusic.core.player.decrypt.EncryptedStreamRegistry
 import com.lin0721.linmusic.core.player.decrypt.encryptedStreamCacheKey
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentManager
@@ -63,6 +64,7 @@ import com.lin0721.linmusic.core.network.OnlineStateProvider
 import com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRouter
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
 import com.lin0721.linmusic.core.player.data.SongPlaybackInfo
+import com.lin0721.linmusic.core.player.data.getPlaybackInfo
 import com.lin0721.linmusic.core.player.PodcastSpeedPolicy
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.feature.podcast.data.PodcastProgressPreferences
@@ -127,6 +129,25 @@ data class FfmpegInstallPrompt(
     val codecLabel: String
 )
 
+// 播放 QQ 歌曲但解密组件未安装时弹窗自动下载的上下文
+data class DecryptInstallPrompt(
+    val index: Int,
+    val startPosition: Long,
+    val maxQualityCap: UnifiedAudioQuality?,
+    val mediaId: String
+)
+
+internal fun shouldPromptDecryptComponentDownload(
+    platform: MusicPlatform,
+    isDecryptorAvailable: Boolean,
+    isDlnaCasting: Boolean,
+    isPromptSuppressed: Boolean
+): Boolean =
+    platform == MusicPlatform.QQ &&
+        !isDecryptorAvailable &&
+        !isDlnaCasting &&
+        !isPromptSuppressed
+
 // 播放门面：对外暴露播放状态与控制入口，队列、控制器、进度、持久化等职责交由协作者承担
 class PlayerManager(
     private val context: Context,
@@ -147,7 +168,8 @@ class PlayerManager(
     private val podcastProgressPreferences: PodcastProgressPreferences? = null,
     private val encryptedStreamRegistry: EncryptedStreamRegistry = EncryptedStreamRegistry(),
     private val encryptedAudioDecryptor: EncryptedAudioDecryptor = UnavailableAudioDecryptor,
-    private val platformEnablement: PlatformEnablement = PlatformEnablement(settingsPreferences)
+    private val platformEnablement: PlatformEnablement = PlatformEnablement(settingsPreferences),
+    private val decryptComponentManager: DecryptComponentManager? = null
 ) : Player.Listener, PlaybackController {
 
     companion object {
@@ -205,6 +227,9 @@ class PlayerManager(
 
     private val _ffmpegInstallPrompt = MutableStateFlow<FfmpegInstallPrompt?>(null)
     val ffmpegInstallPrompt: StateFlow<FfmpegInstallPrompt?> = _ffmpegInstallPrompt.asStateFlow()
+
+    private val _decryptInstallPrompt = MutableStateFlow<DecryptInstallPrompt?>(null)
+    val decryptInstallPrompt: StateFlow<DecryptInstallPrompt?> = _decryptInstallPrompt.asStateFlow()
 
     // 服务端本地 ExoPlayer 报错时先缓存底层 Format MIME（MediaController IPC 会丢失 ExoPlaybackException 字段）
     @Volatile
@@ -891,6 +916,7 @@ class PlayerManager(
         previousDeclaredQualityLevel = null
         _playbackQuality.value = null
         _ffmpegInstallPrompt.value = null
+        _decryptInstallPrompt.value = null
         lastRendererErrorMime = null
         unplayableAudioHandledMediaId = null
 
@@ -1237,6 +1263,8 @@ class PlayerManager(
             )
         }
         controllerHolder.disconnect()
+        // 主动断开不触发断线回调，补上状态清理，进程存活时重开才会重新取链
+        onControllerDisconnected()
     }
 
     // 清空播放队列中除当前播放歌曲外的其他歌曲，重置播放状态并同步本地持久化状态
@@ -1323,6 +1351,7 @@ class PlayerManager(
         previousDeclaredQualityLevel = null
         _playbackQuality.value = null
         _ffmpegInstallPrompt.value = null
+        _decryptInstallPrompt.value = null
         lastRendererErrorMime = null
         unplayableAudioHandledMediaId = null
 
@@ -1420,6 +1449,7 @@ class PlayerManager(
         roaming.cancel()
         networkGuard.cancelRecoveryWait()
         _ffmpegInstallPrompt.value = null
+        _decryptInstallPrompt.value = null
         lastRendererErrorMime = null
         unplayableAudioHandledMediaId = null
         pendingStartPosition = startPosition
@@ -1541,6 +1571,22 @@ class PlayerManager(
                     )
                     return@launch
                 }
+                val allowEncrypted = activeDlnaSession() == null
+                if (shouldPromptDecryptComponentDownload(
+                        platform = item.effectivePlatform,
+                        isDecryptorAvailable = encryptedAudioDecryptor.isAvailable,
+                        isDlnaCasting = !allowEncrypted,
+                        isPromptSuppressed = settingsPreferences.decryptComponentPromptSuppressed.first()
+                    )
+                ) {
+                    showDecryptInstallPrompt(
+                        index = index,
+                        startPosition = startPosition,
+                        maxQualityCap = maxQualityCap,
+                        mediaId = item.songId.toString()
+                    )
+                    return@launch
+                }
                 if (prefetchedUrl != null && maxQualityCap == null) {
                     val mediaItem = item.toMediaItem(prefetchedUrl, playbackQueue.playContext.value)
                     setDeclaredQualityLevel(mediaItem.mediaId, prefetchedLevel)
@@ -1564,18 +1610,14 @@ class PlayerManager(
                 if (playWhenReady && !autoTransition && _currentTrack.value?.mediaId?.toLongOrNull() != item.songId) {
                     pauseOutgoingWhilePending()
                 }
-                val qualityCode = if (isWifiConnected()) {
-                    settingsPreferences.wifiQuality.first()
-                } else {
-                    settingsPreferences.mobileQuality.first()
-                }
+                val qualityCode = preferredQualityCodeFor(item.effectivePlatform)
                 val configuredQuality = UnifiedAudioQuality.fromNeteaseCode(qualityCode) ?: UnifiedAudioQuality.EXHIGH
                 val preferredQuality = DlnaPlaybackPolicy.applyQualityCap(configuredQuality, maxQualityCap)
                 val officialResult = platformPlaybackRouter.resolvePlayback(
                     item.effectiveTrackId,
                     preferredQuality,
                     // 投屏设备拿不到本地解密地址，只取明文
-                    buildPlaybackTrackMeta(item, allowEncrypted = activeDlnaSession() == null)
+                    buildPlaybackTrackMeta(item, allowEncrypted = allowEncrypted)
                 )
                 when (
                     val decision = decideOfficialRouteOutcome(
@@ -1586,30 +1628,16 @@ class PlayerManager(
                     )
                 ) {
                     is OfficialRouteDecision.PlayOfficial -> {
-                        val officialInfo = decision.info
-                        val mediaItem = buildMediaItemForPlayback(item, officialInfo)
-                        if (mediaItem == null) {
-                            skipToNextOnError(index)
-                            return@launch
-                        }
-                        setDeclaredQualityLevel(mediaItem.mediaId, officialInfo.level)
-                        rememberTrackGain(item.effectiveTrackId, officialInfo)
-                        pendingSkipFromIndex = null
-                        publishPlaybackSource(item, PlaybackSourceKind.OFFICIAL)
-                        if (decision.isTrialFallback && playWhenReady) {
-                            Toast.makeText(context, AppI18n.current.player.core.fallbackFailedTrialOnlyToast, Toast.LENGTH_SHORT).show()
-                        }
-                        playOnActiveOutput(
-                            mediaItem = mediaItem,
-                            rawUri = mediaItem.localConfiguration?.uri?.toString() ?: officialInfo.url,
+                        playOfficialInfo(
                             item = item,
+                            officialInfo = decision.info,
+                            resolvedQuality = decision.resolvedQuality,
+                            isTrialFallback = decision.isTrialFallback,
                             index = index,
                             startPosition = startPosition,
                             playWhenReady = playWhenReady,
                             autoTransition = autoTransition,
                             fadeInMs = fadeInMs,
-                            isLocalOrDownloaded = false,
-                            resolvedQuality = decision.resolvedQuality,
                             maxQualityCap = maxQualityCap
                         )
                     }
@@ -1734,22 +1762,14 @@ class PlayerManager(
             }
 
             val qualityOverride = if (maxQualityCap != null) {
-                val configuredCode = if (isWifiConnected()) {
-                    settingsPreferences.wifiQuality.first()
-                } else {
-                    settingsPreferences.mobileQuality.first()
-                }
+                val configuredCode = preferredQualityCodeFor(item.effectivePlatform)
                 val configured = UnifiedAudioQuality.fromNeteaseCode(configuredCode) ?: UnifiedAudioQuality.EXHIGH
                 DlnaPlaybackPolicy.applyQualityCap(configured, maxQualityCap).neteaseCode
             } else {
                 null
             }
 
-            repository.getSongPlaybackInfo(
-                songId = item.playbackUrlSongId,
-                qualityOverride = qualityOverride,
-                expectedDurationMs = item.durationMs
-            ).collect { result ->
+            repository.getPlaybackInfo(item, qualityOverride).collect { result ->
                 result.onSuccess { info ->
                     val mediaItem = buildMediaItemForPlayback(item, info)
                     if (mediaItem == null) {
@@ -1781,7 +1801,17 @@ class PlayerManager(
                     if (throwable is AppError.NetworkError) {
                         handleNetworkFailure(index, startPosition, networkRetryAttempt, playWhenReady, autoTransition)
                     } else {
-                        skipToNextOnError(index, reason = (throwable as? AppError.BizError)?.rawMsg)
+                        // 业务码成功但地址为空，即无版权或需要会员
+                        val noUrl = throwable is AppError.BizError && throwable.code == 200
+                        skipToNextOnError(
+                            index,
+                            reason = (throwable as? AppError.BizError)?.rawMsg,
+                            skipMessage = when {
+                                item.cloudFileId != null -> AppI18n.current.player.core.cannotGetSongUrlError
+                                noUrl -> AppI18n.current.player.core.trackCopyrightOrVipSkippedToast(item.title)
+                                else -> null
+                            }
+                        )
                     }
                 }
             }
@@ -2026,6 +2056,13 @@ class PlayerManager(
         return true
     }
 
+    private suspend fun preferredQualityCodeFor(platform: MusicPlatform): String =
+        if (isWifiConnected()) {
+            settingsPreferences.wifiQuality(platform).first()
+        } else {
+            settingsPreferences.mobileQuality(platform).first()
+        }
+
     private fun isWifiConnected(): Boolean = runCatching {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val network = cm?.activeNetwork ?: return false
@@ -2054,11 +2091,7 @@ class PlayerManager(
             val isDownloaded = downloadPreferences.findVerifiedRecord(item.songId) != null
             if (isDownloaded) return@launch
 
-            val quality = if (isWifiConnected()) {
-                settingsPreferences.wifiQuality.first()
-            } else {
-                settingsPreferences.mobileQuality.first()
-            }
+            val quality = preferredQualityCodeFor(item.effectivePlatform)
 
             // 队列项不含专辑信息，入队前补查详情；失败则按无专辑保存
             val detail = repository.getSongDetail(item.songId).first().getOrNull()
@@ -2108,11 +2141,7 @@ class PlayerManager(
         prefetchJob = scope.launch {
             if (platformPlaybackRouter != null && platformEnablement.routesToRepository(nextItem.effectivePlatform)) {
                 if (localRecordOf(nextItem) != null) return@launch
-                val qualityCode = if (isWifiConnected()) {
-                    settingsPreferences.wifiQuality.first()
-                } else {
-                    settingsPreferences.mobileQuality.first()
-                }
+                val qualityCode = preferredQualityCodeFor(nextItem.effectivePlatform)
                 val preferredQuality = UnifiedAudioQuality.fromNeteaseCode(qualityCode) ?: UnifiedAudioQuality.EXHIGH
                 val officialInfo = platformPlaybackRouter.resolvePlayback(
                     nextItem.effectiveTrackId,
@@ -2148,11 +2177,7 @@ class PlayerManager(
             }
             // 下一首已下载时跳过网络预取
             if (localRecordOf(nextItem) != null) return@launch
-            repository.getSongPlaybackInfo(
-                songId = nextItem.playbackUrlSongId,
-                qualityOverride = null,
-                expectedDurationMs = nextItem.durationMs
-            ).collect { result ->
+            repository.getPlaybackInfo(nextItem).collect { result ->
                 result.onSuccess { info ->
                     // 退回试听的结果不缓存，真正切歌时重新取链并提示
                     if (info.trialFallback || info.encrypted) return@onSuccess
@@ -2660,7 +2685,8 @@ class PlayerManager(
     private fun skipToNextOnError(
         failedIndex: Int,
         giveUpMessage: String = AppI18n.current.player.core.cannotGetSongUrlError,
-        reason: String? = null
+        reason: String? = null,
+        skipMessage: String? = null
     ) {
         consecutiveErrors++
         if (consecutiveErrors >= 3 || playbackQueue.size <= 1) {
@@ -2676,6 +2702,7 @@ class PlayerManager(
             }
             return
         }
+        skipMessage?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
         fetchUrlAndPlay(playbackQueue.nextIndexFrom(failedIndex))
     }
 
@@ -2924,18 +2951,80 @@ class PlayerManager(
         handleDecodeFailure(error.errorCode, failedMime, currentMediaId)
     }
 
+    private suspend fun playOfficialInfo(
+        item: QueueItem,
+        officialInfo: SongPlaybackInfo,
+        resolvedQuality: UnifiedAudioQuality?,
+        isTrialFallback: Boolean,
+        index: Int,
+        startPosition: Long,
+        playWhenReady: Boolean,
+        autoTransition: Boolean,
+        fadeInMs: Long,
+        maxQualityCap: UnifiedAudioQuality?
+    ) {
+        val mediaItem = buildMediaItemForPlayback(item, officialInfo)
+        if (mediaItem == null) {
+            skipToNextOnError(index)
+            return
+        }
+        setDeclaredQualityLevel(mediaItem.mediaId, officialInfo.level)
+        rememberTrackGain(item.effectiveTrackId, officialInfo)
+        pendingSkipFromIndex = null
+        publishPlaybackSource(item, PlaybackSourceKind.OFFICIAL)
+        if (isTrialFallback && playWhenReady) {
+            Toast.makeText(context, AppI18n.current.player.core.fallbackFailedTrialOnlyToast, Toast.LENGTH_SHORT).show()
+        }
+        playOnActiveOutput(
+            mediaItem = mediaItem,
+            rawUri = mediaItem.localConfiguration?.uri?.toString() ?: officialInfo.url,
+            item = item,
+            index = index,
+            startPosition = startPosition,
+            playWhenReady = playWhenReady,
+            autoTransition = autoTransition,
+            fadeInMs = fadeInMs,
+            isLocalOrDownloaded = false,
+            resolvedQuality = resolvedQuality,
+            maxQualityCap = maxQualityCap
+        )
+    }
+
+    private fun pauseForInstallPrompt() {
+        _playWhenReady.value = false
+        _isPlaying.value = false
+        pausedForPendingPlay = false
+        pendingSkipFromIndex = null
+        clearPendingTrack(restorePlayWhenReady = false)
+        controllerHolder.pause()
+        MelodiaPlaybackService.stopPendingForeground(context)
+    }
+
+    private fun showDecryptInstallPrompt(
+        index: Int,
+        startPosition: Long,
+        maxQualityCap: UnifiedAudioQuality?,
+        mediaId: String
+    ) {
+        AppLogger.i(TAG, "播放 QQ 歌曲且解密组件未安装，准备自动下载 mediaId=$mediaId")
+        pauseForInstallPrompt()
+        _decryptInstallPrompt.value = DecryptInstallPrompt(
+            index = index,
+            startPosition = startPosition,
+            maxQualityCap = maxQualityCap,
+            mediaId = mediaId
+        )
+        if (decryptComponentManager != null && decryptComponentManager.catalogInfo.value.remoteSizeBytes == null) {
+            scope.launch { decryptComponentManager.refreshCatalog() }
+        }
+    }
+
     // 组件未装且格式可由 ffmpeg 解时暂停并弹窗引导下载，其余提示后跳下一首
     private fun handleDecodeFailure(errorCode: Int, failedMime: String?, currentMediaId: String?) {
         when (val action = classifyPlaybackErrorForFfmpeg(errorCode, failedMime, ffmpegComponentManager.isInstalled)) {
             is PlaybackErrorAction.PromptFfmpegInstall -> {
                 AppLogger.i(TAG, "检测到可由 ffmpeg 解码的格式，提示安装组件 mime=${action.mimeType}")
-                _playWhenReady.value = false
-                _isPlaying.value = false
-                pausedForPendingPlay = false
-                pendingSkipFromIndex = null
-                clearPendingTrack(restorePlayWhenReady = false)
-                controllerHolder.pause()
-                MelodiaPlaybackService.stopPendingForeground(context)
+                pauseForInstallPrompt()
                 _ffmpegInstallPrompt.value = FfmpegInstallPrompt(
                     failedIndex = playbackQueue.currentIndex.value,
                     errorCode = errorCode,
@@ -2988,6 +3077,46 @@ class PlayerManager(
         val index = prompt.failedIndex.takeIf { it in 0 until playbackQueue.size }
             ?: playbackQueue.currentIndex.value
         skipToNextOnError(index, playerErrorMessage(prompt.errorCode))
+    }
+
+    // 解密组件安装完成后重新取链播放，以启用加密档位
+    fun replayAfterDecryptInstall() {
+        // 下载期间已切歌时弹窗已关闭，不再重播
+        val prompt = _decryptInstallPrompt.value ?: return
+        _decryptInstallPrompt.value = null
+        decryptComponentManager?.restoreLocalStateIfIdle()
+        consecutiveErrors = 0
+        val targetIndex = prompt.index
+            .takeIf { it in 0 until playbackQueue.size }
+            ?: playbackQueue.currentIndex.value
+        if (targetIndex in 0 until playbackQueue.size) {
+            fetchUrlAndPlay(
+                index = targetIndex,
+                startPosition = prompt.startPosition,
+                playWhenReady = true,
+                maxQualityCap = prompt.maxQualityCap
+            )
+        }
+    }
+
+    // 取消自动下载后写入不再提示，再按正常流程取链播放当前曲目
+    fun dismissDecryptInstallPrompt() {
+        val prompt = _decryptInstallPrompt.value ?: return
+        _decryptInstallPrompt.value = null
+        decryptComponentManager?.restoreLocalStateIfIdle()
+        val targetIndex = prompt.index.takeIf { it in 0 until playbackQueue.size }
+            ?: playbackQueue.currentIndex.value
+        scope.launch {
+            settingsPreferences.setDecryptComponentPromptSuppressed(true)
+            if (targetIndex in 0 until playbackQueue.size) {
+                fetchUrlAndPlay(
+                    index = targetIndex,
+                    startPosition = prompt.startPosition,
+                    playWhenReady = true,
+                    maxQualityCap = prompt.maxQualityCap
+                )
+            }
+        }
     }
 
     private fun isCurrentTrackCloudOrLocal(): Boolean {

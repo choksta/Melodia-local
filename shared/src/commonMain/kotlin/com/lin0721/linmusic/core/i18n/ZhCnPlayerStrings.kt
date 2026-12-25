@@ -60,6 +60,7 @@ internal val ZhCnPlayerStrings: PlayerStrings = object : PlayerStrings {
         override val noPlayableSourceForPlatform = "当前平台暂无可用播放源"
         override val offlineNoCachedSongsToast = "离线状态下没有可播放的已缓存歌曲"
         override val cannotGetSongUrlError = "无法获取该歌曲的播放链接"
+        override fun trackCopyrightOrVipSkippedToast(title: String) = "《$title》暂无版权或需要会员，已跳过"
         override val loginNeteaseFirstToast = "请先登录网易云账号"
         override val heartModeNeteaseOnlyToast = "仅网易云歌曲支持心动模式"
         override val heartModeEnabledToast = "已开启心动模式"

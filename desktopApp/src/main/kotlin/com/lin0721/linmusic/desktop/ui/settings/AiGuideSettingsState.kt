@@ -216,7 +216,7 @@ internal class AiGuideSettingsState internal constructor(
 
         val missing = when {
             effectiveUrl.isBlank() -> AiGuideConfigField.BASE_URL
-            trimmedKey.isBlank() -> AiGuideConfigField.API_KEY
+            provider.requiresApiKey && trimmedKey.isBlank() -> AiGuideConfigField.API_KEY
             else -> null
         }
         if (missing != null) {

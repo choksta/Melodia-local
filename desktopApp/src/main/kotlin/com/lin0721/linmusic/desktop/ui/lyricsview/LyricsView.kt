@@ -224,7 +224,15 @@ fun LyricsViewOverlay(
         // 详情属于当前曲目时才可跳转，切歌瞬间的旧详情不能指向上一首的专辑
         val ownDetail = detail.songDetail?.takeIf { it.id == track.songId }
         val album = ownDetail?.al?.takeIf { it.id > 0 && it.name.isNotBlank() }
-        val artists = if (ownDetail != null) detail.artists.map { Artist(id = it.artistId, name = it.artistName) } else emptyList()
+        // QQ 曲目没有网易云详情，歌手与专辑改用规范 id 跳转
+        val ownsEntities = detail.songId == track.songId
+        val albumEntityId = detail.albumEntityId?.takeIf { ownsEntities }
+        val artistEntityIds = if (ownsEntities) detail.artistEntityIds else emptyMap()
+        val artists = if (ownDetail != null || artistEntityIds.isNotEmpty()) {
+            detail.artists.map { Artist(id = it.artistId, name = it.artistName) }
+        } else {
+            emptyList()
+        }
         val (settings, actions) = rememberLyricsViewSettings(settingsPreferences, desktopPreferences)
         val pluginSpec = LocalPlayerLayouts.current[PlayerLayoutArea.DESKTOP_LYRICS_VIEW]
         val plugin = pluginSpec?.let { LyricsPlugin(it, rememberPlaybackParts(controller, playerViewModel)) }
@@ -258,6 +266,8 @@ fun LyricsViewOverlay(
             pointerInWindow = state.pointerInWindow,
             album = album,
             artists = artists,
+            albumEntityId = albumEntityId,
+            artistEntityIds = artistEntityIds,
             volume = volume,
             lastAudibleVolume = lastAudibleVolume,
             onVolumeChange = { desktopController?.setVolume(it) },
@@ -305,6 +315,8 @@ private fun LyricsViewContent(
     pointerInWindow: Boolean,
     album: Album?,
     artists: List<Artist>,
+    albumEntityId: String?,
+    artistEntityIds: Map<Long, String>,
     onSeek: (Long) -> Unit,
     onToggleFullscreen: () -> Unit,
     onClose: () -> Unit,
@@ -531,6 +543,8 @@ private fun LyricsViewContent(
                                         track = shown.track,
                                         album = if (isCurrentPage) album else null,
                                         artists = if (isCurrentPage) artists else emptyList(),
+                                        albumEntityId = if (isCurrentPage) albumEntityId else null,
+                                        artistEntityIds = artistEntityIds,
                                         sourceDestination = if (isCurrentPage) sourceDestination else null,
                                         actionCount = if (showGuideButton) 5 else 4,
                                         onClose = onClose,
@@ -645,6 +659,8 @@ private fun HeaderTrackInfo(
     track: NowPlaying,
     album: Album?,
     artists: List<Artist>,
+    albumEntityId: String?,
+    artistEntityIds: Map<Long, String>,
     sourceDestination: QueueSourceDestination?,
     actionCount: Int,
     onClose: () -> Unit,
@@ -658,8 +674,9 @@ private fun HeaderTrackInfo(
         // 按钮顶对齐，与首行歌名垂直居中对齐；跳转后歌词界面收起，露出目标页
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Box(Modifier.height(HeaderButtonSize), contentAlignment = Alignment.CenterStart) {
-                TitleLink(track.title, album) {
-                    navigator.openAlbum(it.id, it.name)
+                TitleLink(track.title, enabled = album != null || albumEntityId != null) {
+                    if (albumEntityId != null) navigator.openPlaylistEntity(albumEntityId, track.title, true)
+                    else album?.let { navigator.openAlbum(it.id, it.name) }
                     onClose()
                 }
             }
@@ -667,10 +684,15 @@ private fun HeaderTrackInfo(
                 Text(track.artist, color = LocalImmersiveColors.current.content.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else {
                 Text(
-                    artistLinks(artists) { id, name ->
-                        navigator.openArtist(id, name)
-                        onClose()
-                    },
+                    artistLinks(
+                        artists = artists,
+                        onClick = { id, name ->
+                            val entityId = artistEntityIds[id]
+                            if (entityId != null) navigator.openArtistEntity(entityId, name) else navigator.openArtist(id, name)
+                            onClose()
+                        },
+                        clickableIds = artistEntityIds.keys
+                    ),
                     color = LocalImmersiveColors.current.content.copy(alpha = 0.7f),
                     fontSize = 13.sp,
                     maxLines = 1,
@@ -776,7 +798,7 @@ private fun HeaderActions(
 
 // 歌名：有所属专辑时可点跳转，悬停加下划线
 @Composable
-private fun TitleLink(title: String, album: Album?, onOpenAlbum: (Album) -> Unit) {
+private fun TitleLink(title: String, enabled: Boolean, onClick: () -> Unit) {
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
     Text(
@@ -786,10 +808,10 @@ private fun TitleLink(title: String, album: Album?, onOpenAlbum: (Album) -> Unit
         fontSize = 16.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        textDecoration = if (album != null && hovered) TextDecoration.Underline else TextDecoration.None,
-        modifier = if (album != null) {
+        textDecoration = if (enabled && hovered) TextDecoration.Underline else TextDecoration.None,
+        modifier = if (enabled) {
             Modifier.clip(RoundedCornerShape(4.dp)).hoverable(hoverSource).pointerHoverIcon(PointerIcon.Hand)
-                .clickable { onOpenAlbum(album) }
+                .clickable(onClick = onClick)
         } else {
             Modifier
         }

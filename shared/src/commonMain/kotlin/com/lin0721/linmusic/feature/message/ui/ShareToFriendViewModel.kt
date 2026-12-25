@@ -32,6 +32,7 @@ sealed interface ShareToFriendUiState {
         val query: String = "",
         val hasMoreFollows: Boolean = false,
         val isLoadingMoreFollows: Boolean = false,
+        val loadMoreError: String? = null,
         val sendingToUid: Long? = null
     ) : ShareToFriendUiState {
         val filteredRecentUsers: List<MessageUser>
@@ -139,7 +140,7 @@ class ShareToFriendViewModel(
     fun loadMoreFollows() {
         val current = _uiState.value as? ShareToFriendUiState.Ready ?: return
         if (!current.hasMoreFollows || current.isLoadingMoreFollows || selfUid <= 0L) return
-        _uiState.value = current.copy(isLoadingMoreFollows = true)
+        _uiState.value = current.copy(isLoadingMoreFollows = true, loadMoreError = null)
         viewModelScope.launch {
             profileRepository.getUserFollows(uid = selfUid, offset = followOffset, limit = SHARE_PAGE_SIZE).first()
                 .onSuccess { page ->
@@ -149,13 +150,16 @@ class ShareToFriendViewModel(
                     _uiState.value = latest.copy(
                         followUsers = (latest.followUsers + added).distinctBy { it.uid },
                         hasMoreFollows = page.hasMore && added.isNotEmpty(),
-                        isLoadingMoreFollows = false
+                        isLoadingMoreFollows = false,
+                        loadMoreError = null
                     )
                 }
                 .onFailure { failure ->
                     val latest = _uiState.value as? ShareToFriendUiState.Ready ?: return@onFailure
-                    _uiState.value = latest.copy(isLoadingMoreFollows = false)
-                    _toastEvent.emit(failure.toUserMessage(resourceProvider))
+                    _uiState.value = latest.copy(
+                        isLoadingMoreFollows = false,
+                        loadMoreError = failure.toUserMessage(resourceProvider)
+                    )
                 }
         }
     }

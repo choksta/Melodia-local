@@ -129,10 +129,14 @@ class MultiPlatformAccountSwitcherAndSessionTest {
         )
         prefs.upsertPlatformAccount(netease, activate = true)
         prefs.upsertPlatformAccount(kugou, activate = true)
+        val cache = MetadataCache(cacheDir) { 1L }
+        cache.write("list", String.serializer(), "netease")
+        cache.write("list", String.serializer(), "kugou", scope = kugou.accountId.canonical)
         val provider = RecordingKugouAuthProvider()
         val switcher = AccountSwitcher(
             userPreferences = prefs,
             authRepository = FakeAuthRepository(prefs),
+            metadataCache = cache,
             playbackControllerProvider = { RecordingPlaybackController() },
             platformSessionRegistry = PlatformSessionRegistry(listOf(provider))
         )
@@ -146,6 +150,8 @@ class MultiPlatformAccountSwitcherAndSessionTest {
         assertTrue(prefs.accountsOf(MusicPlatform.KUGOU).first().isEmpty())
         assertEquals(1L, prefs.activeUid.first())
         assertEquals(netease.accountId, prefs.currentAccountId.first())
+        assertEquals("netease", cache.read("list", String.serializer()))
+        assertNull(cache.read("list", String.serializer(), scope = kugou.accountId.canonical))
     }
 
     @Test
@@ -235,15 +241,7 @@ class MultiPlatformAccountSwitcherAndSessionTest {
             lastLoginRefreshAt = now
         )
         val kugouProvider = RecordingKugouAuthProvider().apply {
-            refreshResult = Result.success(
-                PlatformAuthResult(
-                    platform = MusicPlatform.KUGOU,
-                    accountId = kugou.accountId,
-                    nickname = "旧昵称",
-                    credentials = mapOf("token" to "fresh_tok"),
-                    account = refreshedKugou
-                )
-            )
+            refreshResult = Result.success(PlatformAuthResult(refreshedKugou))
             detailResult = Result.success(
                 PlatformUserDetail(
                     accountId = kugou.accountId,
@@ -269,6 +267,7 @@ class MultiPlatformAccountSwitcherAndSessionTest {
         assertNotNull(storedKugou)
         assertEquals("酷狗新昵称", storedKugou?.nickname)
         assertEquals("豪华 VIP", storedKugou?.vipLabel)
+        assertEquals(now, storedKugou?.lastLoginRefreshAt)
         assertEquals(1L, prefs.activeUid.first())
     }
 

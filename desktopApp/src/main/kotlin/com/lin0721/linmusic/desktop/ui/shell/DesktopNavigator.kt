@@ -42,8 +42,6 @@ class DesktopNavigator(
     val openPlatformLogin: (MusicPlatform) -> Unit = { platform ->
         if (platform == MusicPlatform.NETEASE) openLogin() else openKugouLogin()
     },
-    // 下载音质跟随播放音质设置
-    val downloadLevel: String,
     // 新建歌单对话框里隐私开关的初始值
     val defaultPlaylistPrivate: Boolean,
     // 指定下载音质，供需要先选音质的入口使用

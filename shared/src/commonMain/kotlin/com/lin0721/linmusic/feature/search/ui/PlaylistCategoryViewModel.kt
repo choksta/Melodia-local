@@ -6,11 +6,8 @@ import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.feature.search.data.SearchRepository
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -22,9 +19,6 @@ class PlaylistCategoryViewModel(
 
     private val _uiState = MutableStateFlow<PlaylistCategoryUiState>(PlaylistCategoryUiState.Loading)
     val uiState: StateFlow<PlaylistCategoryUiState> = _uiState.asStateFlow()
-
-    private val _toastEvent = MutableSharedFlow<String>()
-    val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
 
     private var currentCategory: String? = null
     private var cursor: Long = 0
@@ -55,7 +49,7 @@ class PlaylistCategoryViewModel(
 
         job?.cancel()
         job = viewModelScope.launch {
-            _uiState.value = current.copy(isLoadingMore = true)
+            _uiState.value = current.copy(isLoadingMore = true, loadMoreError = null)
             fetch(category, cursor = cursor, isLoadMore = true)
         }
     }
@@ -72,13 +66,15 @@ class PlaylistCategoryViewModel(
                 _uiState.value = if (merged.isEmpty()) {
                     PlaylistCategoryUiState.Empty
                 } else {
-                    PlaylistCategoryUiState.Success(merged, page.hasMore, total = page.total, isLoadingMore = false)
+                    PlaylistCategoryUiState.Success(merged, page.hasMore, total = page.total, isLoadingMore = false, loadMoreError = null)
                 }
             }.onFailure { error ->
                 val current = _uiState.value
                 if (isLoadMore && current is PlaylistCategoryUiState.Success) {
-                    _uiState.value = current.copy(isLoadingMore = false)
-                    _toastEvent.emit(error.toUserMessage(resourceProvider))
+                    _uiState.value = current.copy(
+                        isLoadingMore = false,
+                        loadMoreError = error.toUserMessage(resourceProvider)
+                    )
                 } else {
                     _uiState.value = PlaylistCategoryUiState.Error(error.toUserMessage(resourceProvider))
                 }

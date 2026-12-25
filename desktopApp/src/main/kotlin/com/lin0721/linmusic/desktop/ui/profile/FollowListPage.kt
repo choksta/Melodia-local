@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.feature.profile.domain.ProfileFollowUserItem
@@ -105,7 +106,7 @@ private fun FollowList(state: FollowListUiState.Success, viewModel: FollowListVi
                         if (navigator.isLoggedIn) viewModel.toggleFollow(user.uid) else navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
                     }
                 )
-                if (state.hasMore && !state.isLoadingMore && index >= state.users.size - LOAD_MORE_THRESHOLD) {
+                if (state.hasMore && !state.isLoadingMore && state.loadMoreError == null && index >= state.users.size - LOAD_MORE_THRESHOLD) {
                     LaunchedEffect(state.users.size) { viewModel.loadMore() }
                 }
             }
@@ -115,6 +116,9 @@ private fun FollowList(state: FollowListUiState.Success, viewModel: FollowListVi
                         CircularProgressIndicator(color = DesktopColors.Accent, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                     }
                 }
+            }
+            state.loadMoreError?.let { message ->
+                item(key = "load_more_error") { LoadMoreError(message, viewModel::loadMore) }
             }
         }
     }

@@ -116,20 +116,15 @@ class AiGuideRevealPacer {
     var documentId = 0
         private set
 
-    // 本篇是否在生成过程中展示过
-    var live = false
-        private set
-
     var frame = AiGuideRevealFrame(0, 0, emptyList(), settled = true)
         private set
 
-    fun submit(next: String, completed: Boolean, animate: Boolean, fromCache: Boolean = false): AiGuideRevealFrame {
+    fun submit(next: String, completed: Boolean, animate: Boolean): AiGuideRevealFrame {
         val first = !started
         val replaced = started && !next.startsWith(text)
         started = true
         if (first || replaced) {
             if (replaced) documentId++
-            live = !completed
             position = 0f
             visible = 0
             solid = 0
@@ -137,7 +132,6 @@ class AiGuideRevealPacer {
             batches.clear()
             lastNanos = null
         }
-        if (fromCache) live = false
         if (!completed || !this.completed) finishLeft = FINISH_SEC
         text = next
         this.completed = completed
@@ -208,46 +202,5 @@ class AiGuideRevealPacer {
         if (settled) lastNanos = null
         frame = AiGuideRevealFrame(visible, solid, fades, settled)
         return frame
-    }
-}
-
-private const val SCROLL_SMOOTH_SEC = 0.18f
-
-// 自动跟随：最新内容停在锚点处，用户往回滚即停止，滚回最新处恢复
-class AiGuideFollower(private var snapPending: Boolean) {
-    private var expected: Int? = null
-
-    var following = true
-        private set
-
-    // 返回本帧应滚动的距离，只向前滚
-    fun step(
-        value: Int,
-        maxValue: Int,
-        target: Int,
-        resumeRange: Int,
-        busy: Boolean,
-        deltaSec: Float,
-        snap: Boolean
-    ): Float {
-        val previous = expected
-        if (previous != null && value != previous) {
-            // 内容变短导致的回收不算用户操作
-            if (value < previous && value < maxValue) following = false
-            else if (value > previous && value >= target - resumeRange) following = true
-        }
-        expected = value
-        val distance = min(target, maxValue) - value
-        if (!following || busy || distance <= 0) return 0f
-        if (snap || snapPending) {
-            snapPending = false
-            return distance.toFloat()
-        }
-        val eased = distance * (1f - exp(-deltaSec / SCROLL_SMOOTH_SEC))
-        return min(max(eased, 1f), distance.toFloat())
-    }
-
-    fun onScrolled(value: Int) {
-        expected = value
     }
 }

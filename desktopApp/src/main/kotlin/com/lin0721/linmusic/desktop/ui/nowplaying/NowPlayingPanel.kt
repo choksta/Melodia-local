@@ -382,15 +382,23 @@ internal fun NowPlayingArtists(track: NowPlaying, playerViewModel: PlayerViewMod
         )
         return
     }
+    val artistEntityIds = detailState.artistEntityIds
     val artists = detailState.artists
-        .takeIf { detailState.songDetail?.id == track.songId }
+        .takeIf { detailState.songDetail?.id == track.songId || (artistEntityIds.isNotEmpty() && detailState.songId == track.songId) }
         ?.map { Artist(id = it.artistId, name = it.artistName) }
         .orEmpty()
     if (artists.isEmpty()) {
         Text(track.artist, color = DesktopColors.TextGray, fontSize = fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
     } else {
         Text(
-            artistLinks(artists, navigator.openArtist),
+            artistLinks(
+                artists = artists,
+                onClick = { id, name ->
+                    val entityId = artistEntityIds[id]
+                    if (entityId != null) navigator.openArtistEntity(entityId, name) else navigator.openArtist(id, name)
+                },
+                clickableIds = artistEntityIds.keys
+            ),
             color = DesktopColors.TextGray,
             fontSize = fontSize,
             maxLines = 1,

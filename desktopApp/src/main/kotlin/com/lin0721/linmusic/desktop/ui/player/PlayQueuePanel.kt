@@ -69,7 +69,9 @@ import com.lin0721.linmusic.core.player.resolveQueueSourceDestination
 import com.lin0721.linmusic.core.share.SongShareLink
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.theme.themedShadow
+import com.lin0721.linmusic.desktop.ui.track.DISABLED_ROW_ALPHA
 import com.lin0721.linmusic.desktop.ui.track.PlatformBadge
+import com.lin0721.linmusic.desktop.ui.track.rememberQueueItemUnavailable
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
 import com.lin0721.linmusic.desktop.ui.components.DesktopMenu
@@ -307,6 +309,7 @@ fun PlayQueuePanel(
                                 } else {
                                     null
                                 },
+                                checkAvailability = !isPodcastContext,
                                 onPlay = { controller.playAtIndex(index) },
                                 onPlayNext = {
                                     controller.addToPlayNext(listOf(item))
@@ -345,6 +348,7 @@ fun PlayQueuePanel(
                                 dragging = false,
                                 offsetY = 0f,
                                 podcastMetaText = podcastMetaText,
+                                checkAvailability = !isCurrentPodcast,
                                 onPlay = { controller.playAtIndex(currentIndex) },
                                 onPlayNext = {
                                     controller.addToPlayNext(listOf(currentItem))
@@ -380,6 +384,7 @@ fun PlayQueuePanel(
                                 } else {
                                     null
                                 },
+                                checkAvailability = !isPodcastContext,
                                 onPlay = { controller.playAtIndex(actualIndex) },
                                 onPlayNext = {
                                     controller.addToPlayNext(listOf(item))
@@ -530,6 +535,7 @@ private fun QueueRow(
     dragging: Boolean,
     offsetY: Float,
     podcastMetaText: String? = null,
+    checkAvailability: Boolean = true,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
     actions: TrackActions?,
@@ -550,6 +556,12 @@ private fun QueueRow(
     val density = LocalDensity.current
     var rowHeightPx by remember { mutableIntStateOf(0) }
     var contextMenuOffset by remember { mutableStateOf<DpOffset?>(null) }
+    val isUnavailable = checkAvailability && rememberQueueItemUnavailable(item)
+    val rowAlpha = when {
+        isUnavailable -> DISABLED_ROW_ALPHA
+        isPlayed -> 0.5f
+        else -> 1f
+    }
 
     Box(modifier = modifier) {
         Row(
@@ -583,7 +595,7 @@ private fun QueueRow(
                     }
                 }
                 .padding(horizontal = 4.dp, vertical = 6.dp)
-                .then(if (isPlayed) Modifier.alpha(0.5f) else Modifier),
+                .then(if (rowAlpha < 1f) Modifier.alpha(rowAlpha) else Modifier),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(DragHandleWidth, RowButtonSize), contentAlignment = Alignment.Center) {

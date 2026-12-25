@@ -41,6 +41,7 @@ fun FullPlayerSheets(
     coverUrl: String,
     sleepTimerRemaining: Long,
     activeQuality: String,
+    qualityPlatform: com.lin0721.linmusic.core.source.MusicPlatform = com.lin0721.linmusic.core.source.MusicPlatform.NETEASE,
     defaultDownloadQuality: String = "lossless",
     askDownloadQuality: Boolean = true,
     showMiniLyric: Boolean = true,
@@ -134,7 +135,7 @@ fun FullPlayerSheets(
     )
 
     if (showMoreOptionsSheet) {
-        val albumName = songState.songDetail?.al?.name ?: songState.songWiki?.album ?: S.player.core.unknownAlbum
+        val albumName = songState.resolvedAlbumName.ifBlank { S.player.core.unknownAlbum }
         val currentSongId = songState.songDetail?.id
         SongMoreOptionsSheet(
             title = title,
@@ -144,6 +145,7 @@ fun FullPlayerSheets(
             isLiked = songState.isLiked,
             sleepTimerRemaining = sleepTimerRemaining,
             currentQuality = activeQuality,
+            qualityPlatform = qualityPlatform,
             isLocalOnly = songState.isLocalOnly,
             isExternal = songState.isExternal,
             isCloudSong = isCloudSong,

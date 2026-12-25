@@ -146,8 +146,6 @@ class MelodiaIconsTest {
             MelodiaIcons.SidebarCollapse,
             MelodiaIcons.SidebarExpand,
             MelodiaIcons.At,
-            MelodiaIcons.Downloaded,
-            MelodiaIcons.DownloadedFuzzy,
             MelodiaIcons.Maximize,
             MelodiaIcons.RestoreWindow,
             MelodiaIcons.Replay15,
@@ -160,7 +158,15 @@ class MelodiaIconsTest {
 
     @Test
     fun fillIconsHaveFillOnly() {
-        listOf(MelodiaIcons.Play, MelodiaIcons.Pause, MelodiaIcons.SkipNext, MelodiaIcons.SkipPrevious, MelodiaIcons.CheckCircleFilled).forEach { icon ->
+        listOf(
+            MelodiaIcons.Play,
+            MelodiaIcons.Pause,
+            MelodiaIcons.SkipNext,
+            MelodiaIcons.SkipPrevious,
+            MelodiaIcons.CheckCircleFilled,
+            MelodiaIcons.Downloaded,
+            MelodiaIcons.DownloadedFuzzy
+        ).forEach { icon ->
             val paths = collectPaths(icon.root)
             assertTrue("${icon.name} should have paths", paths.isNotEmpty())
             paths.forEach { assertNull("${icon.name} should not stroke", it.stroke) }

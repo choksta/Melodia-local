@@ -269,8 +269,7 @@ class SearchStoresRefactorTest {
                 searchProviders = emptyList(),
                 songQualityCache = null,
                 platformSearchRouter = null,
-                enabledPlatforms = MutableStateFlow(setOf(MusicPlatform.NETEASE, MusicPlatform.KUGOU)),
-                onToast = {}
+                enabledPlatforms = MutableStateFlow(setOf(MusicPlatform.NETEASE, MusicPlatform.KUGOU))
             )
 
             store.submitSearch("晴天", MusicPlatform.NETEASE)
@@ -405,14 +404,16 @@ class SearchStoresRefactorTest {
         assertEquals(listOf("a3", "a2", "a1"), firstSuccess.tracks.take(3).map { it.id })
         assertTrue(firstSuccess.hasMore)
 
-        // loadMore 失败保留已有列表并弹 toast
+        // loadMore 失败保留已有列表并记录 loadMoreError，不弹 toast
         mode = "failMore"
         vm.loadMoreExternal(MusicPlatform.QQ)
         advanceUntilIdle()
         val afterFailMore = vm.externalResults.getValue(MusicPlatform.QQ).value as ExternalSearchUiState.Success
         assertEquals(28, afterFailMore.tracks.size)
+        assertTrue(afterFailMore.hasMore)
         assertFalse(afterFailMore.isLoadingMore)
-        assertEquals(listOf("分页网络超时"), toasts)
+        assertEquals("分页网络超时", afterFailMore.loadMoreError)
+        assertTrue(toasts.isEmpty())
 
         // CancellationException 不应写成 Error，且复位 isLoadingMore = false
         mode = "cancelMore"

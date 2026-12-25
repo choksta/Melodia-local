@@ -160,7 +160,7 @@ class MpvPlaybackControllerCacheTest {
         assertTrue(await(15_000) { cache.playableIds(listOf(1)).isNotEmpty() })
 
         // 换一档音质使精确命中失效，联网又失败，只能退回已有缓存
-        runBlocking { settings.saveWifiQuality("exhigh") }
+        runBlocking { settings.saveWifiQuality(com.lin0721.linmusic.core.source.MusicPlatform.NETEASE, "exhigh") }
         urlFails = true
         play(controller)
         assertTrue("联网失败时应退回缓存播放", await(5_000) { controller.currentPosition.value > 500L })

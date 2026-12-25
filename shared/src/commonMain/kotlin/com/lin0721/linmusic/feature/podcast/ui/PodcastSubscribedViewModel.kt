@@ -37,7 +37,8 @@ sealed interface PodcastSubscribedUiState {
         val sort: PodcastSubscribedSort = PodcastSubscribedSort.RECENT_UPDATE,
         val updatedRadioIds: Set<Long> = emptySet(),
         val hasMore: Boolean = false,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null
     ) : PodcastSubscribedUiState {
         // 稳定排序：最新一期时间相同的保持服务端顺序
         val sortedRadios: List<PodcastRadio>
@@ -79,7 +80,7 @@ class PodcastSubscribedViewModel(
         val current = _uiState.value as? PodcastSubscribedUiState.Success ?: return
         if (!current.hasMore || current.isLoadingMore) return
 
-        _uiState.value = current.copy(isLoadingMore = true)
+        _uiState.value = current.copy(isLoadingMore = true, loadMoreError = null)
         loadJob = viewModelScope.launch {
             val section = podcastRepository.getSubscribedRadios(offset = current.radios.size)
                 .awaitSection(resourceProvider)
@@ -92,11 +93,15 @@ class PodcastSubscribedViewModel(
                         radios = radios,
                         updatedRadioIds = updated,
                         hasMore = section.data.hasMore && section.data.items.isNotEmpty(),
-                        isLoadingMore = false
+                        isLoadingMore = false,
+                        loadMoreError = null
                     )
                 }
-                // 追加失败时停止翻页但保留已有内容
-                else -> _uiState.value = latest.copy(isLoadingMore = false, hasMore = false)
+                is PodcastSection.Error -> _uiState.value = latest.copy(
+                    isLoadingMore = false,
+                    loadMoreError = section.message
+                )
+                PodcastSection.Loading -> _uiState.value = latest.copy(isLoadingMore = false)
             }
         }
     }

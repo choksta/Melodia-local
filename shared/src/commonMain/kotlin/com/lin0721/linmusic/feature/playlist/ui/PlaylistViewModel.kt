@@ -1326,7 +1326,9 @@ class PlaylistViewModel(
         if (!current.hasMoreTracks || current.isLoadingMoreTracks) return
         val nextIds = current.pendingTrackIds.take(TRACK_PAGE_SIZE)
         val playlistId = current.playlist.id
-        _uiState.update { state -> if (state is PlaylistUiState.Success) state.copy(isLoadingMoreTracks = true) else state }
+        _uiState.update { state ->
+            if (state is PlaylistUiState.Success) state.copy(isLoadingMoreTracks = true, loadMoreTracksError = null) else state
+        }
         viewModelScope.launch {
             playlistRepository.loadMoreTracks(nextIds).collect { result ->
                 result.fold(
@@ -1334,14 +1336,20 @@ class PlaylistViewModel(
                         songQualityCache?.prefetch(newTracks)
                         _uiState.update { state ->
                             if (state is PlaylistUiState.Success && state.playlist.id == playlistId) {
-                                state.copy(isLoadingMoreTracks = false)
+                                state.copy(isLoadingMoreTracks = false, loadMoreTracksError = null)
                             } else state
                         }
                         contentStore.appendLoadedNeteaseTracks(playlistId, nextIds, newTracks)
                     },
                     onFailure = { e ->
-                        _uiState.update { state -> if (state is PlaylistUiState.Success) state.copy(isLoadingMoreTracks = false) else state }
-                        _toastEvent.emit(e.toUserMessage(resourceProvider))
+                        _uiState.update { state ->
+                            if (state is PlaylistUiState.Success && state.playlist.id == playlistId) {
+                                state.copy(
+                                    isLoadingMoreTracks = false,
+                                    loadMoreTracksError = e.toUserMessage(resourceProvider)
+                                )
+                            } else state
+                        }
                     }
                 )
             }
@@ -1382,7 +1390,8 @@ class PlaylistViewModel(
                         trackIds = state.playlist.trackIds.filter { it.id !in droppedIds }
                     ),
                     pendingTrackIds = pending,
-                    isLoadingMoreTracks = false
+                    isLoadingMoreTracks = false,
+                    loadMoreTracksError = null
                 )
             } else state
         }

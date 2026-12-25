@@ -9,7 +9,8 @@ sealed interface NewWorksUiState {
     data class Success(
         val releases: List<NewWorksRelease>,
         val hasMore: Boolean,
-        val isLoadingMore: Boolean
+        val isLoadingMore: Boolean,
+        val loadMoreError: String? = null
     ) : NewWorksUiState
 
     data class Error(val message: String) : NewWorksUiState

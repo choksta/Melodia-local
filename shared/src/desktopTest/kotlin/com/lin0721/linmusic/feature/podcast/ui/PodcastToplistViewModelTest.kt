@@ -72,9 +72,17 @@ class PodcastToplistViewModelTest {
     }
 
     @Test
-    fun `节目榜翻页失败时停止翻页并保留已有内容`() {
+    fun `节目榜翻页失败时保留hasMore与已有内容，重试成功后清空错误并追加`() {
+        var failNext = true
         repository.programToplist = { offset ->
-            if (offset == 0) page(true, testProgram(1)) else failure()
+            when {
+                offset == 0 -> page(true, testProgram(1))
+                failNext -> {
+                    failNext = false
+                    failure()
+                }
+                else -> page(false, testProgram(2))
+            }
         }
         val vm = viewModel()
         vm.loadIfNeeded()
@@ -83,8 +91,15 @@ class PodcastToplistViewModelTest {
         vm.loadMorePrograms()
 
         assertEquals(1, vm.state.value.programs.itemsOrEmpty().size)
-        assertEquals(false, vm.state.value.programsHasMore)
+        assertEquals(true, vm.state.value.programsHasMore)
         assertEquals(false, vm.state.value.isLoadingMorePrograms)
+        assertTrue(!vm.state.value.programsLoadMoreError.isNullOrBlank())
+
+        vm.loadMorePrograms()
+
+        assertEquals(listOf(1L, 2L), vm.state.value.programs.itemsOrEmpty().map { it.id })
+        assertEquals(false, vm.state.value.programsHasMore)
+        assertEquals(null, vm.state.value.programsLoadMoreError)
     }
 
     @Test

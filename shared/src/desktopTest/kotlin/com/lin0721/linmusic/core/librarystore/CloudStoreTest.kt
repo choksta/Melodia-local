@@ -359,4 +359,29 @@ class CloudStoreTest {
         waitUntil { (holder2.uiState.value as? PlatformCloudUiState.Success)?.takeIf { it.tracks.size == 2 && !it.isDeleting } }
         assertTrue(holder2.uiState.value is PlatformCloudUiState.Success)
     }
+
+    @Test
+    fun `云盘列表写入所属账号的缓存目录`() = runBlocking {
+        val kugouRepo = FakeKugouCloudRepo().apply {
+            pageHandler = { _, _ ->
+                Result.success(
+                    UnifiedCloudPage(MusicPlatform.KUGOU, listOf(kugouTrack("a")), UnifiedCloudQuota(1000L, 5000L, 1))
+                )
+            }
+        }
+        val store = CloudStore(
+            platformCloudRouter = PlatformCloudRouter(
+                mapOf(MusicPlatform.NETEASE to FakeKugouCloudRepo(), MusicPlatform.KUGOU to kugouRepo)
+            ),
+            metadataCache = testMetadataCache(dir) { 999L },
+            onlineState = FakeOnlineState(true),
+            diskWriteDebounceMs = 0L,
+            nowMs = { nowMs },
+            scope = storeScope
+        )
+        store.observe(CloudStoreKey(MusicPlatform.KUGOU, "kugou:k1"))
+
+        val file = waitUntil { dir.walkTopDown().firstOrNull { it.extension == "json" } }
+        assertEquals("kugou_k1", file.parentFile.name)
+    }
 }

@@ -13,10 +13,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -30,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,7 +51,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -73,6 +76,8 @@ import coil3.request.ImageRequest
 import com.lin0721.linmusic.core.download.DownloadPreferences
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.download.DownloadRecord
+import com.lin0721.linmusic.core.songavailability.SongAvailabilityCache
+import com.lin0721.linmusic.core.songavailability.rememberSongUnavailable
 import com.lin0721.linmusic.core.songquality.SongQualityCache
 import com.lin0721.linmusic.core.songquality.rememberSongQualityBadge
 import com.lin0721.linmusic.core.source.MusicPlatform
@@ -114,6 +119,10 @@ data class SongRowData(
     val maxBrLevel: String? = null,
     // 本地未匹配歌曲的推断音质等级
     val localQualityLevel: String? = null,
+    // 已知版权状态（privilege.st），非空时直接按 st < 0 判定且不补查
+    val privilegeSt: Int? = null,
+    // 为 false 时不做版权置灰也不发补查（本地、云盘、播客、插件等非网易线上版权音源）
+    val checkAvailability: Boolean = true,
     // 副标题行歌手名后的附加信息（如播客时长与播放进度）
     val subtitleSuffix: String? = null
 )
@@ -121,11 +130,13 @@ data class SongRowData(
 // 歌曲行 VIP 徽标开关，在应用根部统一收集，避免每行首帧按默认值闪现
 val LocalShowSongVipBadge = compositionLocalOf { true }
 
-// 离线不可播放的歌曲行置灰程度
-private const val DISABLED_ROW_ALPHA = 0.38f
+// 离线或无版权不可播放的歌曲行置灰程度
+internal const val DISABLED_ROW_ALPHA = 0.38f
 
-// 模糊匹配的已下载标记色
-private val FuzzyMatchedTint = Color(0xFF3B82F6)
+// 已下载角标：图标伸出封面右下角一点，封面在其周围挖出缺口
+private val DownloadBadgeIconSize = 16.dp
+private val DownloadBadgeOverhang = 3.dp
+private val DownloadBadgeGap = 1.dp
 
 // 多选复选框展开/收起时长，与多选浮层的进出动画一致
 private const val SELECTION_ANIM_MS = 250
@@ -196,6 +207,10 @@ fun SongRow(
         Modifier.clickable(enabled = enabled, onClick = onClick)
     }
 
+    val downloadPreferences: DownloadPreferences = koinInject()
+    val downloadRecord = rememberVerifiedDownloadRecord(downloadPreferences, data.id)
+    val rowAlpha = if (!enabled || rememberRowUnavailable(data, downloadRecord != null)) DISABLED_ROW_ALPHA else 1f
+
     SwipeToQueueContainer(
         enabled = enabled && selectionChecked == null && onSwipeToQueue != null,
         onSwipeToQueue = { onSwipeToQueue?.invoke() }
@@ -203,7 +218,7 @@ fun SongRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .alpha(if (enabled) 1f else DISABLED_ROW_ALPHA)
+                .alpha(rowAlpha)
                 .then(clickModifier)
                 .padding(horizontal = MelodiaSpacing.md, vertical = densityScaled(verticalPadding)),
             verticalAlignment = Alignment.CenterVertically
@@ -237,21 +252,37 @@ fun SongRow(
                 )
             }
 
-            SongRowCover(
-                coverUrl = data.coverUrl,
-                contentDescription = data.title,
-                modifier = Modifier.size(coverSize).clip(coverShape)
-            )
-            Spacer(Modifier.width(coverSpacing))
-
-            val downloadPreferences: DownloadPreferences = koinInject()
             val qualitySongId = data.qualitySongId?.takeIf { it > 0 && data.platform == null }
-            val downloadBadgeRecord = if (showDownloadBadge) rememberVerifiedDownloadRecord(downloadPreferences, data.id) else null
+            val downloadBadgeRecord = downloadRecord.takeIf { showDownloadBadge }
             val qualityDownloadRecord = when {
                 qualitySongId == null -> null
-                showDownloadBadge && qualitySongId == data.id -> downloadBadgeRecord
+                qualitySongId == data.id -> downloadRecord
                 else -> rememberVerifiedDownloadRecord(downloadPreferences, qualitySongId)
             }
+
+            Box {
+                SongRowCover(
+                    coverUrl = data.coverUrl,
+                    contentDescription = data.title,
+                    modifier = Modifier
+                        .size(coverSize)
+                        .then(if (downloadBadgeRecord != null) Modifier.downloadBadgeCutout() else Modifier)
+                        .clip(coverShape)
+                )
+                if (downloadBadgeRecord != null) {
+                    val fuzzy = downloadBadgeRecord.fuzzyMatched
+                    Icon(
+                        if (fuzzy) MelodiaIcons.DownloadedFuzzy else MelodiaIcons.Downloaded,
+                        contentDescription = if (fuzzy) S.coreUi.downloadedFuzzyDesc else S.coreUi.downloadedDesc,
+                        tint = if (fuzzy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = DownloadBadgeOverhang, y = DownloadBadgeOverhang)
+                            .size(DownloadBadgeIconSize)
+                    )
+                }
+            }
+            Spacer(Modifier.width(coverSpacing))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -273,22 +304,6 @@ fun SongRow(
                     if (showsPlatformBadge(data.platform)) {
                         Spacer(Modifier.width(6.dp))
                         PlatformSourceTag(data.platform)
-                    } else if (data.isVip && LocalShowSongVipBadge.current) {
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(3.dp))
-                                .border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary), RoundedCornerShape(3.dp))
-                                .padding(horizontal = MelodiaSpacing.xs, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = "VIP",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Bold,
-                                lineHeight = 10.sp
-                            )
-                        }
                     }
                 }
                 Spacer(Modifier.height(MelodiaSpacing.xxs))
@@ -301,6 +316,10 @@ fun SongRow(
                     localLevel = effectiveLocalLevel
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (data.isVip && !showsPlatformBadge(data.platform) && LocalShowSongVipBadge.current) {
+                        SongVipBadgeTag()
+                        Spacer(Modifier.width(MelodiaSpacing.xs))
+                    }
                     AnimatedSongQualityBadge(qualityBadge)
                     Text(
                         text = data.artist,
@@ -333,25 +352,38 @@ fun SongRow(
                 )
             }
 
-            if (downloadBadgeRecord != null) {
-                val fuzzy = downloadBadgeRecord.fuzzyMatched
-                Icon(
-                    if (fuzzy) MelodiaIcons.DownloadedFuzzy else MelodiaIcons.Downloaded,
-                    contentDescription = if (fuzzy) S.coreUi.downloadedFuzzyDesc else S.coreUi.downloadedDesc,
-                    tint = if (fuzzy) FuzzyMatchedTint else MelodiaColors.Success,
-                    modifier = Modifier
-                        .padding(start = MelodiaSpacing.xs)
-                        .size(16.dp)
-                )
-            }
-
             trailingSlot()
         }
     }
 }
 
+// 挖空而不是描底色边：换肤时页面背景透明，底色边会露出来
+private fun Modifier.downloadBadgeCutout(): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val iconRadius = DownloadBadgeIconSize.toPx() / 2
+        val inset = iconRadius - DownloadBadgeOverhang.toPx()
+        drawCircle(
+            color = Color.Black,
+            radius = iconRadius + DownloadBadgeGap.toPx(),
+            center = Offset(size.width - inset, size.height - inset),
+            blendMode = BlendMode.Clear
+        )
+    }
+
 @Composable
-private fun rememberVerifiedDownloadRecord(
+private fun rememberRowUnavailable(data: SongRowData, downloaded: Boolean): Boolean {
+    if (!data.checkAvailability) return false
+    return rememberSongUnavailable(
+        cache = koinInject<SongAvailabilityCache>(),
+        songId = data.qualitySongId.takeIf { data.platform == null },
+        knownSt = data.privilegeSt,
+        downloaded = downloaded
+    )
+}
+
+@Composable
+internal fun rememberVerifiedDownloadRecord(
     downloadPreferences: DownloadPreferences,
     songId: Long?
 ): DownloadRecord? {
@@ -499,6 +531,14 @@ fun DraggableSongRow(
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
 
+    val downloadPreferences: DownloadPreferences = koinInject()
+    val downloadRecord = rememberVerifiedDownloadRecord(downloadPreferences, data.id)
+    val rowAlpha = when {
+        rememberRowUnavailable(data, downloadRecord != null) -> DISABLED_ROW_ALPHA
+        isPlayed -> 0.5f
+        else -> 1f
+    }
+
     SwipeToQueueContainer(
         enabled = enabled && !isLifted && onSwipeToQueue != null,
         onSwipeToQueue = { onSwipeToQueue?.invoke() }
@@ -516,7 +556,7 @@ fun DraggableSongRow(
                 .background(bgColor)
                 .clickable(onClick = onClick)
                 .padding(start = 20.dp, end = MelodiaSpacing.sm, top = MelodiaSpacing.sm, bottom = MelodiaSpacing.sm)
-                .then(if (isPlayed) Modifier.alpha(0.5f) else Modifier),
+                .then(if (rowAlpha < 1f) Modifier.alpha(rowAlpha) else Modifier),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(modifier = Modifier.size(44.dp)) {
@@ -562,9 +602,12 @@ fun DraggableSongRow(
                     }
                 }
                 Spacer(Modifier.height(2.dp))
-                val downloadPreferences: DownloadPreferences = koinInject()
                 val qualitySongId = data.qualitySongId?.takeIf { it > 0 && data.platform == null }
-                val qualityDownloadRecord = rememberVerifiedDownloadRecord(downloadPreferences, qualitySongId)
+                val qualityDownloadRecord = if (qualitySongId == data.id) {
+                    downloadRecord
+                } else {
+                    rememberVerifiedDownloadRecord(downloadPreferences, qualitySongId)
+                }
                 val effectiveLocalLevel = if (data.platform == null) data.localQualityLevel else null
                 val qualityBadge = rememberSongQualityBadge(
                     cache = koinInject<SongQualityCache>(),

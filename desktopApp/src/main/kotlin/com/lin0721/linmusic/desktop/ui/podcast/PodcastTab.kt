@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.home.CardWidth
 import com.lin0721.linmusic.desktop.ui.home.HomeTabError
 import com.lin0721.linmusic.desktop.ui.home.HomeTabLoading
@@ -103,7 +104,7 @@ private fun LazyListScope.overviewSections(state: PodcastHomeState, actions: Pod
         is PodcastSection.Error -> item(key = "picks_error") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PodcastSectionHeader(S.podcast.todayPicksTitle)
-                PodcastInlineError(picks.message, actions.onRetryPicks)
+                LoadMoreError(picks.message, actions.onRetryPicks)
             }
         }
         is PodcastSection.Success -> if (picks.data.isNotEmpty()) {
@@ -127,7 +128,7 @@ private fun LazyListScope.overviewSections(state: PodcastHomeState, actions: Pod
     when (val groups = state.categoryGroups) {
         PodcastSection.Loading -> item(key = "groups_loading") { PodcastInlineLoading() }
         is PodcastSection.Error -> item(key = "groups_error") {
-            PodcastInlineError(groups.message, actions.onRetryCategoryGroups)
+            LoadMoreError(groups.message, actions.onRetryCategoryGroups)
         }
         is PodcastSection.Success -> groups.data.forEach { group ->
             item(key = "group_${group.categoryId}") {
@@ -144,7 +145,7 @@ private fun LazyListScope.overviewSections(state: PodcastHomeState, actions: Pod
     when (val toplist = state.toplistRadios) {
         PodcastSection.Loading -> item(key = "toplist_loading") { PodcastInlineLoading() }
         is PodcastSection.Error -> item(key = "toplist_error") {
-            PodcastInlineError(toplist.message, actions.onRetryToplist)
+            LoadMoreError(toplist.message, actions.onRetryToplist)
         }
         is PodcastSection.Success -> if (toplist.data.isNotEmpty()) {
             item(key = "toplist") {
@@ -165,7 +166,7 @@ private fun LazyListScope.subscribedShelf(state: PodcastHomeState, actions: Podc
         is PodcastSection.Error -> item(key = "subs_error") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PodcastSectionHeader(S.podcast.mySubscriptionsTitle)
-                PodcastInlineError(subscribed.message, actions.onRetrySubscribed)
+                LoadMoreError(subscribed.message, actions.onRetrySubscribed)
             }
         }
         is PodcastSection.Success -> if (subscribed.data.isNotEmpty()) {

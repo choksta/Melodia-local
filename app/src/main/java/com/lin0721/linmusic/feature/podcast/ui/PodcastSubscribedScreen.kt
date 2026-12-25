@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.EmptyState
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
 import com.lin0721.linmusic.core.ui.theme.rememberMelodiaGridColumns
 import com.lin0721.linmusic.feature.home.ui.ErrorContent
@@ -69,7 +70,7 @@ private fun SubscribedContent(
 ) {
     val columns = rememberMelodiaGridColumns(compact = 3, expandedPortrait = 5, expandedLandscape = 7)
     val listState = rememberLazyListState()
-    LoadMoreEffect(listState, enabled = state.hasMore && !state.isLoadingMore, onLoadMore = onLoadMore)
+    LoadMoreEffect(listState, enabled = state.hasMore && !state.isLoadingMore && state.loadMoreError == null, onLoadMore = onLoadMore)
 
     val p = S.podcast
     if (state.radios.isEmpty()) {
@@ -113,6 +114,9 @@ private fun SubscribedContent(
                     )
                 }
             }
+        }
+        state.loadMoreError?.let { message ->
+            item(key = "load_more_error") { LoadMoreError(message, onLoadMore) }
         }
     }
 }

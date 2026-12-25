@@ -129,7 +129,7 @@ internal object DesktopPluginPageUi : PluginPageUi {
                         al = Album(picUrl = track.cover)
                     )
                 }
-                TrackRow(index = index, track = row, isCurrent = false, onPlay = { onPlay(index) })
+                TrackRow(index = index, track = row, isCurrent = false, onPlay = { onPlay(index) }, checkAvailability = false)
             }
         }
     }

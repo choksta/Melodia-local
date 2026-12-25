@@ -91,7 +91,6 @@ class SearchResultsStore(
     private val songQualityCache: SongQualityCache?,
     private val platformSearchRouter: PlatformSearchRouter?,
     private val enabledPlatforms: StateFlow<Set<MusicPlatform>>,
-    private val onToast: suspend (String) -> Unit,
     private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
 
@@ -314,7 +313,7 @@ class SearchResultsStore(
         if (isLoadMore) {
             val curr = stateFlow.value
             if (curr !is ExternalSearchUiState.Success || curr.isLoadingMore || !curr.hasMore) return
-            stateFlow.value = curr.copy(isLoadingMore = true)
+            stateFlow.value = curr.copy(isLoadingMore = true, loadMoreError = null)
         }
 
         externalJobs[platform]?.cancel()
@@ -418,8 +417,10 @@ class SearchResultsStore(
                 if (sessionId != _searchSessionId.value) return@launch
                 val current = stateFlow.value
                 if (isLoadMore && current is ExternalSearchUiState.Success) {
-                    stateFlow.value = current.copy(isLoadingMore = false)
-                    onToast(e.toUserMessage(resourceProvider))
+                    stateFlow.value = current.copy(
+                        isLoadingMore = false,
+                        loadMoreError = e.toUserMessage(resourceProvider)
+                    )
                 } else {
                     stateFlow.value = ExternalSearchUiState.Error(e.toUserMessage(resourceProvider))
                 }
@@ -475,7 +476,7 @@ class SearchResultsStore(
         if (isLoadMore) {
             val current = stateFlow.value
             if (current !is SearchResultsUiState.Success || current.isLoadingMore || !current.hasMore) return
-            stateFlow.value = current.copy(isLoadingMore = true)
+            stateFlow.value = current.copy(isLoadingMore = true, loadMoreError = null)
         }
 
         neteaseJobs[type]?.cancel()
@@ -546,8 +547,10 @@ class SearchResultsStore(
                 }.onFailure { error ->
                     val current = stateFlow.value
                     if (isLoadMore && current is SearchResultsUiState.Success) {
-                        stateFlow.value = current.copy(isLoadingMore = false)
-                        onToast(error.toUserMessage(resourceProvider))
+                        stateFlow.value = current.copy(
+                            isLoadingMore = false,
+                            loadMoreError = error.toUserMessage(resourceProvider)
+                        )
                     } else {
                         stateFlow.value = SearchResultsUiState.Error(error.toUserMessage(resourceProvider))
                     }
@@ -563,8 +566,10 @@ class SearchResultsStore(
                 if (sessionId != _searchSessionId.value) return@launch
                 val current = stateFlow.value
                 if (isLoadMore && current is SearchResultsUiState.Success) {
-                    stateFlow.value = current.copy(isLoadingMore = false)
-                    onToast(e.toUserMessage(resourceProvider))
+                    stateFlow.value = current.copy(
+                        isLoadingMore = false,
+                        loadMoreError = e.toUserMessage(resourceProvider)
+                    )
                 } else {
                     stateFlow.value = SearchResultsUiState.Error(e.toUserMessage(resourceProvider))
                 }
@@ -591,7 +596,7 @@ class SearchResultsStore(
         if (isLoadMore) {
             val current = stateFlow.value
             if (current !is SearchResultsUiState.Success || current.isLoadingMore || !current.hasMore) return
-            stateFlow.value = current.copy(isLoadingMore = true)
+            stateFlow.value = current.copy(isLoadingMore = true, loadMoreError = null)
         }
 
         val jobs = platformJobs.getOrPut(platform) { mutableMapOf() }
@@ -683,8 +688,10 @@ class SearchResultsStore(
                 }.onFailure { error ->
                     val current = stateFlow.value
                     if (isLoadMore && current is SearchResultsUiState.Success) {
-                        stateFlow.value = current.copy(isLoadingMore = false)
-                        onToast(error.toUserMessage(resourceProvider))
+                        stateFlow.value = current.copy(
+                            isLoadingMore = false,
+                            loadMoreError = error.toUserMessage(resourceProvider)
+                        )
                     } else {
                         stateFlow.value = SearchResultsUiState.Error(error.toUserMessage(resourceProvider))
                     }
@@ -700,8 +707,10 @@ class SearchResultsStore(
                 if (sessionId != _searchSessionId.value) return@launch
                 val current = stateFlow.value
                 if (isLoadMore && current is SearchResultsUiState.Success) {
-                    stateFlow.value = current.copy(isLoadingMore = false)
-                    onToast(e.toUserMessage(resourceProvider))
+                    stateFlow.value = current.copy(
+                        isLoadingMore = false,
+                        loadMoreError = e.toUserMessage(resourceProvider)
+                    )
                 } else {
                     stateFlow.value = SearchResultsUiState.Error(e.toUserMessage(resourceProvider))
                 }

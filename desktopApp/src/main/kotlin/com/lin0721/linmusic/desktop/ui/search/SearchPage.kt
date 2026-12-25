@@ -59,6 +59,7 @@ import com.lin0721.linmusic.core.playlistexternal.toPlaylistTrack
 import com.lin0721.linmusic.core.source.ExternalTrack
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.podcast.PodcastProgramRow
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.track.TrackActions
@@ -422,7 +423,7 @@ private fun UnifiedResultsList(
                 derivedStateOf {
                     val layoutInfo = listState.layoutInfo
                     val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
-                    state.hasMore && !state.isLoadingMore &&
+                    state.hasMore && !state.isLoadingMore && state.loadMoreError == null &&
                         lastVisible >= layoutInfo.totalItemsCount - RESULT_LOAD_MORE_THRESHOLD
                 }
             }
@@ -445,6 +446,9 @@ private fun UnifiedResultsList(
                     }
                     if (state.isLoadingMore) {
                         item { Centered { CircularProgressIndicator(color = DesktopColors.Accent) } }
+                    }
+                    state.loadMoreError?.let { message ->
+                        item(key = "load_more_error") { LoadMoreError(message, onLoadMore) }
                     }
                 }
             }
@@ -479,7 +483,7 @@ private fun ExternalResultsContent(
                 derivedStateOf {
                     val layoutInfo = listState.layoutInfo
                     val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
-                    resultsState.hasMore && !resultsState.isLoadingMore &&
+                    resultsState.hasMore && !resultsState.isLoadingMore && resultsState.loadMoreError == null &&
                         lastVisible >= layoutInfo.totalItemsCount - RESULT_LOAD_MORE_THRESHOLD
                 }
             }
@@ -500,6 +504,9 @@ private fun ExternalResultsContent(
                     }
                     if (resultsState.isLoadingMore) {
                         item { Centered { CircularProgressIndicator(color = DesktopColors.Accent) } }
+                    }
+                    resultsState.loadMoreError?.let { message ->
+                        item(key = "ext_load_more_error") { LoadMoreError(message) { viewModel.loadMoreExternal(platform) } }
                     }
                 }
             }

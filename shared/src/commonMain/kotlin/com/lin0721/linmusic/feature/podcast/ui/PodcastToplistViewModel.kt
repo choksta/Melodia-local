@@ -28,6 +28,7 @@ data class PodcastToplistState(
     val programs: PodcastSection<List<PodcastProgram>> = PodcastSection.Loading,
     val programsHasMore: Boolean = false,
     val isLoadingMorePrograms: Boolean = false,
+    val programsLoadMoreError: String? = null,
     val progress: Map<Long, PodcastProgressEntry> = emptyMap()
 )
 
@@ -70,7 +71,7 @@ class PodcastToplistViewModel(
         val loaded = (current.programs as? PodcastSection.Success)?.data ?: return
         if (!current.programsHasMore || current.isLoadingMorePrograms) return
 
-        _state.update { it.copy(isLoadingMorePrograms = true) }
+        _state.update { it.copy(isLoadingMorePrograms = true, programsLoadMoreError = null) }
         viewModelScope.launch {
             val section = podcastRepository.getProgramToplist(offset = loaded.size).awaitSection(resourceProvider)
             _state.update { state ->
@@ -82,10 +83,14 @@ class PodcastToplistViewModel(
                             (existing + section.data.items).distinctBy { it.id }
                         ),
                         programsHasMore = section.data.hasMore && section.data.items.isNotEmpty(),
-                        isLoadingMorePrograms = false
+                        isLoadingMorePrograms = false,
+                        programsLoadMoreError = null
                     )
-                    // 追加失败时停止翻页但保留已有内容
-                    else -> state.copy(programsHasMore = false, isLoadingMorePrograms = false)
+                    is PodcastSection.Error -> state.copy(
+                        isLoadingMorePrograms = false,
+                        programsLoadMoreError = section.message
+                    )
+                    PodcastSection.Loading -> state.copy(isLoadingMorePrograms = false)
                 }
             }
         }
@@ -126,7 +131,8 @@ class PodcastToplistViewModel(
                     it.copy(
                         programs = PodcastSection.Success(section.data.items),
                         programsHasMore = section.data.hasMore && section.data.items.isNotEmpty(),
-                        isLoadingMorePrograms = false
+                        isLoadingMorePrograms = false,
+                        programsLoadMoreError = null
                     )
                 }
                 is PodcastSection.Error -> _state.update {

@@ -1,9 +1,9 @@
 ﻿package com.lin0721.linmusic.core.kugou
 
+import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.network.AppError
-import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.source.MusicPlatform
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
@@ -323,28 +323,20 @@ class KugouAuthService(
         extractCredentialsFromSecuParams(respData, encrypt.key)
     }
 
-    // 对照 module/login_token.js：刷新 token 并自动回写 UserPreferences 凭据
+    // 对照 module/login_token.js：刷新指定账号的 token，结果由调用方写回
     suspend fun refreshToken(
-        token: String? = null,
-        userid: String? = null,
-        t1Cookie: String? = null
+        token: String,
+        userid: String,
+        t1Cookie: String
     ): Result<KugouAuthCredentials> = runCatchingCancellable {
         config.ensureModeSynced()
         val mode = config.mode
         val device = deviceStore.getOrCreateDeviceIdentity()
-        val activeAccount = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
-
-        val effectiveToken = token ?: activeAccount?.credentials?.get("token").orEmpty()
-        val effectiveUserId = userid
-            ?: activeAccount?.credentials?.get("userid")
-            ?: activeAccount?.effectivePlatformUid
-            ?: "0"
-        val effectiveT1 = t1Cookie ?: activeAccount?.credentials?.get("t1").orEmpty()
 
         val dateNow = nowMs()
         val p3Plain = buildJsonObject {
             put("clienttime", dateNow / 1000L)
-            put("token", effectiveToken)
+            put("token", token)
         }.toString()
         val p3 = KugouCrypto.cryptoAesEncryptWithKeyIv(
             data = p3Plain,
@@ -363,7 +355,7 @@ class KugouAuthService(
             iv = KugouConfig.LITE_T2_IV
         )
         val t1 = KugouCrypto.cryptoAesEncryptWithKeyIv(
-            data = if (effectiveT1.isNotBlank()) "$effectiveT1|$dateNow" else "|$dateNow",
+            data = if (t1Cookie.isNotBlank()) "$t1Cookie|$dateNow" else "|$dateNow",
             key = KugouConfig.LITE_T1_KEY,
             iv = KugouConfig.LITE_T1_IV
         )
@@ -377,7 +369,7 @@ class KugouAuthService(
             put("t3", "MCwwLDAsMCwwLDAsMCwwLDA=")
             put("pk", pk)
             put("params", encryptParams.str)
-            put("userid", effectiveUserId)
+            put("userid", userid)
             put("clienttime_ms", dateNow)
             if (mode.isLite) {
                 put("dev", device.dev)
@@ -391,27 +383,14 @@ class KugouAuthService(
                 url = "/v5/login_by_token",
                 data = dataObj,
                 encryptType = KugouEncryptType.ANDROID,
-                cookieOverrides = mapOf(
-                    "token" to effectiveToken,
-                    "userid" to effectiveUserId
-                ),
+                cookieOverrides = mapOf("token" to token, "userid" to userid),
                 skipRiskVerify = true
             )
         )
         ensureBizSuccess(response, "刷新酷狗登录态失败")
         val respData = response.bodyJson?.get("data")?.jsonObject
             ?: throw AppError.NetworkError
-        val credentials = extractCredentialsFromSecuParams(respData, encryptParams.key)
-
-        val targetId = credentials.userid.takeIf { it.isNotBlank() && it != "0" } ?: effectiveUserId
-        if (targetId.isNotBlank() && targetId != "0") {
-            userPreferences.updatePlatformCredentials(
-                accountId = AccountId.kugou(targetId),
-                credentials = credentials.toCredentialMap(),
-                lastRefreshAt = dateNow
-            )
-        }
-        credentials
+        extractCredentialsFromSecuParams(respData, encryptParams.key)
     }
 
     // 对照 module/user_detail.js
@@ -490,10 +469,8 @@ class KugouAuthService(
         baseDto.copy(busiVipNames = busiNames)
     }
 
-    // 对照 module/user_verify.js：获取播放鉴权所需 auth 凭据
-    suspend fun verifyPlaybackAuth(
-        cookieOverrides: Map<String, String> = emptyMap()
-    ): Result<String> = runCatchingCancellable {
+    // 对照 module/user_verify.js：获取播放鉴权所需 auth 凭据并写回该账号
+    suspend fun verifyPlaybackAuth(account: StoredAccount): Result<String> = runCatchingCancellable {
         val response = gatewayClient.executeRequest(
             KugouRequestOptions(
                 method = "GET",
@@ -502,20 +479,16 @@ class KugouAuthService(
                 params = mapOf("module_id" to 51),
                 headers = mapOf("x-router" to "trackercdngz.kugou.com"),
                 encryptType = KugouEncryptType.ANDROID,
-                cookieOverrides = cookieOverrides
+                cookieOverrides = mapOf(
+                    "token" to account.credentials["token"].orEmpty(),
+                    "userid" to (account.credentials["userid"] ?: account.effectivePlatformUid)
+                )
             )
         )
         ensureBizSuccess(response, "酷狗播放权限校验失败", notifyUnauthorized = true)
         val auth = response.bodyJson?.get("data")?.jsonObject?.get("auth")?.jsonPrimitive?.contentOrNull.orEmpty()
         require(auth.isNotBlank()) { "酷狗 user_verify 未返回 auth 凭据" }
-        val activeAccount = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
-        val uid = cookieOverrides["userid"] ?: activeAccount?.effectivePlatformUid
-        if (!uid.isNullOrBlank() && uid != "0") {
-            userPreferences.updatePlatformCredentials(
-                accountId = AccountId.kugou(uid),
-                credentials = mapOf("auth" to auth)
-            )
-        }
+        userPreferences.updateAccount(account) { it.copy(credentials = it.credentials + ("auth" to auth)) }
         auth
     }
 

@@ -3,7 +3,6 @@ package com.lin0721.linmusic.feature.player.ui
 import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -33,6 +32,7 @@ import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
 import com.lin0721.linmusic.core.ui.components.MelodiaDragHandle
 import com.lin0721.linmusic.core.ui.components.MelodiaOutlinedButton
 import com.lin0721.linmusic.core.ui.components.MelodiaSwitch
+import com.lin0721.linmusic.core.ui.components.SongVipBadgeTag
 import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.ui.theme.BottomSheetShape
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
@@ -41,9 +41,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.window.Dialog
-import com.lin0721.linmusic.core.model.DOWNLOAD_QUALITY_LEVELS
+import com.lin0721.linmusic.core.model.PlatformQualityOptions
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.i18n.S
-import com.lin0721.linmusic.core.model.getQualityDisplayName
 import com.lin0721.linmusic.core.model.qualityRank
 import com.lin0721.linmusic.core.plugin.LocalPluginCommands
 import com.lin0721.linmusic.core.plugin.PluginMenuLocation
@@ -79,6 +79,7 @@ fun SongMoreOptionsSheet(
     isLiked: Boolean,
     sleepTimerRemaining: Long,
     currentQuality: String,
+    qualityPlatform: MusicPlatform = MusicPlatform.NETEASE,
     // 本地歌曲未匹配到云端：没有网易 songId，依赖云端数据的操作全部隐藏
     isLocalOnly: Boolean,
     isExternal: Boolean = false,
@@ -366,7 +367,7 @@ fun SongMoreOptionsSheet(
                 OptionRow(
                     icon = MelodiaIcons.Download,
                     text = if (isPodcast) coreStrings.downloadEpisode else commonStrings.download,
-                    subtitle = if (directDownload) coreStrings.defaultQualitySubtitle(getQualityDisplayName(defaultDownloadQuality)) else null,
+                    subtitle = if (directDownload) coreStrings.defaultQualitySubtitle(PlatformQualityOptions.displayName(qualityPlatform, defaultDownloadQuality)) else null,
                     onClick = {
                         scope.launch {
                             sheetState.hide()
@@ -428,31 +429,20 @@ fun SongMoreOptionsSheet(
                         )
                         Spacer(modifier = Modifier.width(16.dp))
                         Text(
-                            text = audioStrings.currentQualityLabel(getQualityDisplayName(currentQuality)),
+                            text = audioStrings.currentQualityLabel(PlatformQualityOptions.displayName(qualityPlatform, currentQuality)),
                             color = MelodiaColors.TextPrimary,
                             fontSize = 15.sp,
                             modifier = Modifier.weight(1f)
                         )
-                        // VIP Tag
                         if (qualityRank(currentQuality) >= qualityRank("lossless")) {
-                            Box(
-                                modifier = Modifier
-                                    .border(1.dp, MelodiaColors.Accent, RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "VIP",
-                                    color = MelodiaColors.AccentText,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            SongVipBadgeTag()
                         }
                     }
 
                     if (showQualityDialog) {
                         val qualitySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                        val qualities = DOWNLOAD_QUALITY_LEVELS.map { it to getQualityDisplayName(it) }
+                        val qualities = PlatformQualityOptions.optionsFor(qualityPlatform)
+                            .map { it to PlatformQualityOptions.displayName(qualityPlatform, it) }
                         ModalBottomSheet(
                             onDismissRequest = { showQualityDialog = false },
                             sheetState = qualitySheetState,

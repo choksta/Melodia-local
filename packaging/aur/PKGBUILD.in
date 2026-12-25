@@ -20,6 +20,8 @@ depends=(
 provides=('melodia')
 conflicts=('melodia')
 options=('!strip')
+# makepkg 会统一改写文件时间，固定为 AOT 缓存记录的时间，否则缓存失效
+export SOURCE_DATE_EPOCH=1577836800
 source_x86_64=("Melodia-v${_relver}-linux-x64.deb::${url}/releases/download/v${_relver}/Melodia-v${_relver}-linux-x64.deb")
 source_aarch64=("Melodia-v${_relver}-linux-arm64.deb::${url}/releases/download/v${_relver}/Melodia-v${_relver}-linux-arm64.deb")
 sha256sums_x86_64=('@SHA256_X86_64@')

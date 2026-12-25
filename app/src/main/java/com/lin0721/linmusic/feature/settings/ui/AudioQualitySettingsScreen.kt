@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
-import com.lin0721.linmusic.core.model.DOWNLOAD_QUALITY_LEVELS
+import com.lin0721.linmusic.core.model.PlatformQualityOptions
 import com.lin0721.linmusic.core.ui.components.MelodiaDragHandle
 import com.lin0721.linmusic.core.ui.theme.BottomSheetShape
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
@@ -28,6 +28,7 @@ import com.lin0721.linmusic.core.ui.icons.Check
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioQualitySettingsView(viewModel: SettingsViewModel) {
+    val qualityPlatform by viewModel.qualityPlatform.collectAsStateWithLifecycle()
     val wifiQuality by viewModel.wifiQuality.collectAsStateWithLifecycle()
     val mobileQuality by viewModel.mobileQuality.collectAsStateWithLifecycle()
     val downloadQuality by viewModel.downloadQuality.collectAsStateWithLifecycle()
@@ -41,25 +42,27 @@ fun AudioQualitySettingsView(viewModel: SettingsViewModel) {
     val qs = S.settingsDetail.qualitySources
     val sectionTitles = SettingsSubMenu.QUALITY_SOURCES.localizedSectionTitles()
 
+    val platformLabel = qs.currentPlatformLabel(PlatformQualityOptions.platformDisplayName(qualityPlatform))
+
     // 渲染音质的子设置项
     SettingsPageColumn {
         item {
-            SettingsGroupCard(sectionTitles[0]) {
+            SettingsGroupCard("${sectionTitles[0]} · $platformLabel") {
                 SettingsRow(
                     title = qs.wifiQualityTitle,
-                    subtitle = qs.qualityDisplayName(wifiQuality),
+                    subtitle = PlatformQualityOptions.displayName(qualityPlatform, wifiQuality),
                     onClick = { qualityDialogTarget = "wifi" }
                 )
                 HorizontalDivider(color = MelodiaColors.Divider)
                 SettingsRow(
                     title = qs.mobileQualityTitle,
-                    subtitle = qs.qualityDisplayName(mobileQuality),
+                    subtitle = PlatformQualityOptions.displayName(qualityPlatform, mobileQuality),
                     onClick = { qualityDialogTarget = "mobile" }
                 )
                 HorizontalDivider(color = MelodiaColors.Divider)
                 SettingsRow(
                     title = qs.downloadQualityTitle,
-                    subtitle = qs.qualityDisplayName(downloadQuality),
+                    subtitle = PlatformQualityOptions.displayName(qualityPlatform, downloadQuality),
                     onClick = { qualityDialogTarget = "download" }
                 )
                 HorizontalDivider(color = MelodiaColors.Divider)
@@ -108,7 +111,8 @@ fun AudioQualitySettingsView(viewModel: SettingsViewModel) {
     // 音质单选选择弹层
     val qualityTarget = qualityDialogTarget
     if (qualityTarget != null) {
-        val qualities = DOWNLOAD_QUALITY_LEVELS.map { it to qs.qualityDisplayName(it) }
+        val qualities = PlatformQualityOptions.optionsFor(qualityPlatform)
+            .map { it to PlatformQualityOptions.displayName(qualityPlatform, it) }
         val activeQuality = when (qualityTarget) {
             "wifi" -> wifiQuality
             "download" -> downloadQuality

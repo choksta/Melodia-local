@@ -120,7 +120,9 @@ private fun AiGuideSettingsSection(
             }
         }
 
-        LabeledField(label = strings.apiKeyLabel) {
+        LabeledField(
+            label = if (uiState.provider.requiresApiKey) strings.apiKeyLabel else strings.apiKeyOptionalLabel
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

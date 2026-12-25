@@ -21,6 +21,7 @@ sealed interface CommentsState {
         val cursor: String = "0",
         val hasMore: Boolean = false,
         val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null,
         // QQ 音乐评论只能浏览，界面据此隐藏输入栏、点赞与回复
         val readOnly: Boolean = false,
         val platform: MusicPlatform = MusicPlatform.NETEASE,

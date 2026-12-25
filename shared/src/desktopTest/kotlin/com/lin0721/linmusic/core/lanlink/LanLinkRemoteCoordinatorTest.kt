@@ -40,6 +40,9 @@ class LanLinkRemoteCoordinatorTest {
         val _pairedDevices = MutableStateFlow<List<PairedLanDevice>>(emptyList())
         override val pairedDevices: StateFlow<List<PairedLanDevice>> = _pairedDevices.asStateFlow()
 
+        val _sessionSequence = MutableStateFlow(0L)
+        override val sessionSequence: StateFlow<Long> = _sessionSequence.asStateFlow()
+
         private val _incoming = MutableSharedFlow<LanLinkIncomingMessage>(extraBufferCapacity = 32)
         override val incomingMessages: Flow<LanLinkIncomingMessage> = _incoming.asSharedFlow()
 
@@ -965,5 +968,354 @@ class LanLinkRemoteCoordinatorTest {
         runCurrent()
         assertEquals(PlaybackTarget.Remote(peer), coordinator.activeTarget.value)
         assertEquals(1, local.pauseCount)
+    }
+
+    @Test
+    fun independentModeResumesRemoteTargetAfterAbnormalDisconnectWhenPeerPlaying() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val local = FakePlaybackController()
+        val transport = FakeTransport(localDeviceId = "phone-1", localDeviceName = "Pixel 9", isHostDevice = false)
+        val modeStore = InMemoryLanLinkPlaybackModeStore(
+            LanLinkPlaybackModeState(LanLinkPlaybackMode.INDEPENDENT, updatedAtMs = 100L)
+        )
+        val coordinator = LanLinkRemoteCoordinator(
+            localController = local,
+            transport = transport,
+            volumeBridge = FakeVolumeBridge(),
+            scope = backgroundScope,
+            commandDispatcher = dispatcher,
+            playbackModeStore = modeStore
+        )
+        coordinator.start()
+        runCurrent()
+
+        val peer = ConnectedPeerInfo("desktop-1", "MyDesktop")
+        transport._connectedDevice.value = peer
+        runCurrent()
+        assertTrue(coordinator.switchToRemote())
+        runCurrent()
+        assertEquals(PlaybackTarget.Remote(peer), coordinator.activeTarget.value)
+
+        // 异常断线回退本机
+        transport._connectedDevice.value = null
+        runCurrent()
+        assertEquals(PlaybackTarget.Local, coordinator.activeTarget.value)
+
+        // 重连并收到对端播放中 Hello：恢复遥控目标并仅发 RemoteRequestSync
+        transport._connectedDevice.value = peer
+        runCurrent()
+        assertEquals(PlaybackTarget.Local, coordinator.activeTarget.value)
+        transport.sentMessages.clear()
+        transport.receive(
+            peer,
+            LanLinkMessage.RemotePlaybackHello(
+                deviceId = peer.deviceId,
+                deviceName = peer.deviceName,
+                isPlaying = true,
+                playWhenReady = true,
+                hasTrack = true,
+                lastActiveAtMs = 200L,
+                isHost = true,
+                playbackMode = LanLinkPlaybackMode.INDEPENDENT,
+                playbackModeUpdatedAtMs = 100L
+            )
+        )
+        runCurrent()
+        assertEquals(PlaybackTarget.Remote(peer), coordinator.activeTarget.value)
+        assertTrue(transport.sentMessages.any { it == LanLinkMessage.RemoteRequestSync })
+        assertTrue(transport.sentMessages.none { it is LanLinkMessage.RemoteHandoffPlay })
+        assertTrue(transport.sentMessages.none { it is LanLinkMessage.RemoteActiveDevice })
+    }
+
+    @Test
+    fun independentModeResumesRemoteTargetAfterAbnormalDisconnectWhenPeerPausedAndEmpty() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val local = FakePlaybackController()
+        val transport = FakeTransport(localDeviceId = "phone-1", localDeviceName = "Pixel 9", isHostDevice = false)
+        val modeStore = InMemoryLanLinkPlaybackModeStore(
+            LanLinkPlaybackModeState(LanLinkPlaybackMode.INDEPENDENT, updatedAtMs = 100L)
+        )
+        val coordinator = LanLinkRemoteCoordinator(
+            localController = local,
+            transport = transport,
+            volumeBridge = FakeVolumeBridge(),
+            scope = backgroundScope,
+            commandDispatcher = dispatcher,
+            playbackModeStore = modeStore
+        )
+        coordinator.start()
+        runCurrent()
+
+        val peer = ConnectedPeerInfo("desktop-1", "MyDesktop")
+        transport._connectedDevice.value = peer
+        runCurrent()
+        assertTrue(coordinator.switchToRemote())
+        runCurrent()
+
+        transport._connectedDevice.value = null
+        runCurrent()
+        assertEquals(PlaybackTarget.Local, coordinator.activeTarget.value)
+
+        // 对端已暂停且无曲目仍应恢复遥控目标
+        transport._connectedDevice.value = peer
+        runCurrent()
+        transport.sentMessages.clear()
+        transport.receive(
+            peer,
+            LanLinkMessage.RemotePlaybackHello(
+                deviceId = peer.deviceId,
+                deviceName = peer.deviceName,
+                isPlaying = false,
+                playWhenReady = false,
+                hasTrack = false,
+                lastActiveAtMs = 0L,
+                isHost = true,
+                playbackMode = LanLinkPlaybackMode.INDEPENDENT,
+                playbackModeUpdatedAtMs = 100L
+            )
+        )
+        runCurrent()
+        assertEquals(PlaybackTarget.Remote(peer), coordinator.activeTarget.value)
+        assertTrue(transport.sentMessages.any { it == LanLinkMessage.RemoteRequestSync })
+        assertTrue(transport.sentMessages.none { it is LanLinkMessage.RemoteHandoffPlay })
+        assertTrue(transport.sentMessages.none { it is LanLinkMessage.RemoteActiveDevice })
+    }
+
+    @Test
+    fun independentModeResumesRemoteTargetAfterSessionSequenceReplacement() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val local = FakePlaybackController()
+        val transport = FakeTransport(localDeviceId = "phone-1", localDeviceName = "Pixel 9", isHostDevice = false)
+        val modeStore = InMemoryLanLinkPlaybackModeStore(
+            LanLinkPlaybackModeState(LanLinkPlaybackMode.INDEPENDENT, updatedAtMs = 100L)
+        )
+        val coordinator = LanLinkRemoteCoordinator(
+            localController = local,
+            transport = transport,
+            volumeBridge = FakeVolumeBridge(),
+            scope = backgroundScope,
+            commandDispatcher = dispatcher,
+            playbackModeStore = modeStore
+        )
+        coordinator.start()
+        runCurrent()
+
+        val peer = ConnectedPeerInfo("desktop-1", "MyDesktop")
+        transport._connectedDevice.value = peer
+        transport._sessionSequence.value = 1L
+        runCurrent()
+        assertTrue(coordinator.switchToRemote())
+        runCurrent()
+
+        val remoteItem = QueueItem(songId = 606L, title = "花海", artist = "周杰伦", coverUrl = "https://img/6.jpg")
+        transport.receive(peer, LanLinkMessage.RemoteQueueSync(queueVersion = 1L, items = listOf(remoteItem), currentIndex = 0))
+        transport.receive(
+            peer,
+            LanLinkMessage.RemotePlaybackState(
+                isPlaying = true,
+                playWhenReady = true,
+                nowPlaying = RemoteNowPlaying("606", "花海", "周杰伦", "https://img/6.jpg"),
+                positionMs = 5_000L,
+                sampledAtMs = 1_000L,
+                durationMs = 240_000L,
+                currentIndex = 0,
+                queueVersion = 1L
+            )
+        )
+        runCurrent()
+        assertEquals("花海", coordinator.remoteController.nowPlaying.value?.title)
+
+        // 不经 peer == null 直接递增 sessionSequence：先清残留并复位 Local
+        transport._sessionSequence.value = 2L
+        runCurrent()
+        assertEquals(PlaybackTarget.Local, coordinator.activeTarget.value)
+        assertNull(coordinator.remoteController.nowPlaying.value)
+        assertTrue(coordinator.remoteController.queue.value.isEmpty())
+
+        // 收到新会话 Hello 后恢复遥控目标
+        transport.sentMessages.clear()
+        transport.receive(
+            peer,
+            LanLinkMessage.RemotePlaybackHello(
+                deviceId = peer.deviceId,
+                deviceName = peer.deviceName,
+                isPlaying = true,
+                playWhenReady = true,
+                hasTrack = true,
+                lastActiveAtMs = 200L,
+                isHost = true,
+                playbackMode = LanLinkPlaybackMode.INDEPENDENT,
+                playbackModeUpdatedAtMs = 100L
+            )
+        )
+        runCurrent()
+        assertEquals(PlaybackTarget.Remote(peer), coordinator.activeTarget.value)
+        assertTrue(transport.sentMessages.any { it == LanLinkMessage.RemoteRequestSync })
+        assertTrue(transport.sentMessages.none { it is LanLinkMessage.RemoteHandoffPlay })
+        assertTrue(transport.sentMessages.none { it is LanLinkMessage.RemoteActiveDevice })
+    }
+
+    @Test
+    fun independentModeDoesNotResumeAfterPeerBye() = runTest {
+        suspend fun verify(byeBeforeDisconnect: Boolean) {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val local = FakePlaybackController()
+            val transport = FakeTransport(localDeviceId = "phone-1", localDeviceName = "Pixel 9", isHostDevice = false)
+            val modeStore = InMemoryLanLinkPlaybackModeStore(
+                LanLinkPlaybackModeState(LanLinkPlaybackMode.INDEPENDENT, updatedAtMs = 100L)
+            )
+            val coordinator = LanLinkRemoteCoordinator(
+                localController = local,
+                transport = transport,
+                volumeBridge = FakeVolumeBridge(),
+                scope = backgroundScope,
+                commandDispatcher = dispatcher,
+                playbackModeStore = modeStore
+            )
+            coordinator.start()
+            runCurrent()
+
+            val peer = ConnectedPeerInfo("desktop-1", "MyDesktop")
+            transport._connectedDevice.value = peer
+            runCurrent()
+            assertTrue(coordinator.switchToRemote())
+            runCurrent()
+
+            if (byeBeforeDisconnect) {
+                transport.receive(peer, LanLinkMessage.Bye("app_exit"))
+                runCurrent()
+                transport._connectedDevice.value = null
+                runCurrent()
+            } else {
+                transport._connectedDevice.value = null
+                runCurrent()
+                transport.receive(peer, LanLinkMessage.Bye("app_exit"))
+                runCurrent()
+            }
+            assertEquals(PlaybackTarget.Local, coordinator.activeTarget.value)
+
+            transport._connectedDevice.value = peer
+            runCurrent()
+            transport.sentMessages.clear()
+            transport.receive(
+                peer,
+                LanLinkMessage.RemotePlaybackHello(
+                    deviceId = peer.deviceId,
+                    deviceName = peer.deviceName,
+                    isPlaying = true,
+                    playWhenReady = true,
+                    hasTrack = true,
+                    lastActiveAtMs = 200L,
+                    isHost = true,
+                    playbackMode = LanLinkPlaybackMode.INDEPENDENT,
+                    playbackModeUpdatedAtMs = 100L
+                )
+            )
+            runCurrent()
+            assertEquals(PlaybackTarget.Local, coordinator.activeTarget.value)
+            assertFalse(transport.sentMessages.any { it == LanLinkMessage.RemoteRequestSync })
+        }
+
+        verify(byeBeforeDisconnect = true)
+        verify(byeBeforeDisconnect = false)
+    }
+
+    @Test
+    fun independentModeClearsResumeTargetOnLocalPlayDisableModeSwitchDetachOrDifferentPeer() = runTest {
+        val peerA = ConnectedPeerInfo("desktop-a", "Desktop A")
+        val peerB = ConnectedPeerInfo("desktop-b", "Desktop B")
+
+        fun hello(peer: ConnectedPeerInfo, mode: LanLinkPlaybackMode = LanLinkPlaybackMode.INDEPENDENT, ts: Long = 100L) =
+            LanLinkMessage.RemotePlaybackHello(
+                deviceId = peer.deviceId,
+                deviceName = peer.deviceName,
+                isPlaying = false,
+                playWhenReady = false,
+                hasTrack = false,
+                lastActiveAtMs = 0L,
+                isHost = true,
+                playbackMode = mode,
+                playbackModeUpdatedAtMs = ts
+            )
+
+        suspend fun runScenario(interruption: suspend (FakePlaybackController, FakeTransport, InMemoryLanLinkPlaybackModeStore, LanLinkRemoteCoordinator) -> Unit) {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val local = FakePlaybackController()
+            val transport = FakeTransport(localDeviceId = "phone-1", localDeviceName = "Pixel 9", isHostDevice = false)
+            val modeStore = InMemoryLanLinkPlaybackModeStore(
+                LanLinkPlaybackModeState(LanLinkPlaybackMode.INDEPENDENT, updatedAtMs = 100L)
+            )
+            val coordinator = LanLinkRemoteCoordinator(
+                localController = local,
+                transport = transport,
+                volumeBridge = FakeVolumeBridge(),
+                scope = backgroundScope,
+                commandDispatcher = dispatcher,
+                playbackModeStore = modeStore,
+                clockMs = { 5_000L }
+            )
+            coordinator.start()
+            runCurrent()
+
+            transport._connectedDevice.value = peerA
+            runCurrent()
+            assertTrue(coordinator.switchToRemote())
+            runCurrent()
+            assertEquals(PlaybackTarget.Remote(peerA), coordinator.activeTarget.value)
+
+            transport._connectedDevice.value = null
+            runCurrent()
+            assertEquals(PlaybackTarget.Local, coordinator.activeTarget.value)
+
+            interruption(local, transport, modeStore, coordinator)
+
+            transport._connectedDevice.value = peerA
+            runCurrent()
+            transport.sentMessages.clear()
+            transport.receive(peerA, hello(peerA, ts = modeStore.state.value.updatedAtMs))
+            runCurrent()
+            assertEquals(PlaybackTarget.Local, coordinator.activeTarget.value)
+            assertFalse(transport.sentMessages.any { it == LanLinkMessage.RemoteRequestSync })
+        }
+
+        // 本机起播后再暂停
+        runScenario { local, _, _, _ ->
+            local.resume()
+            runCurrent()
+            local.pause()
+            runCurrent()
+        }
+
+        // 关闭联动开关后再开启
+        runScenario { _, transport, _, _ ->
+            transport._enabled.value = false
+            runCurrent()
+            transport._enabled.value = true
+            runCurrent()
+        }
+
+        // 切换模式后再切回独立模式
+        runScenario { _, _, modeStore, _ ->
+            modeStore.setFromUser(LanLinkPlaybackMode.SINGLE_DEVICE, 200L)
+            runCurrent()
+            modeStore.setFromUser(LanLinkPlaybackMode.INDEPENDENT, 300L)
+            runCurrent()
+        }
+
+        // 主动调用 detachRemoteControl()
+        runScenario { _, _, _, coordinator ->
+            coordinator.detachRemoteControl()
+            runCurrent()
+        }
+
+        // 断线后先重连另一台不同设备，再切回旧设备
+        runScenario { _, transport, _, _ ->
+            transport._connectedDevice.value = peerB
+            runCurrent()
+            transport.receive(peerB, hello(peerB))
+            runCurrent()
+            transport._connectedDevice.value = null
+            runCurrent()
+        }
     }
 }

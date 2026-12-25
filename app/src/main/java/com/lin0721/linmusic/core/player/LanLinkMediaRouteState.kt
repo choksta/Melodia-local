@@ -58,14 +58,85 @@ fun shouldUseRemoteSessionPlayer(
     target: PlaybackTarget
 ): Boolean = keepaliveEnabled && target is PlaybackTarget.Remote
 
-fun shouldKeepServiceOnTaskRemoved(
-    mediaPlaybackForegroundActive: Boolean,
-    keepaliveEnabled: Boolean,
-    lanLinkEnabled: Boolean,
-    hasConnectedPeer: Boolean,
-    hasPairedDevices: Boolean
-): Boolean = mediaPlaybackForegroundActive || (
-    keepaliveEnabled &&
-        lanLinkEnabled &&
-        (hasConnectedPeer || hasPairedDevices)
-    )
+// 追踪 Provider Session 与 MediaRouter2 控制器归属，过滤主动释放及过期会话的滞后回调
+internal class LanLinkMediaRouteReleaseTracker(
+    private val maxTrackedIds: Int = 32
+) {
+    private val capacity = maxTrackedIds.coerceAtLeast(1)
+
+    private var sessionSeq = 0L
+    private var activeSessionId: String? = null
+    private val handledSessionIds = LinkedHashSet<String>()
+
+    private var activeControllerId: String? = null
+    private val handledControllerIds = LinkedHashSet<String>()
+
+    @Synchronized
+    fun allocateSessionId(peerDeviceId: String): String {
+        val seq = ++sessionSeq
+        val sessionId = "${lanLinkSessionIdFor(peerDeviceId)}_$seq"
+        activeSessionId = sessionId
+        return sessionId
+    }
+
+    @Synchronized
+    fun markActiveSessionSelfReleased() {
+        val current = activeSessionId ?: return
+        recordHandled(handledSessionIds, current)
+        activeSessionId = null
+    }
+
+    @Synchronized
+    fun shouldSwitchToLocalOnProviderRelease(sessionId: String): Boolean {
+        if (sessionId != activeSessionId || sessionId in handledSessionIds) return false
+        recordHandled(handledSessionIds, sessionId)
+        activeSessionId = null
+        return true
+    }
+
+    @Synchronized
+    fun onControllerActivated(controllerId: String) {
+        if (controllerId in handledControllerIds) return
+        activeControllerId = controllerId
+    }
+
+    @Synchronized
+    fun isControllerHandled(controllerId: String): Boolean = controllerId in handledControllerIds
+
+    @Synchronized
+    fun markSelfReleasedController(controllerId: String) {
+        recordHandled(handledControllerIds, controllerId)
+        if (activeControllerId == controllerId) {
+            activeControllerId = null
+        }
+    }
+
+    @Synchronized
+    fun clearActiveController() {
+        activeControllerId = null
+    }
+
+    @Synchronized
+    fun shouldSwitchToLocalOnControllerRelease(controllerId: String): Boolean {
+        if (controllerId in handledControllerIds) return false
+        recordHandled(handledControllerIds, controllerId)
+        if (activeControllerId != null && activeControllerId != controllerId) {
+            return false
+        }
+        if (activeControllerId == controllerId) {
+            activeControllerId = null
+        }
+        return true
+    }
+
+    private fun recordHandled(target: LinkedHashSet<String>, id: String) {
+        target.remove(id)
+        target.add(id)
+        while (target.size > capacity) {
+            val iterator = target.iterator()
+            if (!iterator.hasNext()) break
+            iterator.next()
+            iterator.remove()
+        }
+    }
+}

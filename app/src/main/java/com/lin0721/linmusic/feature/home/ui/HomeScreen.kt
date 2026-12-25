@@ -126,26 +126,38 @@ fun HomeScreen(
     val isPlaying by viewModel.playerManager.isPlaying.collectAsStateWithLifecycle()
     val personalFmMode by viewModel.personalFmMode.collectAsStateWithLifecycle()
     val recentFmTracks by viewModel.recentFmTracks.collectAsStateWithLifecycle()
+    val fmPreview by viewModel.fmPreview.collectAsStateWithLifecycle()
     val queue by viewModel.playerManager.queue.collectAsStateWithLifecycle()
     val currentIndex by viewModel.playerManager.currentIndex.collectAsStateWithLifecycle()
     val isPersonalFm = playContext == PlaybackController.CONTEXT_PERSONAL_FM
     val isFmPlaying = isPersonalFm && isPlaying
-    val fmCoverUrls = remember(isPersonalFm, queue, currentIndex, recentFmTracks) {
-        if (isPersonalFm && queue.isNotEmpty()) {
-            queue.drop(currentIndex.coerceAtLeast(0))
-                .asSequence()
-                .distinctBy { it.songId }
-                .take(3)
-                .map { it.coverUrl }
-                .toList()
-        } else {
-            recentFmTracks.take(3).map { it.coverUrl }
+    val fmCoverUrls = remember(isPersonalFm, queue, currentIndex, recentFmTracks, fmPreview) {
+        val recentCovers = recentFmTracks.map { it.coverUrl }.filter { it.isNotBlank() }.take(3)
+        when {
+            isPersonalFm && queue.isNotEmpty() -> {
+                queue.drop(currentIndex.coerceAtLeast(0))
+                    .asSequence()
+                    .distinctBy { it.songId }
+                    .take(3)
+                    .map { it.coverUrl }
+                    .toList()
+            }
+            recentCovers.isNotEmpty() -> recentCovers
+            else -> fmPreview?.items
+                ?.map { it.coverUrl }
+                ?.filter { it.isNotBlank() }
+                ?.take(3)
+                .orEmpty()
         }
     }
-    // 漫游以当前曲目为起点，暂停时也显示它的封面
+    // 漫游以当前曲目为起点，暂停时也显示它的封面；无封面时用网易每日推荐首曲封面
     val isRoamingPlaying = nowPlaying != null
-    val roamingCoverUrl = nowPlaying?.artworkUri.orEmpty()
+    val dailyFirstCoverUrl = (uiState as? HomeUiState.Success)
+        ?.data?.takeIf { it.browsePlatform == MusicPlatform.NETEASE }
+        ?.dailySongs?.firstOrNull()?.al?.picUrl.orEmpty()
+    val roamingCoverUrl = nowPlaying?.artworkUri?.takeIf { it.isNotBlank() } ?: dailyFirstCoverUrl
     val hotTopCoverUrl by viewModel.hotlistTopCoverUrl.collectAsStateWithLifecycle()
+    val radarPlaylist by viewModel.radarPlaylist.collectAsStateWithLifecycle()
     val musicUiState by musicViewModel.uiState.collectAsStateWithLifecycle()
     val platformMusicUiState = platformMusicViewModel?.uiState?.collectAsStateWithLifecycle()?.value ?: PlatformMusicUiState.Loading
     val platformFollowNewUiState = platformFollowNewViewModel?.uiState?.collectAsStateWithLifecycle()?.value ?: PlatformFollowNewUiState.Loading
@@ -416,6 +428,7 @@ fun HomeScreen(
                             isFmPlaying = isFmPlaying,
                             roamingCoverUrl = roamingCoverUrl,
                             hotTopCoverUrl = hotTopCoverUrl,
+                            radarPlaylist = radarPlaylist,
                             isRoamingPlaying = isRoamingPlaying,
                             showForYou = showForYou
                         )

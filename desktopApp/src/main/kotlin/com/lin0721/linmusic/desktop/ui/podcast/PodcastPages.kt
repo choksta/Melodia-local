@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.home.CardWidth
 import com.lin0721.linmusic.desktop.ui.home.HomeTabError
 import com.lin0721.linmusic.desktop.ui.home.HomeTabLoading
@@ -120,7 +121,7 @@ fun PodcastSubscribedPage(viewModel: PodcastSubscribedViewModel, modifier: Modif
                 return
             }
             val gridState = rememberLazyGridState()
-            GridLoadMoreEffect(gridState, state.hasMore && !state.isLoadingMore, viewModel::loadMore)
+            GridLoadMoreEffect(gridState, state.hasMore && !state.isLoadingMore && state.loadMoreError == null, viewModel::loadMore)
             HoverScrollbarBox(gridState) {
                 LazyVerticalGrid(
                     state = gridState,
@@ -150,6 +151,11 @@ fun PodcastSubscribedPage(viewModel: PodcastSubscribedViewModel, modifier: Modif
                     if (state.isLoadingMore) {
                         item(span = { GridItemSpan(maxLineSpan) }) { LoadingMoreSpinner() }
                     }
+                    state.loadMoreError?.let { message ->
+                        item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                            LoadMoreError(message, viewModel::loadMore)
+                        }
+                    }
                 }
             }
         }
@@ -173,7 +179,7 @@ fun PodcastCategoryPage(
         is PodcastCategoryUiState.Error -> HomeTabError(state.message, viewModel::retry, modifier)
         is PodcastCategoryUiState.Success -> {
             val gridState = rememberLazyGridState()
-            GridLoadMoreEffect(gridState, state.hasMore && !state.isLoadingMore, viewModel::loadMore)
+            GridLoadMoreEffect(gridState, state.hasMore && !state.isLoadingMore && state.loadMoreError == null, viewModel::loadMore)
             HoverScrollbarBox(gridState) {
                 LazyVerticalGrid(
                     state = gridState,
@@ -193,6 +199,11 @@ fun PodcastCategoryPage(
                     if (state.isLoadingMore) {
                         item(span = { GridItemSpan(maxLineSpan) }) { LoadingMoreSpinner() }
                     }
+                    state.loadMoreError?.let { message ->
+                        item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                            LoadMoreError(message, viewModel::loadMore)
+                        }
+                    }
                 }
             }
         }
@@ -207,7 +218,7 @@ fun PodcastToplistPage(viewModel: PodcastToplistViewModel, modifier: Modifier = 
     val listState = rememberLazyListState()
     ListLoadMoreEffect(
         listState,
-        enabled = state.tab == PodcastToplistTab.PROGRAM && state.programsHasMore && !state.isLoadingMorePrograms,
+        enabled = state.tab == PodcastToplistTab.PROGRAM && state.programsHasMore && !state.isLoadingMorePrograms && state.programsLoadMoreError == null,
         onLoadMore = viewModel::loadMorePrograms
     )
 
@@ -242,7 +253,7 @@ private fun LazyListScope.radioToplist(
 ) {
     when (val section = state.radios) {
         PodcastSection.Loading -> item(key = "radios_loading") { PodcastInlineLoading() }
-        is PodcastSection.Error -> item(key = "radios_error") { PodcastInlineError(section.message, viewModel::retry) }
+        is PodcastSection.Error -> item(key = "radios_error") { LoadMoreError(section.message, viewModel::retry) }
         is PodcastSection.Success -> itemsIndexed(section.data, key = { index, radio -> "${radio.id}_$index" }) { index, radio ->
             RankedRadioRow(rank = index + 1, radio = radio)
         }
@@ -255,7 +266,7 @@ private fun LazyListScope.programToplist(
 ) {
     when (val section = state.programs) {
         PodcastSection.Loading -> item(key = "programs_loading") { PodcastInlineLoading() }
-        is PodcastSection.Error -> item(key = "programs_error") { PodcastInlineError(section.message, viewModel::retry) }
+        is PodcastSection.Error -> item(key = "programs_error") { LoadMoreError(section.message, viewModel::retry) }
         is PodcastSection.Success -> {
             itemsIndexed(section.data, key = { index, program -> "${program.id}_$index" }) { index, program ->
                 PodcastProgramRow(
@@ -267,6 +278,9 @@ private fun LazyListScope.programToplist(
             }
             if (state.isLoadingMorePrograms) {
                 item(key = "loading_more") { LoadingMoreSpinner() }
+            }
+            state.programsLoadMoreError?.let { message ->
+                item(key = "load_more_error") { LoadMoreError(message, viewModel::loadMorePrograms) }
             }
         }
     }

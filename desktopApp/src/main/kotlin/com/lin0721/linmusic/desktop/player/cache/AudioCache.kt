@@ -18,7 +18,7 @@ private const val COMMIT_RETRY_MS = 250L
 
 // mpv 把整首播完的流录成 mka，文件名 歌曲id_音质.mka
 // 录制中为 歌曲id_音质.rec.序号.mka，播完且 mpv 释放文件后才改名生效
-class AudioCache(private val dir: File) {
+class AudioCache(val dir: File) {
 
     private val tempCounter = AtomicLong(System.currentTimeMillis())
 

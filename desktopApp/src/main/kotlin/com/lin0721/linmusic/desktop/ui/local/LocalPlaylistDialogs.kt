@@ -90,17 +90,28 @@ internal fun AddLocalPlaylistDialog(onDismiss: () -> Unit, onCreate: (name: Stri
 
 @Composable
 internal fun RenameLocalPlaylistDialog(initialName: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    LocalPlaylistNameDialog(S.localMusic.renamePlaylistDialogTitle, S.common.save, initialName, onDismiss, onConfirm)
+}
+
+@Composable
+internal fun LocalPlaylistNameDialog(
+    title: String,
+    confirmText: String,
+    initialName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
     var name by remember { mutableStateOf(initialName) }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
     val submit = { if (name.isNotBlank()) onConfirm(name.trim()) }
     DesktopDialog(
-        title = S.localMusic.renamePlaylistDialogTitle,
+        title = title,
         onDismiss = onDismiss,
         width = 360.dp,
         actions = {
             DialogButton(S.common.cancel, onDismiss)
-            DialogButton(S.common.save, submit, primary = true, enabled = name.isNotBlank())
+            DialogButton(confirmText, submit, primary = true, enabled = name.isNotBlank())
         }
     ) {
         DialogTextField(

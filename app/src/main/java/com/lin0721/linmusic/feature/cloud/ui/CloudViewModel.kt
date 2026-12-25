@@ -240,6 +240,7 @@ class CloudViewModel(
                                 quota = data.neteaseQuota ?: CloudQuota(0L, 0L, 0),
                                 hasMore = data.hasMore,
                                 isLoadingMore = currentSuccess?.isLoadingMore ?: false,
+                                loadMoreError = currentSuccess?.loadMoreError,
                                 isSearchActive = currentSuccess?.isSearchActive ?: false,
                                 searchQuery = currentSuccess?.searchQuery ?: "",
                                 isFetchingAll = currentSuccess?.isFetchingAll ?: false
@@ -328,6 +329,9 @@ class CloudViewModel(
         loadJob?.cancel()
         val store = cloudStore
         if (store != null) {
+            (_uiState.value as? CloudUiState.Success)?.takeIf { it.loadMoreError != null }?.let {
+                _uiState.value = it.copy(loadMoreError = null)
+            }
             loadJob = viewModelScope.launch {
                 val accountKey = currentNeteaseAccountKey()
                 store.refresh(CloudStoreKey(MusicPlatform.NETEASE, accountKey), force = true)
@@ -362,13 +366,13 @@ class CloudViewModel(
         if (!state.hasMore || state.isLoadingMore || state.isSearchActive) return
 
         loadMoreJob = viewModelScope.launch {
-            _uiState.value = state.copy(isLoadingMore = true)
+            _uiState.value = state.copy(isLoadingMore = true, loadMoreError = null)
             cloudRepository.getCloudSongs(limit = PAGE_SIZE, offset = state.songs.size).first()
                 .onSuccess { page ->
                     val store = cloudStore
                     if (store != null) {
                         (_uiState.value as? CloudUiState.Success)?.let { latest ->
-                            _uiState.value = latest.copy(isLoadingMore = false)
+                            _uiState.value = latest.copy(isLoadingMore = false, loadMoreError = null)
                         }
                         store.appendNeteasePage(currentNeteaseAccountKey(), page.songs, page.quota, page.hasMore)
                     } else {
@@ -376,15 +380,18 @@ class CloudViewModel(
                             songs = state.songs + page.songs,
                             quota = page.quota,
                             hasMore = page.hasMore,
-                            isLoadingMore = false
+                            isLoadingMore = false,
+                            loadMoreError = null
                         )
                     }
                 }
                 .onFailure { e ->
                     AppLogger.w(TAG, "加载更多失败", e)
                     val latest = _uiState.value as? CloudUiState.Success ?: state
-                    _uiState.value = latest.copy(isLoadingMore = false)
-                    _toastEvent.emit(e.toUserMessage(resourceProvider))
+                    _uiState.value = latest.copy(
+                        isLoadingMore = false,
+                        loadMoreError = e.toUserMessage(resourceProvider)
+                    )
                 }
         }
     }

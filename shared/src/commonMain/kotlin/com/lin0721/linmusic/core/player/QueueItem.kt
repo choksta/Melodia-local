@@ -40,12 +40,9 @@ data class QueueItem(
     // 曲目期望时长（毫秒），用于区分云盘短片段与试听；旧队列 JSON 缺失时为 0
     val durationMs: Long = 0L,
     val albumName: String = "",
-    // 网易云盘文件 id，非云盘歌曲或旧队列 JSON 缺失时为 null；手动匹配后与 songId 不同，取链须用它
+    // 网易云盘文件 id，非云盘歌曲或旧队列 JSON 缺失时为 null；手动匹配后与 songId 不同
     val cloudFileId: Long? = null
 ) {
-    val playbackUrlSongId: Long
-        get() = cloudFileId ?: songId
-
     // 统一实体标识解析：显式 trackId -> 本地路径 -> 外部平台 -> 网易云兜底
     val effectiveTrackId: TrackId
         get() = trackId

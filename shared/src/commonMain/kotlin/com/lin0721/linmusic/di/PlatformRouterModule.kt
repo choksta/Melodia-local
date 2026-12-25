@@ -73,7 +73,7 @@ val platformRouterModule = module {
         )
     }
 
-    single { NeteaseAuthProvider(get(), get()) }
+    single { NeteaseAuthProvider(get()) }
     single {
         PlatformSessionRegistry(
             providers = listOfNotNull(

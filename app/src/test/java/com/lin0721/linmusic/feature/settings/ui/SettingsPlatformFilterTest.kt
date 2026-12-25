@@ -43,28 +43,28 @@ class SettingsPlatformFilterTest {
 
     @Test
     fun searchFiltersOnlineOnlyEntriesInLocalMode() {
-        val hiddenInLocal = listOf("热搜榜", "自动播放推荐新歌", "下载目录", "使用国内 IP 地址", "远程 UNM 服务", "启用酷狗音乐平台", "自动识别剪贴板链接")
+        val hiddenInLocal = listOf("热搜榜", "自动播放推荐新歌", "下载目录", "使用国内 IP 地址", "启用远程 UNM 服务", "启用酷狗音乐平台", "自动识别剪贴板链接")
         hiddenInLocal.forEach { title ->
-            assertTrue(title, SettingsSearchIndex.search(title, localMode = false).any { it.title == title })
-            assertFalse(title, SettingsSearchIndex.search(title, localMode = true).any { it.title == title })
+            assertTrue(title, SettingsSearchIndex.search(title, localMode = false).entries.any { it.title == title })
+            assertFalse(title, SettingsSearchIndex.search(title, localMode = true).entries.any { it.title == title })
         }
 
         val keptInLocal = listOf("局域网联动", "清理缓存", "首页最近播放", "过滤 AMLL 歌词", "插件")
         keptInLocal.forEach { title ->
-            assertTrue(title, SettingsSearchIndex.search(title, localMode = true).any { it.title == title })
+            assertTrue(title, SettingsSearchIndex.search(title, localMode = true).entries.any { it.title == title })
         }
     }
 
     @Test
     fun scanSettingsSearchableOnlyInLocalMode() {
-        assertTrue(SettingsSearchIndex.search("授权文件夹", localMode = true).any { it.subMenu == SettingsSubMenu.LOCAL_SCAN })
-        assertFalse(SettingsSearchIndex.search("授权文件夹", localMode = false).any { it.subMenu == SettingsSubMenu.LOCAL_SCAN })
+        assertTrue(SettingsSearchIndex.search("授权文件夹", localMode = true).entries.any { it.subMenu == SettingsSubMenu.LOCAL_SCAN })
+        assertFalse(SettingsSearchIndex.search("授权文件夹", localMode = false).entries.any { it.subMenu == SettingsSubMenu.LOCAL_SCAN })
     }
 
     @Test
     fun bilingualLanguageSearchAndEnglishFilteringWork() {
         listOf("语言", "language", "English").forEach { query ->
-            val zhResults = SettingsSearchIndex.search(query, localMode = false)
+            val zhResults = SettingsSearchIndex.search(query, localMode = false).entries
             assertTrue("Missing language entry in zh-CN for $query", zhResults.any {
                 it.id == "appearance_language" && it.subMenu == SettingsSubMenu.APPEARANCE
             })
@@ -73,11 +73,11 @@ class SettingsPlatformFilterTest {
         AppI18n.update(AppLanguage.EN)
         assertEquals("LAN Link", SettingsPlatformFilter.subtitle(SettingsSubMenu.NETWORK, localMode = true))
         assertEquals("Connection, Network Access", SettingsPlatformFilter.subtitle(SettingsSubMenu.NETWORK, localMode = false))
-        assertFalse(SettingsSearchIndex.search("Trending Searches", localMode = true).any { it.id == "appearance_hot_search" })
-        assertTrue(SettingsSearchIndex.search("Trending Searches", localMode = false).any { it.id == "appearance_hot_search" })
+        assertFalse(SettingsSearchIndex.search("Trending Searches", localMode = true).entries.any { it.id == "appearance_hot_search" })
+        assertTrue(SettingsSearchIndex.search("Trending Searches", localMode = false).entries.any { it.id == "appearance_hot_search" })
 
         listOf("语言", "language", "English").forEach { query ->
-            val enResults = SettingsSearchIndex.search(query, localMode = false)
+            val enResults = SettingsSearchIndex.search(query, localMode = false).entries
             assertTrue("Missing language entry in en for $query", enResults.any {
                 it.id == "appearance_language" && it.subMenu == SettingsSubMenu.APPEARANCE && it.title == "Language"
             })

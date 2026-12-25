@@ -69,7 +69,7 @@ class CommonSettingsViewModelTest {
         vm.updateCrossfadeEnabled(true)
         vm.updateCrossfadeDurationMs(6_000)
 
-        settings.wifiQuality.awaitValue("hires")
+        settings.wifiQuality(com.lin0721.linmusic.core.source.MusicPlatform.NETEASE).awaitValue("hires")
         settings.showPlaybackQuality.awaitValue(true)
         settings.autoPlayOnStartup.awaitValue(true)
         settings.previousRestartsTrack.awaitValue(false)
@@ -165,7 +165,7 @@ class CommonSettingsViewModelTest {
 
     @Test
     fun stateFollowsPreferencesWhileSubscribed() = runBlocking {
-        settings.saveWifiQuality("exhigh")
+        settings.saveWifiQuality(com.lin0721.linmusic.core.source.MusicPlatform.NETEASE, "exhigh")
 
         assertEquals("exhigh", withTimeout(5_000) { vm.wifiQuality.first { it == "exhigh" } })
     }

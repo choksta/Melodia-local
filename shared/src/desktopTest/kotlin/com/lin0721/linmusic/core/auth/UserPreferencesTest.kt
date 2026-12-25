@@ -4,6 +4,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.lin0721.linmusic.core.platform.AccountId
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -38,7 +40,7 @@ class UserPreferencesTest {
         assertEquals(101L, prefs.activeUid.first())
         assertEquals("旧版用户", prefs.userProfile.first()?.nickname)
         assertEquals("MUSIC_U=legacy_token", prefs.cookies.first())
-        assertEquals(888_888L, prefs.lastLoginRefreshAt.first())
+        assertEquals(888_888L, prefs.activeAccountOf(MusicPlatform.NETEASE).first()?.lastLoginRefreshAt)
         assertEquals(setOf(11L, 22L), prefs.blockedArtistIds.first())
         assertEquals(listOf(UserProfile(101L, "旧版用户", "https://a.png")), prefs.accounts.first())
 
@@ -99,7 +101,7 @@ class UserPreferencesTest {
         assertTrue(prefs.switchTo(1L))
         assertEquals(1L, prefs.activeUid.first())
         assertEquals("MUSIC_U=a", prefs.cookies.first())
-        val acct1 = prefs.storedAccounts.first().first { it.uid == 1L }
+        val acct1 = prefs.accountsOf(MusicPlatform.NETEASE).first().first { it.uid == 1L }
         assertEquals(500L, acct1.lastUsedAt)
     }
 
@@ -114,16 +116,16 @@ class UserPreferencesTest {
         prefs.upsertAccount(StoredAccount(uid = 3L, nickname = "Active", cookies = "MUSIC_U=3"))
 
         // 移除非当前活跃账户不影响当前 activeUid
-        assertEquals(3L, prefs.removeAccount(1L))
+        assertEquals(AccountId.netease(3L), prefs.removePlatformAccount(AccountId.netease(1L)))
         assertEquals(3L, prefs.activeUid.first())
 
         // 移除当前活跃账户应切到 lastUsedAt 最近的剩余账户（uid=2）
-        assertEquals(2L, prefs.removeAccount(3L))
+        assertEquals(AccountId.netease(2L), prefs.removePlatformAccount(AccountId.netease(3L)))
         assertEquals(2L, prefs.activeUid.first())
         assertEquals("MUSIC_U=2", prefs.cookies.first())
 
         // 移除最后一个账户后回到未登录态
-        assertNull(prefs.removeAccount(2L))
+        assertNull(prefs.removePlatformAccount(AccountId.netease(2L)))
         assertNull(prefs.activeUid.first())
         assertNull(prefs.userProfile.first())
         assertNull(prefs.cookies.first())
@@ -152,23 +154,22 @@ class UserPreferencesTest {
         assertEquals(setOf(100L), prefs.blockedArtistIds.first())
 
         // 退出所有账户后切回 _anon 匿名键
-        prefs.removeAccount(1L)
-        prefs.removeAccount(2L)
+        prefs.removePlatformAccount(AccountId.netease(1L))
+        prefs.removePlatformAccount(AccountId.netease(2L))
         assertEquals(setOf(10L), prefs.blockedArtistIds.first())
     }
 
     @Test
-    fun legacySaveCookiesAndProfileApisOperateOnActiveAccount() = runTest {
+    fun saveUserProfileKeepsCredentialsAndClearRemovesActiveAccount() = runTest {
         val prefs = newPrefs()
-        prefs.saveCookies("MUSIC_U=staged")
-        assertEquals("MUSIC_U=staged", prefs.cookies.first())
+        prefs.upsertAccount(
+            StoredAccount(uid = 42L, nickname = "Before", cookies = "MUSIC_U=keep", lastLoginRefreshAt = 777L)
+        )
 
-        prefs.saveUserProfile(UserProfile(uid = 42L, nickname = "Compat", avatarUrl = ""))
-        assertEquals(42L, prefs.activeUid.first())
-        assertEquals("MUSIC_U=staged", prefs.cookies.first())
-
-        prefs.saveLastLoginRefreshAt(777L)
-        assertEquals(777L, prefs.lastLoginRefreshAt.first())
+        prefs.saveUserProfile(UserProfile(uid = 42L, nickname = "After", avatarUrl = ""))
+        assertEquals("After", prefs.userProfile.first()?.nickname)
+        assertEquals("MUSIC_U=keep", prefs.cookies.first())
+        assertEquals(777L, prefs.activeAccountOf(MusicPlatform.NETEASE).first()?.lastLoginRefreshAt)
 
         prefs.clearUserProfile()
         assertNull(prefs.activeUid.first())

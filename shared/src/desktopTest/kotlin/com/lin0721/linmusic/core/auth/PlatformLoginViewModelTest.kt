@@ -13,6 +13,7 @@ import java.util.Base64
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -82,24 +83,11 @@ class PlatformLoginViewModelTest {
                 listOf(
                     Result.success(PlatformQrPollResult.Waiting),
                     Result.success(PlatformQrPollResult.Confirming(nickname = "酷狗测试用户")),
-                    Result.success(
-                        PlatformQrPollResult.Authorized(
-                            PlatformAuthResult(
-                                platform = MusicPlatform.KUGOU,
-                                accountId = AccountId.kugou("10086"),
-                                nickname = "酷狗测试用户",
-                                avatarUrl = "https://example.com/kg.png",
-                                credentials = mapOf("token" to "tok_abc", "userid" to "10086"),
-                                vipLabel = "酷狗 VIP",
-                                account = kugouAccount
-                            )
-                        )
-                    )
+                    Result.success(PlatformQrPollResult.Authorized(PlatformAuthResult(kugouAccount)))
                 )
             )
         }
         val (prefs, _, vm) = createEnv(provider)
-        prefs.upsertPlatformAccount(kugouAccount, activate = true)
 
         val events = mutableListOf<PlatformAccountChangeEvent>()
         val eventJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -127,6 +115,7 @@ class PlatformLoginViewModelTest {
         assertTrue(success is PlatformQrState.Success)
         assertEquals(AccountId.kugou("10086"), (success as PlatformQrState.Success).account.accountId)
         assertEquals(AccountId.kugou("10086"), callbackAccount?.accountId)
+        assertEquals(AccountId.kugou("10086"), prefs.activeAccountOf(MusicPlatform.KUGOU).first()?.accountId)
 
         eventJob.join()
         assertEquals(MusicPlatform.KUGOU, events.single().platform)
@@ -173,15 +162,7 @@ class PlatformLoginViewModelTest {
             credentials = mapOf("token" to "tok_phone", "userid" to "20001")
         )
         val provider = FakeKugouAuthProvider().apply {
-            phoneLoginResult = Result.success(
-                PlatformAuthResult(
-                    platform = MusicPlatform.KUGOU,
-                    accountId = account.accountId,
-                    nickname = account.nickname,
-                    credentials = account.credentials,
-                    account = account
-                )
-            )
+            phoneLoginResult = Result.success(PlatformAuthResult(account))
         }
         val (_, _, vm) = createEnv(provider)
 
@@ -432,6 +413,44 @@ class PlatformLoginViewModelTest {
                 assertFalse("Unexpected Kugou in: $text", text.contains("Kugou", ignoreCase = true))
             }
         }
+    }
+
+    @Test
+    fun sixthAccountShowsLimitErrorForQrAndPhoneLogin() = runTest(testDispatcher) {
+        fun account(uid: Long) = StoredAccount(
+            uid = uid,
+            nickname = "酷狗$uid",
+            platform = MusicPlatform.KUGOU,
+            platformUid = uid.toString(),
+            credentials = mapOf("token" to "tok_$uid")
+        )
+        val provider = FakeKugouAuthProvider().apply {
+            pollResults = ArrayDeque(
+                listOf(Result.success(PlatformQrPollResult.Authorized(PlatformAuthResult(account(6L)))))
+            )
+            phoneLoginResult = Result.success(PlatformAuthResult(account(6L)))
+        }
+        val (prefs, _, vm) = createEnv(provider)
+        for (uid in 1L..5L) prefs.upsertPlatformAccount(account(uid))
+        val expected = ZhCnStrings.common.onboardingAccountLimitReached(UserPreferences.MAX_ACCOUNTS)
+        var successCalls = 0
+
+        vm.startQrLogin { successCalls++ }
+        runCurrent()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(expected, (vm.qrState.value as PlatformQrState.Error).message)
+
+        vm.loginByPhone("13800138000", "123456") { successCalls++ }
+        runCurrent()
+        assertEquals(expected, (vm.phoneState.value as PlatformPhoneLoginState.Error).message)
+
+        assertEquals(0, successCalls)
+        assertEquals(
+            setOf(1L, 2L, 3L, 4L, 5L),
+            prefs.accountsOf(MusicPlatform.KUGOU).first().map { it.uid }.toSet()
+        )
+        vm.reset()
     }
 }
 

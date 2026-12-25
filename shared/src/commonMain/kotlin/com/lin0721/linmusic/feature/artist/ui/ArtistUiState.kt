@@ -21,11 +21,13 @@ sealed interface ArtistUiState {
         val albums: List<ArtistAlbum>,
         val albumsHasMore: Boolean = false,
         val albumsLoadingMore: Boolean = false,
+        val albumsLoadMoreError: String? = null,
         val similarArtists: List<ArtistInfo>,
         // 全部歌曲列表，进入歌手页后按热门排序分页加载
         val allSongs: List<Track> = emptyList(),
         val allSongsHasMore: Boolean = false,
         val allSongsLoadingMore: Boolean = false,
+        val allSongsLoadMoreError: String? = null,
         val allSongsLoaded: Boolean = false,
         val artistEntityId: String = if (artist.id > 0L) ArtistId.netease(artist.id).canonical else "",
         val platform: MusicPlatform = MusicPlatform.NETEASE,

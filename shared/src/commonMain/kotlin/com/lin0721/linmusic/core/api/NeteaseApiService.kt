@@ -14,17 +14,18 @@ import retrofit2.http.POST
 // 账号鉴权相关的网易云 Retrofit 接口定义（跨业务域共用，由 core/auth 消费）。
 interface NeteaseApiService {
 
-    // 获取当前登录账号信息；传入 overrideCookie 时使用指定凭据校验（添加账户时不污染原会话）
+    // 获取 overrideCookie 所属账号的信息
     @POST("/eapi/nuser/account/get")
     suspend fun getAccountInfo(
         @Body body: EmptyBody = EmptyBody(),
-        @Header(HeaderInterceptor.HEADER_OVERRIDE_SESSION_COOKIE) overrideCookie: String? = null
+        @Header(HeaderInterceptor.HEADER_OVERRIDE_SESSION_COOKIE) overrideCookie: String
     ): AccountInfoResponse
 
-    // 退出登录
+    // 退出 overrideCookie 所属账号的登录
     @POST("/eapi/logout")
     suspend fun logoutApi(
-        @Body body: EmptyBody = EmptyBody()
+        @Body body: EmptyBody = EmptyBody(),
+        @Header(HeaderInterceptor.HEADER_OVERRIDE_SESSION_COOKIE) overrideCookie: String
     ): LogoutApiResponse
 
     // 获取二维码登录 key（声明不附带已登录会话 Cookie，避免旧会话干扰）
@@ -41,10 +42,11 @@ interface NeteaseApiService {
         @Body body: QrCheckRequest
     ): Response<QrCheckResponse>
 
-    // 刷新登录态，参考 api-enhanced login_refresh；新 Cookie 在 Set-Cookie 里
+    // 刷新 overrideCookie 所属账号的登录态，参考 api-enhanced login_refresh；新 Cookie 在 Set-Cookie 里
     @POST("/weapi/login/token/refresh")
     suspend fun refreshLogin(
-        @Body body: EmptyBody = EmptyBody()
+        @Body body: EmptyBody = EmptyBody(),
+        @Header(HeaderInterceptor.HEADER_OVERRIDE_SESSION_COOKIE) overrideCookie: String
     ): Response<LoginRefreshResponse>
 }
 

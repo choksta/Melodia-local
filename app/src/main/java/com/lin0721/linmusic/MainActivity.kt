@@ -70,6 +70,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.lin0721.linmusic.core.lanlink.LanLinkAndroidClient
 import com.lin0721.linmusic.core.player.ACTION_OPEN_PLAYER_PAGE
 import com.lin0721.linmusic.core.player.ACTION_OPEN_SLEEP_TIMER_FROM_NOTIFICATION
 import com.lin0721.linmusic.core.player.PlayerPageRequests
@@ -110,6 +111,7 @@ class MainActivity : ComponentActivity() {
     private val songLinkRequests: SongLinkRequests by inject()
     private val platformCaptchaBroker: PlatformCaptchaBroker by inject()
     private val userPreferences: UserPreferences by inject()
+    private val lanLinkAndroidClient: LanLinkAndroidClient by inject()
 
     // 仅在 onStart 后重新获得窗口焦点时查剪贴板，避免弹窗/输入法关闭反复读取
     private var checkClipboardOnNextFocus = false
@@ -265,6 +267,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         checkClipboardOnNextFocus = true
+        lanLinkAndroidClient.onAppForeground()
     }
 
     override fun onNewIntent(intent: Intent) {

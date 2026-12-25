@@ -119,7 +119,7 @@ internal fun RouteContent(
         )
         is DesktopRoute.PlaylistCategory -> PlaylistCategoryPage(
             category = route.name,
-            viewModel = frameHost.pageViewModel(entry, factory, toasts = { it.toastEvent }),
+            viewModel = frameHost.pageViewModel(entry, factory),
             onPlaylistClick = { id, title -> state.navigate(DesktopRoute.Playlist(id, title)) }
         )
         is DesktopRoute.PlatformCategory -> PlatformCategoryPage(
@@ -186,7 +186,7 @@ internal fun RouteContent(
             initialPeerUid = route.peerUid,
             initialPeerName = route.peerName,
             initialPeerAvatar = route.peerAvatar,
-            messageViewModel = frameHost.pageViewModel(entry, factory, toasts = { it.toastEvent }),
+            messageViewModel = frameHost.pageViewModel(entry, factory),
             chatViewModel = frameHost.pageViewModel(entry, factory, toasts = { it.toastEvent }),
             unreadMonitor = deps.privateUnreadMonitor
         )

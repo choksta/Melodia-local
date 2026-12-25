@@ -68,6 +68,7 @@ class KeyedStoreTest {
     ): KeyedStore<String, List<String>> = KeyedStore(
         serializer = ListSerializer(String.serializer()),
         diskKey = { "list_$it" },
+        diskScope = { uid.toString() },
         fetcher = fetcher,
         metadataCache = cache,
         onlineState = onlineState,
@@ -522,6 +523,7 @@ class KeyedStoreTest {
         val store = KeyedStore<String, List<String>>(
             serializer = ListSerializer(String.serializer()),
             diskKey = { "merge_$it" },
+            diskScope = { uid.toString() },
             fetcher = {
                 val n = round.incrementAndGet()
                 Result.success(if (n == 1) listOf("a", "b") else listOf("b", "c"))
@@ -592,5 +594,27 @@ class KeyedStoreTest {
 
         store.updateIfPresent("p2") { it + "appended" }
         assertEquals(listOf("base_p2", "appended"), f2.value.data)
+    }
+
+    @Test
+    fun `等待写盘期间切换账号仍写入原账号目录`() = runBlocking {
+        val scopeReads = AtomicInteger(0)
+        val store = KeyedStore<String, List<String>>(
+            serializer = ListSerializer(String.serializer()),
+            diskKey = { "list_$it" },
+            diskScope = { uid.toString().also { scopeReads.incrementAndGet() } },
+            fetcher = { Result.success(listOf("a")) },
+            metadataCache = newCache(),
+            diskWriteDebounceMs = 1_000L,
+            nowMs = { currentTimeMs },
+            scope = storeScope
+        )
+        store.observe("p1")
+        // 第一次是读盘，第二次是写盘；写盘的目录要在等待结束前就定好
+        waitUntil(timeoutMs = 800L) { scopeReads.get().takeIf { it == 2 } }
+        uid = 2L
+
+        waitUntil { File(dir, "1/list_p1.json").takeIf { it.isFile } }
+        assertFalse(File(dir, "2").exists())
     }
 }

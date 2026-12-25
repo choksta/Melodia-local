@@ -32,7 +32,7 @@ internal val EnSettingsDetailStrings: SettingsDetailStrings = object : SettingsD
         override val showSongMaxQualityTitle = "Show Max Song Quality"
         override val showSongMaxQualitySubtitle = "Show the highest available quality badge before artist names in track lists"
         override val showSongVipBadgeTitle = "Show VIP Badge"
-        override val showSongVipBadgeSubtitle = "Mark songs that require a membership after the title in track lists"
+        override val showSongVipBadgeSubtitle = "Mark songs that require a membership in track lists"
         override val wifiQualityPickerTitle = "Select Wi-Fi Quality"
         override val downloadQualityPickerTitle = "Select Download Quality"
         override val mobileQualityPickerTitle = "Select Mobile Data Quality"
@@ -44,6 +44,7 @@ internal val EnSettingsDetailStrings: SettingsDetailStrings = object : SettingsD
         override val qualityHiRes = "Hi-Res"
         override val qualitySurround = "Surround"
         override val qualityImmersive = "Immersive"
+        override val qualityImmersiveDolby = "Immersive / Dolby"
         override val qualityDolby = "Dolby Atmos"
         override val qualityMaster = "Master"
 
@@ -121,6 +122,8 @@ internal val EnSettingsDetailStrings: SettingsDetailStrings = object : SettingsD
             "jymaster" -> qualityMaster
             else -> quality
         }
+
+        override fun currentPlatformLabel(platformName: String) = "Platform: $platformName"
 
         override fun qualityBadgeLabel(badge: QualityBadge) = when (badge) {
             QualityBadge.Standard -> badgeStandard
@@ -816,6 +819,7 @@ internal val EnSettingsDetailStrings: SettingsDetailStrings = object : SettingsD
         override val baseUrlLabel = "API Base URL"
         override val baseUrlPlaceholder = "https://api.openai.com/v1"
         override val apiKeyLabel = "API Key"
+        override val apiKeyOptionalLabel = "API Key (optional)"
         override val apiKeyPlaceholder = "sk-..."
         override val modelLabel = "Model"
         override val modelPlaceholder = "Fetch and select, or type a name"

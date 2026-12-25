@@ -183,7 +183,11 @@ import com.lin0721.linmusic.core.ui.badge.DragBadgeOverlayHost
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaPlayerPanelAtStart
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.player.DecryptInstallPrompt
 import com.lin0721.linmusic.core.player.FfmpegInstallPrompt
+import com.lin0721.linmusic.core.player.decrypt.DecryptCatalogInfo
+import com.lin0721.linmusic.core.player.decrypt.DecryptComponentManager
+import com.lin0721.linmusic.core.player.decrypt.DecryptComponentState
 import com.lin0721.linmusic.core.player.component.NativeComponentState
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegCatalogInfo
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegComponentManager
@@ -315,6 +319,7 @@ fun MelodiaApp() {
         null
     }
     val ffmpegComponentManager: FfmpegComponentManager = koinInject()
+    val decryptComponentManager: DecryptComponentManager = koinInject()
     val currentTrack by viewModel.playerManager.nowPlaying.collectAsStateWithLifecycle()
     // 私人 FM 需要判断当前播放上下文，走底层 PlayerManager（Routing 层只做目标路由）
     val playContext by viewModel.playerManager.playContext.collectAsStateWithLifecycle()
@@ -458,7 +463,9 @@ fun MelodiaApp() {
     LaunchedEffect(sessionMonitor) {
         sessionMonitor.expiredNotices.collect { notice ->
             val nextProfile = notice.nextProfile
-            if (nextProfile != null) {
+            if (!notice.wasActive) {
+                ToastManager.showToast(AppI18n.current.common.accountExpiredRemoved(notice.expiredProfile.nickname))
+            } else if (nextProfile != null) {
                 ToastManager.showToast(AppI18n.current.common.accountExpiredSwitched(nextProfile.nickname))
             } else {
                 ToastManager.showToast(AppI18n.current.common.accountExpiredRelogin)
@@ -472,7 +479,14 @@ fun MelodiaApp() {
             val platform = notice.platform
             if (platform == MusicPlatform.KUGOU || platform == MusicPlatform.QQ) {
                 val nextAccount = notice.nextAccount
-                if (nextAccount != null) {
+                if (!notice.wasActive) {
+                    val expired = notice.expiredAccount
+                    ToastManager.showToast(
+                        AppI18n.current.common.accountExpiredRemoved(
+                            expired.nickname.ifBlank { expired.effectivePlatformUid }
+                        )
+                    )
+                } else if (nextAccount != null) {
                     ToastManager.showToast(
                         PlatformMessages.sessionExpiredSwitchedToast(
                             platform = platform,
@@ -1833,6 +1847,50 @@ fun MelodiaApp() {
                 }
             )
         }
+
+        // 10. 播放 QQ 歌曲且解密组件未安装时弹窗并自动下载
+        val decryptPrompt by playerManager.decryptInstallPrompt.collectAsStateWithLifecycle()
+        val decryptState by decryptComponentManager.state.collectAsStateWithLifecycle()
+        val decryptCatalogInfo by decryptComponentManager.catalogInfo.collectAsStateWithLifecycle()
+        var decryptDownloadJob by remember { mutableStateOf<Job?>(null) }
+        var decryptErrorOverride by remember(decryptPrompt) { mutableStateOf<String?>(null) }
+        val startDecryptDownload: () -> Unit = {
+            if (decryptState !is NativeComponentState.Downloading && decryptDownloadJob?.isActive != true) {
+                decryptErrorOverride = null
+                decryptDownloadJob = scope.launch {
+                    try {
+                        if (decryptComponentManager.installOrUpdate()) {
+                            // 更新时同进程无法重新绑定 .so，按失败提示重启
+                            if (decryptComponentManager.restartRequired.value) {
+                                decryptErrorOverride = AppI18n.current.common.decryptRestartRequiredError
+                            } else {
+                                playerManager.replayAfterDecryptInstall()
+                            }
+                        }
+                    } finally {
+                        decryptDownloadJob = null
+                    }
+                }
+            }
+        }
+        decryptPrompt?.let { prompt ->
+            // 弹窗打开即自动触发一次下载，避免重组重复启动
+            LaunchedEffect(prompt) {
+                startDecryptDownload()
+            }
+            DecryptInstallPromptDialog(
+                componentState = decryptState,
+                catalogInfo = decryptCatalogInfo,
+                errorOverride = decryptErrorOverride,
+                onRetry = startDecryptDownload,
+                onCancel = {
+                    decryptDownloadJob?.cancel()
+                    decryptDownloadJob = null
+                    decryptErrorOverride = null
+                    playerManager.dismissDecryptInstallPrompt()
+                }
+            )
+        }
     }
     }
 }
@@ -1919,6 +1977,94 @@ private fun FfmpegInstallPromptDialog(
                     color = if (isDownloading) MelodiaColors.TextTertiary else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
+            }
+        },
+        dismissButton = {
+            MelodiaTextButton(onClick = onCancel) {
+                Text(common.cancel, color = MaterialTheme.colorScheme.onSurface)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium
+    )
+}
+
+@Composable
+private fun DecryptInstallPromptDialog(
+    componentState: DecryptComponentState,
+    catalogInfo: DecryptCatalogInfo,
+    errorOverride: String?,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val common = S.common
+    val isDownloading = componentState is NativeComponentState.Downloading
+    val sizeText = catalogInfo.remoteSizeBytes?.let(::formatComponentSize)
+    val errorText = errorOverride ?: (componentState as? NativeComponentState.Failed)?.reason
+
+    AlertDialog(
+        onDismissRequest = { if (!isDownloading) onCancel() },
+        title = {
+            Text(
+                text = common.decryptDialogTitle,
+                color = MelodiaColors.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = common.decryptDialogMessage(sizeText),
+                    color = MelodiaColors.TextSecondary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+                when {
+                    componentState is NativeComponentState.Downloading -> {
+                        val progress = componentState.progress
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = common.ffmpegDownloadingProgress(
+                                    (progress * 100).toInt(),
+                                    formatComponentSize(componentState.downloadedBytes),
+                                    formatComponentSize(componentState.totalBytes)
+                                ),
+                                color = MelodiaColors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = common.ffmpegConnecting,
+                                color = MelodiaColors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    errorText != null -> {
+                        Text(
+                            text = errorText,
+                            color = MelodiaColors.Error,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (errorText != null) {
+                MelodiaTextButton(onClick = onRetry) {
+                    Text(
+                        text = common.retry,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         },
         dismissButton = {

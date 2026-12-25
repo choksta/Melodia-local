@@ -69,7 +69,8 @@ class QqPlaybackService(
             ?: cleanMid
 
         val chain = QqFileType.fallbackChainFor(quality)
-        val plain = requestPlainUrl(cleanMid, resolvedMediaMid, chain.filterNot { it.encrypted }, credential)
+        val plainCandidates = chain.filter { !it.encrypted && (detail?.mayHaveFile(it) ?: true) }
+        val plain = requestPlainUrl(cleanMid, resolvedMediaMid, plainCandidates, credential)
 
         val preferredEncrypted = chain
             .takeWhile { it != plain?.fileType }
@@ -88,7 +89,9 @@ class QqPlaybackService(
             null
         }
 
-        encrypted ?: plain ?: run {
+        if (encrypted != null) return@runCatchingCancellable encrypted
+
+        plain ?: run {
             AppLogger.w(TAG, "QQ 音乐暂无可用直链 songMid=$cleanMid candidates=${chain.size}")
             throw AppError.BizError(-1, "QQ 音乐暂无可用播放直链")
         }
@@ -100,6 +103,7 @@ class QqPlaybackService(
         candidates: List<QqFileType>,
         credential: QqCredential
     ): QqSongUrlResult? {
+        if (candidates.isEmpty()) return null
         val filenames = candidates.map { it.filename(mediaMid) }
 
         val response = executeVkeyCgi(

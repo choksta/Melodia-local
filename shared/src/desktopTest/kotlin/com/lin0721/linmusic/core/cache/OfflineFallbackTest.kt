@@ -104,4 +104,42 @@ class OfflineFallbackTest {
 
         assertNull(cache.read("songs", ListSerializer(String.serializer())))
     }
+
+    @Test
+    fun `开启回退时在线失败读取缓存`() = runBlocking {
+        val online = FakeOnlineState(true)
+        val fallback = fallback(online)
+        fallback.cached("songs") { flow { emit(Result.success(listOf("cached"))) } }.first()
+
+        val result = fallback.cached<List<String>>("songs", fallbackOnFailure = true) {
+            flow { emit(Result.failure(AppError.NetworkError)) }
+        }.first()
+
+        assertEquals(listOf("cached"), result.getOrNull())
+    }
+
+    @Test
+    fun `开启回退时无缓存返回原失败`() = runBlocking {
+        val fallback = fallback(FakeOnlineState(true))
+        val original = IllegalStateException("原始错误")
+
+        val result = fallback.cached<List<String>>("missing", fallbackOnFailure = true) {
+            flow { emit(Result.failure(original)) }
+        }.first()
+
+        assertEquals(original, result.exceptionOrNull())
+    }
+
+    @Test
+    fun `开启回退时Unauthorized不回退缓存`() = runBlocking {
+        val online = FakeOnlineState(true)
+        val fallback = fallback(online)
+        fallback.cached("songs") { flow { emit(Result.success(listOf("cached"))) } }.first()
+
+        val result = fallback.cached<List<String>>("songs", fallbackOnFailure = true) {
+            flow { emit(Result.failure(AppError.Unauthorized)) }
+        }.first()
+
+        assertTrue(result.exceptionOrNull() is AppError.Unauthorized)
+    }
 }

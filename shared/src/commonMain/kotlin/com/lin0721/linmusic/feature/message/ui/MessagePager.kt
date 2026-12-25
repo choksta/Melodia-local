@@ -20,7 +20,8 @@ sealed interface MessageListState<out T> {
         val items: List<T>,
         val hasMore: Boolean,
         val cursor: Long,
-        val isLoadingMore: Boolean = false
+        val isLoadingMore: Boolean = false,
+        val loadMoreError: String? = null
     ) : MessageListState<T>
 
     data class Error(val message: String) : MessageListState<Nothing>
@@ -33,7 +34,6 @@ class MessagePager<T>(
     private val fetch: (cursor: Long) -> Flow<Result<MessagePage<T>>>,
     private val keyOf: (T) -> Any,
     private val errorMessage: (Throwable) -> String,
-    private val onToast: suspend (String) -> Unit,
     private val onPageLoaded: (List<T>) -> Unit = {}
 ) {
     private val _state = MutableStateFlow<MessageListState<T>>(MessageListState.Idle)
@@ -86,7 +86,7 @@ class MessagePager<T>(
     fun loadMore() {
         val current = _state.value as? MessageListState.Success ?: return
         if (!current.hasMore || current.isLoadingMore) return
-        _state.value = current.copy(isLoadingMore = true)
+        _state.value = current.copy(isLoadingMore = true, loadMoreError = null)
         job = scope.launch {
             fetch(current.cursor).first()
                 .onSuccess { page ->
@@ -96,14 +96,17 @@ class MessagePager<T>(
                         items = latest.items + page.items.filter { keyOf(it) !in knownKeys }.distinctBy(keyOf),
                         hasMore = page.hasMore,
                         cursor = page.nextCursor,
-                        isLoadingMore = false
+                        isLoadingMore = false,
+                        loadMoreError = null
                     )
                     onPageLoaded(page.items)
                 }
                 .onFailure {
-                    onToast(errorMessage(it))
                     val latest = _state.value as? MessageListState.Success ?: return@onFailure
-                    _state.value = latest.copy(isLoadingMore = false)
+                    _state.value = latest.copy(
+                        isLoadingMore = false,
+                        loadMoreError = errorMessage(it)
+                    )
                 }
         }
     }

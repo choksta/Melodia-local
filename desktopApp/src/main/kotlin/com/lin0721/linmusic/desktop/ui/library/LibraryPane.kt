@@ -54,8 +54,9 @@ fun LibraryPane(
     onItemClick: (LibraryItem) -> Unit,
     onModeChange: (LibraryMode) -> Unit,
     viewMode: LibraryViewMode,
-    onViewModeChange: (LibraryViewMode) -> Unit,
-    onFilterToggle: (LibraryFilter) -> Unit,
+    expandedViewMode: LibraryViewMode,
+    onViewModeChange: (LibraryMode, LibraryViewMode) -> Unit,
+    onFilterSelect: (LibraryFilter) -> Unit,
     onSortOrderChange: (LibrarySortOrder) -> Unit,
     extras: LibraryExtrasEntry,
     shortcutsState: LibraryShortcutsState,
@@ -105,14 +106,16 @@ fun LibraryPane(
                                 localViewModel = localVm
                             )
                             LibraryMode.DEFAULT -> LibrarySidebar(
-                                viewModel, isLoggedIn, onLoginClick, onItemClick, onModeChange, viewMode, onViewModeChange,
-                                onFilterToggle, onSortOrderChange, extras, shortcutsState,
+                                viewModel, isLoggedIn, onLoginClick, onItemClick, onModeChange,
+                                viewMode, { onViewModeChange(LibraryMode.DEFAULT, it) },
+                                onFilterSelect, onSortOrderChange, extras, shortcutsState,
                                 localViewModel = localVm,
                                 footer = footer
                             )
                             LibraryMode.EXPANDED -> LibraryExpanded(
-                                viewModel, isLoggedIn, onLoginClick, onItemClick, onModeChange, viewMode, onViewModeChange,
-                                onFilterToggle, onSortOrderChange, extras, shortcutsState,
+                                viewModel, isLoggedIn, onLoginClick, onItemClick, onModeChange,
+                                expandedViewMode, { onViewModeChange(LibraryMode.EXPANDED, it) },
+                                onFilterSelect, onSortOrderChange, extras, shortcutsState,
                                 localViewModel = localVm
                             )
                         }

@@ -21,8 +21,13 @@ import com.lin0721.linmusic.core.dislike.DislikeCache
 import com.lin0721.linmusic.core.offline.OfflinePlayability
 import com.lin0721.linmusic.core.player.data.PlaybackApi
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
+import com.lin0721.linmusic.core.songavailability.SongAvailabilityCache
+import com.lin0721.linmusic.core.songavailability.fetchSongPrivileges
+import com.lin0721.linmusic.core.songavailability.statusById
+import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.songquality.SongQualityCache
-import com.lin0721.linmusic.core.songquality.fetchSongMaxQuality
+import com.lin0721.linmusic.core.songquality.maxQualityById
 import com.lin0721.linmusic.core.playlistmutation.PlaylistMutationBus
 import com.lin0721.linmusic.core.songlike.LoadLikedSongIdsUseCase
 import com.lin0721.linmusic.feature.create.data.CreateRepository
@@ -33,7 +38,9 @@ import com.lin0721.linmusic.feature.podcast.ui.PodcastPlayerController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import com.lin0721.linmusic.core.platform.toUnified
 import com.lin0721.linmusic.feature.music.data.MusicRepository
 import com.lin0721.linmusic.feature.music.data.MusicRepositoryImpl
@@ -148,14 +155,32 @@ val repositoryModule = module {
     // 播放器里的播客订阅状态，迷你条与全屏播放页共用，随进程存活
     single { PodcastPlayerController(CoroutineScope(SupervisorJob() + Dispatchers.Main), get(), get(), get(), get(), getOrNull()) }
 
+    // 歌曲版权可用性内存缓存，供列表行置灰补查，随进程存活
+    single(createdAtStart = true) {
+        val api = get<PlaybackApi>()
+        val onlineState = getOrNull<com.lin0721.linmusic.core.network.OnlineStateProvider>()
+        SongAvailabilityCache(
+            fetcher = { ids -> fetchSongPrivileges(api, ids).statusById() },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            online = onlineState?.online ?: MutableStateFlow(true),
+            accountChanges = get<UserPreferences>().activeAccountsByPlatform.map { it[MusicPlatform.NETEASE]?.uid }
+        )
+    }
+
     // 歌曲列表最高音质徽标的补查缓存，两端列表共用，随进程存活；启动时加载持久化缓存
     single(createdAtStart = true) {
         val api = get<PlaybackApi>()
         val onlineState = getOrNull<com.lin0721.linmusic.core.network.OnlineStateProvider>()
         val settingsPreferences = get<SettingsPreferences>()
+        val availabilityCache = get<SongAvailabilityCache>()
         SongQualityCache(
             enabledFlow = settingsPreferences.showSongMaxQuality,
-            fetcher = { ids -> fetchSongMaxQuality(api, ids) },
+            fetcher = { ids ->
+                val epoch = availabilityCache.accountEpoch
+                val privileges = fetchSongPrivileges(api, ids)
+                availabilityCache.seed(privileges.statusById(), epoch)
+                privileges.maxQualityById()
+            },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
             dataStore = getOrNull(org.koin.core.qualifier.named(com.lin0721.linmusic.core.preferences.PreferencesStores.SONG_QUALITY)),
             isOnline = { onlineState?.isOnline() ?: true },
@@ -334,6 +359,7 @@ val repositoryModule = module {
     single {
         PlaybackRepositoryImpl(
             apiService = get(),
+            cloudApi = get(),
             settingsPreferences = get(),
             userPreferences = get(),
             userPlaylistRepository = get(),

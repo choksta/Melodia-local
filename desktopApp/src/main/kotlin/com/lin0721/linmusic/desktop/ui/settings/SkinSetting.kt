@@ -110,8 +110,8 @@ internal fun SkinSetting(settings: ThemeSettings, repository: SkinRepository) {
     val common = S.common
     val desktop = S.desktop
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(settingsStrings.skinTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
-        Text(settingsStrings.skinSubtitle, color = DesktopColors.TextGray, fontSize = 12.sp)
+        SettingsHighlightedText(settingsStrings.skinTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
+        SettingsHighlightedText(settingsStrings.skinSubtitle, color = DesktopColors.TextGray, fontSize = 12.sp)
         FlowRow(
             Modifier.padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

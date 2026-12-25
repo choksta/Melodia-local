@@ -102,5 +102,6 @@ interface LibraryStrings {
     fun kugouCollectedPlaylistSubtitle(owner: String): String
     fun kugouPlaylistSubtitle(owner: String): String
     fun toastPinned(title: String): String
+    fun toastPinnedLocalOnly(title: String): String
     fun toastUnpinned(title: String): String
 }

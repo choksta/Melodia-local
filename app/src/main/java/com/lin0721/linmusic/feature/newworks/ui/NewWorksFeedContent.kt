@@ -51,6 +51,7 @@ import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectItem
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectSheet
@@ -143,10 +144,10 @@ private fun NewWorksFeedList(
     actions: NewWorksFeedActions
 ) {
     val gridState = rememberLazyGridState()
-    val shouldLoadMore by remember(state.releases.size, state.hasMore, state.isLoadingMore) {
+    val shouldLoadMore by remember(state.releases.size, state.hasMore, state.isLoadingMore, state.loadMoreError) {
         derivedStateOf {
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisible >= gridState.layoutInfo.totalItemsCount - 2 && state.hasMore && !state.isLoadingMore
+            lastVisible >= gridState.layoutInfo.totalItemsCount - 2 && state.hasMore && !state.isLoadingMore && state.loadMoreError == null
         }
     }
     LaunchedEffect(shouldLoadMore) {
@@ -220,6 +221,11 @@ private fun NewWorksFeedList(
                         strokeWidth = 2.dp
                     )
                 }
+            }
+        }
+        state.loadMoreError?.let { message ->
+            item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                LoadMoreError(message, actions.onLoadMore)
             }
         }
     }

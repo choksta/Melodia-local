@@ -51,6 +51,7 @@ interface SettingsQualitySourcesStrings {
     val qualityHiRes: String
     val qualitySurround: String
     val qualityImmersive: String
+    val qualityImmersiveDolby: String
     val qualityDolby: String
     val qualityMaster: String
     val badgeStandard: String
@@ -119,6 +120,7 @@ interface SettingsQualitySourcesStrings {
     val scriptPickerTitle: String
 
     fun qualityDisplayName(quality: String): String
+    fun currentPlatformLabel(platformName: String): String
     fun qualityBadgeLabel(badge: QualityBadge): String
     fun pluginAuthorLabel(author: String): String
     fun readFileFailedWithReason(reason: String): String
@@ -716,6 +718,7 @@ interface SettingsAiGuideStrings {
     val baseUrlLabel: String
     val baseUrlPlaceholder: String
     val apiKeyLabel: String
+    val apiKeyOptionalLabel: String
     val apiKeyPlaceholder: String
     val modelLabel: String
     val modelPlaceholder: String

@@ -34,22 +34,30 @@ class MetadataCache private constructor(
     private val json = Json { ignoreUnknownKeys = true }
     private val writeLock = Mutex()
 
-    suspend fun <T> read(key: String, serializer: KSerializer<T>): T? = withContext(Dispatchers.IO) {
-        try {
-            val file = fileFor(key)
-            if (!file.isFile) return@withContext null
-            json.decodeFromString(serializer, file.readText())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            AppLogger.w(TAG, "读取缓存失败 key=$key", e)
-            null
-        }
-    }
-
-    suspend fun <T> write(key: String, serializer: KSerializer<T>, value: T, modifiedAtMs: Long? = null) {
+    // scope 指定所属账号的目录，为空时用当前账号
+    suspend fun <T> read(key: String, serializer: KSerializer<T>, scope: String? = null): T? =
         withContext(Dispatchers.IO) {
-            writeLock.withLock { writeLocked(key, serializer, value, modifiedAtMs) }
+            try {
+                val file = fileFor(key, scope)
+                if (!file.isFile) return@withContext null
+                json.decodeFromString(serializer, file.readText())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "读取缓存失败 key=$key", e)
+                null
+            }
+        }
+
+    suspend fun <T> write(
+        key: String,
+        serializer: KSerializer<T>,
+        value: T,
+        modifiedAtMs: Long? = null,
+        scope: String? = null
+    ) {
+        withContext(Dispatchers.IO) {
+            writeLock.withLock { writeLocked(key, serializer, value, modifiedAtMs, scope) }
         }
     }
 
@@ -59,7 +67,7 @@ class MetadataCache private constructor(
             writeLock.withLock {
                 val file = fileFor(key)
                 if (file.isFile && file.lastModified() / 1000 >= modifiedAtMs / 1000) return@withLock false
-                writeLocked(key, serializer, value, modifiedAtMs)
+                writeLocked(key, serializer, value, modifiedAtMs, scope = null)
             }
         }
 
@@ -75,10 +83,16 @@ class MetadataCache private constructor(
             .orEmpty()
     }
 
-    private suspend fun <T> writeLocked(key: String, serializer: KSerializer<T>, value: T, modifiedAtMs: Long?): Boolean {
+    private suspend fun <T> writeLocked(
+        key: String,
+        serializer: KSerializer<T>,
+        value: T,
+        modifiedAtMs: Long?,
+        scope: String?
+    ): Boolean {
         var temp: File? = null
         return try {
-            val target = fileFor(key)
+            val target = fileFor(key, scope)
             target.parentFile?.mkdirs()
             val pending = File(target.parentFile, "${target.name}.tmp").also { temp = it }
             pending.writeText(json.encodeToString(serializer, value))
@@ -114,7 +128,7 @@ class MetadataCache private constructor(
         }
     }
 
-    // 退出登录时清空所有账号的缓存
+    // 清空所有账号的缓存
     suspend fun clearAll() {
         withContext(Dispatchers.IO) {
             writeLock.withLock {
@@ -127,11 +141,12 @@ class MetadataCache private constructor(
         }
     }
 
-    private suspend fun fileFor(key: String): File =
-        File(scopeDir(), UNSAFE_NAME_CHARS.replace(key, "_") + FILE_SUFFIX)
+    private suspend fun fileFor(key: String, scope: String? = null): File =
+        File(scopeDir(scope), UNSAFE_NAME_CHARS.replace(key, "_") + FILE_SUFFIX)
 
-    private suspend fun scopeDir(): File {
-        val rawScope = accountScopeKey?.invoke()?.trim()?.takeIf { it.isNotEmpty() }
+    private suspend fun scopeDir(scope: String? = null): File {
+        val rawScope = scope
+            ?: accountScopeKey?.invoke()?.trim()?.takeIf { it.isNotEmpty() }
             ?: (currentUid?.invoke() ?: 0L).toString()
         return File(rootDir, UNSAFE_NAME_CHARS.replace(rawScope, "_"))
     }

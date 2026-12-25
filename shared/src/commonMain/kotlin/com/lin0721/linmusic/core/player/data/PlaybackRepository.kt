@@ -4,10 +4,12 @@ import com.lin0721.linmusic.core.model.PlaybackSourceKind
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlaySource
+import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.player.TrackLoudness
 import com.lin0721.linmusic.core.player.domain.LyricLine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.flowOf
 
 // 播放直链信息（包含直链地址、是否为 VIP 试听片段、实际音质档位；换源等取不到档位时 level 为空）
 data class SongPlaybackInfo(
@@ -50,6 +52,10 @@ interface PlaybackRepository {
         expectedDurationMs: Long = 0L
     ): Flow<Result<SongPlaybackInfo>> = getSongPlaybackInfo(songId)
 
+    // 获取云盘原文件的播放链接，不区分音质
+    fun getCloudPlaybackInfo(songId: Long, cloudFileId: Long): Flow<Result<SongPlaybackInfo>> =
+        flowOf(Result.failure(UnsupportedOperationException()))
+
     // 获取歌曲歌词（已解析 LRC 格式）
     fun getLyrics(songId: Long): Flow<Result<List<LyricLine>>>
 
@@ -78,4 +84,17 @@ interface PlaybackRepository {
 
     // 歌单播放记录写入本地后发出，供首页即时刷新最近播放
     val playlistRecorded: SharedFlow<Long>
+}
+
+// 云盘歌曲只取云盘原文件，其余网易歌曲走播放链接接口
+fun PlaybackRepository.getPlaybackInfo(
+    item: QueueItem,
+    qualityOverride: String? = null
+): Flow<Result<SongPlaybackInfo>> {
+    val cloudFileId = item.cloudFileId
+    return if (cloudFileId != null) {
+        getCloudPlaybackInfo(item.songId, cloudFileId)
+    } else {
+        getSongPlaybackInfo(item.songId, qualityOverride, item.durationMs)
+    }
 }

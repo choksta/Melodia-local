@@ -77,7 +77,6 @@ class KugouGatewayAndAuthTest {
         )
         authProvider = KugouAuthProvider(
             authService = authService,
-            userPreferences = userPreferences,
             nowMs = { clockMs }
         )
     }
@@ -152,7 +151,7 @@ class KugouGatewayAndAuthTest {
     }
 
     @Test
-    fun `createQrLogin 与 pollQrLogin 四状态映射并通过 KugouAuthProvider 自动落盘酷狗账号`() = runTest {
+    fun `createQrLogin 与 pollQrLogin 四状态映射并返回待保存的酷狗账号`() = runTest {
         deviceStore.updateDfid("dfid_qr_test")
         val qrCreateFixture = loadFixture("kugou/login_qr_key.json")
         server.enqueue(MockResponse().setBody(qrCreateFixture))
@@ -165,6 +164,11 @@ class KugouGatewayAndAuthTest {
         server.enqueue(
             MockResponse().setBody(
                 """{"status":1,"error_code":0,"data":{"status":4,"token":"kg_qr_tok_999","userid":778899,"nickname":"酷狗测试号","pic":"https://p.kg/avatar.jpg"}}"""
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"status":1,"error_code":0,"data":{"token":"kg_full_tok","t1":"t1_qr","vip_type":6,"vip_token":"vt_qr"}}"""
             )
         )
         server.enqueue(MockResponse().setBody("""{"status":1,"error_code":0,"data":{"status":0}}"""))
@@ -186,20 +190,52 @@ class KugouGatewayAndAuthTest {
             authProvider.pollQrLogin(qrKey.key).getOrThrow()
         )
         val authorized = authProvider.pollQrLogin(qrKey.key).getOrThrow() as PlatformQrPollResult.Authorized
-        assertEquals(AccountId.kugou("778899"), authorized.auth.accountId)
-        assertEquals("kg_qr_tok_999", authorized.auth.credentials["token"])
-
-        val activeKugou = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
-        assertNotNull(activeKugou)
-        assertEquals("778899", activeKugou?.effectivePlatformUid)
-        assertEquals("酷狗测试号", activeKugou?.nickname)
-        assertEquals("kg_qr_tok_999", activeKugou?.credentials?.get("token"))
+        val account = authorized.auth.account
+        assertEquals(AccountId.kugou("778899"), account.accountId)
+        assertEquals("酷狗测试号", account.nickname)
+        // 扫码只返回 token 与 userid，其余由登录后的续期补齐
+        assertEquals(
+            mapOf(
+                "token" to "kg_full_tok",
+                "userid" to "778899",
+                "t1" to "t1_qr",
+                "vip_type" to "6",
+                "vip_token" to "vt_qr"
+            ),
+            account.credentials
+        )
+        assertTrue(userPreferences.accountsOf(MusicPlatform.KUGOU).first().isEmpty())
 
         assertEquals(PlatformQrPollResult.Expired, authProvider.pollQrLogin(qrKey.key).getOrThrow())
     }
 
     @Test
-    fun `loginByPhone 与 refreshToken 完整加解密 secu_params 并更新 UserPreferences`() = runTest {
+    fun `续期响应缺少 token 时不覆盖原凭据，扫码登录沿用扫码结果`() = runTest {
+        val withoutToken = MockResponse().setBody("""{"status":1,"error_code":0,"data":{"vip_type":6}}""")
+        server.enqueue(
+            MockResponse().setBody(
+                """{"status":1,"error_code":0,"data":{"status":4,"token":"kg_tok","userid":778899}}"""
+            )
+        )
+        server.enqueue(withoutToken)
+        server.enqueue(withoutToken)
+
+        val authorized = authProvider.pollQrLogin("key").getOrThrow() as PlatformQrPollResult.Authorized
+        val account = authorized.auth.account
+        assertEquals(mapOf("token" to "kg_tok", "userid" to "778899"), account.credentials)
+        assertEquals(AppError.ParseError, authProvider.refreshSession(account).exceptionOrNull())
+    }
+
+    @Test
+    fun `扫码成功但缺少用户 ID 时按登录失败处理`() = runTest {
+        server.enqueue(
+            MockResponse().setBody("""{"status":1,"error_code":0,"data":{"status":4,"token":"kg_tok"}}""")
+        )
+        assertEquals(AppError.ParseError, authProvider.pollQrLogin("key").exceptionOrNull())
+    }
+
+    @Test
+    fun `loginByPhone 与 refreshToken 完整加解密 secu_params`() = runTest {
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
                 val path = request.requestUrl!!.encodedPath
@@ -256,7 +292,6 @@ class KugouGatewayAndAuthTest {
                               "status": 1,
                               "error_code": 0,
                               "data": {
-                                "userid": 665544,
                                 "nickname": "手机登录用户",
                                 "vip_type": 6,
                                 "secu_params": "$secuEncrypted"
@@ -270,19 +305,18 @@ class KugouGatewayAndAuthTest {
             }
         }
 
-        val loginResult = authProvider.loginByPhone("13800138000", "654321").getOrThrow()
-        assertEquals(AccountId.kugou("665544"), loginResult.accountId)
-        assertEquals("酷狗 VIP", loginResult.vipLabel)
-        assertEquals("phone_tok_111", loginResult.credentials["token"])
+        val loggedIn = authProvider.loginByPhone("13800138000", "654321").getOrThrow().account
+        assertEquals(AccountId.kugou("665544"), loggedIn.accountId)
+        assertEquals("酷狗 VIP", loggedIn.vipLabel)
+        assertEquals("phone_tok_111", loggedIn.credentials["token"])
 
-        clockMs += 60_000L
-        val refreshed = authProvider.refreshSession(loginResult.account!!).getOrThrow()
+        val refreshed = authProvider.refreshSession(loggedIn).getOrThrow().account
+        assertEquals(loggedIn.accountId, refreshed.accountId)
         assertEquals("refreshed_tok_222", refreshed.credentials["token"])
+        // 续期响应不带 userid 时沿用账号自身的
+        assertEquals("665544", refreshed.credentials["userid"])
         assertEquals("t1_val_222", refreshed.credentials["t1"])
-
-        val persisted = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
-        assertEquals("refreshed_tok_222", persisted?.credentials?.get("token"))
-        assertEquals(clockMs, persisted?.lastLoginRefreshAt)
+        assertTrue(userPreferences.accountsOf(MusicPlatform.KUGOU).first().isEmpty())
     }
 
     @Test
@@ -325,7 +359,7 @@ class KugouGatewayAndAuthTest {
         server.enqueue(
             MockResponse().setBody("""{"status":1,"error_code":0,"data":{"auth":"play_auth_secret_99"}}""")
         )
-        val authToken = authService.verifyPlaybackAuth().getOrThrow()
+        val authToken = authService.verifyPlaybackAuth(userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()!!).getOrThrow()
         assertEquals("play_auth_secret_99", authToken)
         assertEquals(
             "play_auth_secret_99",
@@ -457,7 +491,6 @@ class KugouGatewayAndAuthTest {
         )
         authProvider = KugouAuthProvider(
             authService = authService,
-            userPreferences = userPreferences,
             nowMs = { clockMs }
         )
     }

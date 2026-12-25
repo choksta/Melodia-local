@@ -113,14 +113,15 @@ internal fun Workspace(
                     onItemClick = state::openLibraryItem,
                     onModeChange = state::setLibraryMode,
                     viewMode = pane.libraryViewMode,
-                    onViewModeChange = state::setLibraryViewMode,
-                    onFilterToggle = state::toggleLibraryFilter,
+                    expandedViewMode = pane.libraryExpandedViewMode,
+                    onViewModeChange = { targetMode, viewMode -> state.setLibraryViewMode(viewMode, targetMode) },
+                    onFilterSelect = state::selectLibraryFilter,
                     onSortOrderChange = state::setLibrarySortOrder,
                     extras = LibraryExtrasEntry(
                         localProvider = { deps.localMusic },
                         cloudProvider = { deps.cloudMusic },
                         selected = state.libraryExtra,
-                        onToggle = state::toggleLibraryExtra,
+                        onSelect = state::selectLibraryExtra,
                         onOpenLocal = state::openLocalPlaylist,
                         onOpenCloud = state::openCloud
                     ),

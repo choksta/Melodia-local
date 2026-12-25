@@ -43,7 +43,6 @@ import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.localmusic.domain.LocalAlbum
 import com.lin0721.linmusic.core.localmusic.domain.LocalArtist
-import com.lin0721.linmusic.core.localmusic.domain.LocalPlaylist
 import com.lin0721.linmusic.core.localmusic.domain.LocalTrack
 import com.lin0721.linmusic.core.localmusic.ui.LocalFolderNode
 import com.lin0721.linmusic.core.localmusic.ui.LocalTrackSortOrder
@@ -83,16 +82,16 @@ fun LocalLibraryDesktopPage(
     val selectedFolderPath by viewModel.selectedFolderPath.collectAsState()
     val selectedAlbum by viewModel.selectedAlbum.collectAsState()
     val selectedArtist by viewModel.selectedArtist.collectAsState()
-    val playlists by viewModel.playlists.collectAsState()
     val likedLocations by viewModel.likedLocations.collectAsState()
     val nowPlaying by viewModel.nowPlaying.collectAsState()
     val resumeInfo by viewModel.resumeInfo.collectAsState()
 
     var matchTargetPath by remember { mutableStateOf<String?>(null) }
     var tagEditTargetPath by remember { mutableStateOf<String?>(null) }
+    val trackActions = rememberLocalTrackActions(localLibrary)
     val rowContext = LocalRowContext(
         viewModel = viewModel,
-        playlists = playlists,
+        trackActions = trackActions,
         likedLocations = likedLocations,
         currentSongId = nowPlaying?.songId,
         onMatch = { matchTargetPath = it.path },
@@ -199,6 +198,8 @@ fun LocalLibraryDesktopPage(
             )
         }
     }
+
+    LocalTrackActionDialogs(trackActions)
 
     matchTargetPath?.let { path ->
         val desktopTrack = localLibrary.data.value.tracks.firstOrNull { it.path == path }
@@ -327,11 +328,13 @@ private fun LocalTrackList(
                     onPlay = { vm.playTracks(orderedShared, index) },
                     modifier = if (LocalUiMotion.current.enabled) Modifier.animateItem() else Modifier,
                     columns = columnState,
+                    checkAvailability = false,
                     menuContent = { dismiss ->
                         LocalTrackMenuItems(
                             track = row.track,
                             isLiked = trackLiked,
                             dismiss = dismiss,
+                            actions = context.trackActions,
                             onPlay = { vm.playTracks(orderedShared, index) },
                             onPlayNext = {
                                 vm.addTracksToPlayNext(listOf(shared))
@@ -339,9 +342,7 @@ private fun LocalTrackList(
                             },
                             onToggleLike = { vm.toggleLiked(shared) },
                             onEditTags = { context.onEditTags(shared) },
-                            onMatch = if (vm.isDownloadedFile(shared)) null else ({ context.onMatch(shared) }),
-                            playlists = context.playlists,
-                            onAddToPlaylist = { pid -> vm.addTrackToPlaylist(pid, shared) }
+                            onMatch = if (vm.isDownloadedFile(shared)) null else ({ context.onMatch(shared) })
                         )
                     }
                 )
@@ -512,17 +513,10 @@ private fun findFolderNode(node: LocalFolderNode, path: String): LocalFolderNode
     return null
 }
 
-private fun formatDurationMs(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val min = totalSec / 60L
-    val sec = totalSec % 60L
-    return "%02d:%02d".format(min, sec)
-}
-
 // 曲库各列表共用的状态与操作入口
 private class LocalRowContext(
     val viewModel: LocalLibraryDesktopViewModel,
-    val playlists: List<LocalPlaylist>,
+    val trackActions: LocalTrackActions,
     val likedLocations: Set<String>,
     val currentSongId: Long?,
     val onMatch: (LocalTrack) -> Unit,

@@ -62,6 +62,7 @@ import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackMode
 import com.lin0721.linmusic.core.lanlink.LanLinkSyncState
 import com.lin0721.linmusic.core.lanlink.PairedLanDevice
 import com.lin0721.linmusic.core.player.decrypt.DecryptCatalogInfo
+import com.lin0721.linmusic.core.model.PlatformQualityOptions
 import com.lin0721.linmusic.core.player.decrypt.DecryptComponentManager
 import com.lin0721.linmusic.core.player.decrypt.DecryptComponentState
 import com.lin0721.linmusic.core.player.ffmpeg.FfmpegCatalogInfo
@@ -134,14 +135,28 @@ class SettingsViewModel(
     val lxPluginDesc = sourcePreferences.lxPluginDesc.asState("")
     val lxPluginSources = sourcePreferences.lxPluginSources.asState(emptyList())
 
-    val wifiQuality = settingsPreferences.wifiQuality.asState("lossless")
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val qualityPlatform: StateFlow<MusicPlatform> = userPreferences.currentPlatform
+        .map(PlatformQualityOptions::normalizePlatform)
+        .asState(MusicPlatform.NETEASE)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val wifiQuality: StateFlow<String> = qualityPlatform
+        .flatMapLatest { settingsPreferences.wifiQuality(it) }
+        .asState(PlatformQualityOptions.DEFAULT_WIFI_QUALITY)
     val showPlaybackQuality = settingsPreferences.showPlaybackQuality.asState(false)
     val showPlaybackSource = settingsPreferences.showPlaybackSource.asState(false)
     val showSongMaxQuality = settingsPreferences.showSongMaxQuality.asState(false)
     val showSongVipBadge = settingsPreferences.showSongVipBadge.asState(true)
 
-    val mobileQuality = settingsPreferences.mobileQuality.asState("standard")
-    val downloadQuality = settingsPreferences.downloadQuality.asState("lossless")
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val mobileQuality: StateFlow<String> = qualityPlatform
+        .flatMapLatest { settingsPreferences.mobileQuality(it) }
+        .asState(PlatformQualityOptions.DEFAULT_MOBILE_QUALITY)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val downloadQuality: StateFlow<String> = qualityPlatform
+        .flatMapLatest { settingsPreferences.downloadQuality(it) }
+        .asState(PlatformQualityOptions.DEFAULT_DOWNLOAD_QUALITY)
     val askDownloadQuality = settingsPreferences.askDownloadQuality.asState(true)
     val downloadFallbackHighestQuality = settingsPreferences.downloadFallbackHighestQuality.asState(false)
 
@@ -477,15 +492,21 @@ class SettingsViewModel(
         viewModelScope.launch { lxPluginManager.clearAll() }
     }
 
-    fun updateWifiQuality(quality: String) = launchSave { settingsPreferences.saveWifiQuality(quality) }
+    fun updateWifiQuality(quality: String) = launchSave {
+        settingsPreferences.saveWifiQuality(qualityPlatform.value, quality)
+    }
     fun updateShowPlaybackQuality(show: Boolean) = launchSave { settingsPreferences.saveShowPlaybackQuality(show) }
 
     fun updateShowPlaybackSource(show: Boolean) = launchSave { settingsPreferences.saveShowPlaybackSource(show) }
     fun updateShowSongMaxQuality(show: Boolean) = launchSave { settingsPreferences.saveShowSongMaxQuality(show) }
     fun updateShowSongVipBadge(show: Boolean) = launchSave { settingsPreferences.saveShowSongVipBadge(show) }
 
-    fun updateMobileQuality(quality: String) = launchSave { settingsPreferences.saveMobileQuality(quality) }
-    fun updateDownloadQuality(quality: String) = launchSave { settingsPreferences.saveDownloadQuality(quality) }
+    fun updateMobileQuality(quality: String) = launchSave {
+        settingsPreferences.saveMobileQuality(qualityPlatform.value, quality)
+    }
+    fun updateDownloadQuality(quality: String) = launchSave {
+        settingsPreferences.saveDownloadQuality(qualityPlatform.value, quality)
+    }
     fun updateAskDownloadQuality(ask: Boolean) = launchSave { settingsPreferences.saveAskDownloadQuality(ask) }
     fun updateDownloadFallbackHighestQuality(enabled: Boolean) =
         launchSave { settingsPreferences.saveDownloadFallbackHighestQuality(enabled) }
@@ -1034,6 +1055,7 @@ class SettingsViewModel(
         decryptInstallJob = null
         viewModelScope.launch {
             decryptComponentManager.deleteComponent()
+            settingsPreferences.setDecryptComponentPromptSuppressed(true)
             _toastEvent.emit(AppI18n.current.settingsDetail.playbackDownload.decryptDeletedToast)
         }
     }

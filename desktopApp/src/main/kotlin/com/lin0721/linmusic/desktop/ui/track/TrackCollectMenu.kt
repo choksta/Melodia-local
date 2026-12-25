@@ -173,7 +173,7 @@ private fun SubmenuSearchBox(query: String, onQueryChange: (String) -> Unit) {
 }
 
 @Composable
-private fun SubmenuList(content: @Composable () -> Unit) {
+internal fun SubmenuList(content: @Composable () -> Unit) {
     val scrollState = rememberScrollState()
     val maxHeight = (LocalSubMenuMaxHeight.current - ChromeHeight).coerceIn(ListMinHeight, ListMaxHeight)
     HoverScrollbarBox(scrollState, Modifier.heightIn(max = maxHeight)) {

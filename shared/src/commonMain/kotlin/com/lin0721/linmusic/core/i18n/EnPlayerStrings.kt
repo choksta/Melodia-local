@@ -60,6 +60,7 @@ internal val EnPlayerStrings: PlayerStrings = object : PlayerStrings {
         override val noPlayableSourceForPlatform = "No playable source available for this platform"
         override val offlineNoCachedSongsToast = "No cached songs available for offline playback"
         override val cannotGetSongUrlError = "Unable to get playback URL for this song"
+        override fun trackCopyrightOrVipSkippedToast(title: String) = "\"$title\" is unavailable or requires VIP, skipped"
         override val loginNeteaseFirstToast = "Sign in to NetEase Cloud Music first"
         override val heartModeNeteaseOnlyToast = "Heart Mode only supports NetEase songs"
         override val heartModeEnabledToast = "Heart Mode enabled"

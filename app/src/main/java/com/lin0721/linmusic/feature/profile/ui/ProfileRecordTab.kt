@@ -80,6 +80,7 @@ fun LazyListScope.profileRecordItems(
                     maxBrLevel = item.maxBrLevel
                 ),
                 index = index + 1,
+                showDownloadBadge = false,
                 onClick = {},
                 onSwipeToQueue = onSwipeToQueue?.let { cb -> { cb(item) } },
                 trailingSlot = {

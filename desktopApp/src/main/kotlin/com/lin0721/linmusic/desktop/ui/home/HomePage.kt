@@ -101,6 +101,7 @@ import com.lin0721.linmusic.desktop.ui.components.DesktopMenu
 import com.lin0721.linmusic.desktop.ui.components.DownloadQualitySubMenu
 import com.lin0721.linmusic.desktop.ui.components.HoverReveal
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.LocalUiMotion
 import com.lin0721.linmusic.desktop.ui.components.MenuItem
 import com.lin0721.linmusic.desktop.ui.components.MenuScope
@@ -554,7 +555,7 @@ private fun HomeFeed(
     val shouldLoadMore by remember(data) {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            data.hasMore && !data.isLoadingMore &&
+            data.hasMore && !data.isLoadingMore && data.loadMoreError == null &&
                 lastVisible >= listState.layoutInfo.totalItemsCount - LOAD_MORE_THRESHOLD
         }
     }
@@ -628,6 +629,9 @@ private fun HomeFeed(
                                 CircularProgressIndicator(color = DesktopColors.Accent, modifier = Modifier.padding(8.dp))
                             }
                         }
+                    }
+                    data.loadMoreError?.let { message ->
+                        item(key = "load_more_error") { LoadMoreError(message, viewModel::loadMoreShelves) }
                     }
                 }
             }

@@ -30,6 +30,7 @@ internal fun rubberBand(distance: Dp, limit: Dp): Dp {
 interface PaneLayoutPersistence {
     fun saveLibraryMode(mode: LibraryMode)
     fun saveLibraryViewMode(mode: LibraryViewMode)
+    fun saveLibraryExpandedViewMode(mode: LibraryViewMode)
     fun saveLibraryWidth(widthDp: Float)
     fun saveDockWidth(widthDp: Float)
 }
@@ -44,6 +45,10 @@ private class PreferencesPaneLayoutPersistence(
 
     override fun saveLibraryViewMode(mode: LibraryViewMode) {
         scope.launch { preferences.saveLibraryViewMode(mode) }
+    }
+
+    override fun saveLibraryExpandedViewMode(mode: LibraryViewMode) {
+        scope.launch { preferences.saveLibraryExpandedViewMode(mode) }
     }
 
     override fun saveLibraryWidth(widthDp: Float) {
@@ -71,11 +76,14 @@ class PaneLayoutState(
     initialViewMode: LibraryViewMode,
     initialLibraryWidth: Dp,
     initialDockWidth: Dp,
-    private val persistence: PaneLayoutPersistence
+    private val persistence: PaneLayoutPersistence,
+    initialExpandedViewMode: LibraryViewMode = initialViewMode
 ) {
     var libraryMode by mutableStateOf(initialMode)
         private set
     var libraryViewMode by mutableStateOf(initialViewMode)
+        private set
+    var libraryExpandedViewMode by mutableStateOf(initialExpandedViewMode)
         private set
     var libraryWidthPref by mutableStateOf(initialLibraryWidth)
         private set
@@ -102,10 +110,20 @@ class PaneLayoutState(
         persistence.saveLibraryMode(mode)
     }
 
-    fun updateViewMode(mode: LibraryViewMode) {
-        if (mode == libraryViewMode) return
-        libraryViewMode = mode
-        persistence.saveLibraryViewMode(mode)
+    fun updateViewMode(mode: LibraryViewMode, targetLibraryMode: LibraryMode = libraryMode) {
+        when (targetLibraryMode) {
+            LibraryMode.EXPANDED -> {
+                if (mode == libraryExpandedViewMode) return
+                libraryExpandedViewMode = mode
+                persistence.saveLibraryExpandedViewMode(mode)
+            }
+            LibraryMode.DEFAULT -> {
+                if (mode == libraryViewMode) return
+                libraryViewMode = mode
+                persistence.saveLibraryViewMode(mode)
+            }
+            LibraryMode.RAIL -> return
+        }
     }
 
     // 侧栏最宽不超过固定上限，且尽量给中间内容区留出 CenterMinWidth；
@@ -213,6 +231,7 @@ fun rememberPaneLayoutState(
             initialViewMode = snapshot.libraryViewMode,
             initialLibraryWidth = (snapshot.libraryWidthDp ?: DesktopDimens.SidebarWidth.value).dp,
             initialDockWidth = (snapshot.nowPlayingWidthDp ?: DesktopDimens.NowPlayingWidth.value).dp,
-            persistence = PreferencesPaneLayoutPersistence(preferences, scope)
+            persistence = PreferencesPaneLayoutPersistence(preferences, scope),
+            initialExpandedViewMode = snapshot.libraryExpandedViewMode
         )
     }

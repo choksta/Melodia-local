@@ -24,6 +24,11 @@ import kotlinx.coroutines.launch
 
 private const val TAG = "LanLinkMediaRoute"
 
+data class CreatedLanLinkSession(
+    val sessionId: String,
+    val snapshot: LanLinkRouteSnapshot
+)
+
 // 局域网联动系统输出路由协调器：同步 MediaRoute2ProviderService、MediaRouter2 与远端遥控状态
 class LanLinkMediaRouteCoordinator(
     context: Context,
@@ -43,6 +48,7 @@ class LanLinkMediaRouteCoordinator(
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val releaseTracker = LanLinkMediaRouteReleaseTracker()
 
     private val _routingControllerId = MutableStateFlow<String?>(null)
     val routingControllerId: StateFlow<String?> = _routingControllerId.asStateFlow()
@@ -88,6 +94,9 @@ class LanLinkMediaRouteCoordinator(
                     _routingControllerId.value = null
                 }
 
+                if (!isRemoteTarget || snapshot == null) {
+                    releaseTracker.markActiveSessionSelfReleased()
+                }
                 providerBridge?.publishRoutes(snapshot)
                 providerBridge?.syncSession(snapshot, isRemoteTarget)
 
@@ -104,8 +113,12 @@ class LanLinkMediaRouteCoordinator(
     fun attachProvider(bridge: ProviderBridge) {
         providerBridge = bridge
         val snapshot = _routeSnapshot.value
+        val isRemote = isCurrentRemoteTarget(snapshot)
+        if (!isRemote) {
+            releaseTracker.markActiveSessionSelfReleased()
+        }
         bridge.publishRoutes(snapshot)
-        bridge.syncSession(snapshot, isCurrentRemoteTarget(snapshot))
+        bridge.syncSession(snapshot, isRemote)
     }
 
     fun detachProvider(bridge: ProviderBridge) {
@@ -114,14 +127,18 @@ class LanLinkMediaRouteCoordinator(
         }
     }
 
-    fun createSessionFromProvider(routeId: String): LanLinkRouteSnapshot? {
+    fun createSessionFromProvider(routeId: String): CreatedLanLinkSession? {
         val snapshot = _routeSnapshot.value ?: return null
         if (snapshot.routeId != routeId) return null
         val switched = routingPlaybackController.switchToRemote()
-        return if (switched) snapshot else null
+        if (!switched) return null
+        releaseTracker.markActiveSessionSelfReleased()
+        val sessionId = releaseTracker.allocateSessionId(snapshot.peerDeviceId)
+        return CreatedLanLinkSession(sessionId = sessionId, snapshot = snapshot)
     }
 
     fun releaseSessionFromProvider(sessionId: String) {
+        if (!releaseTracker.shouldSwitchToLocalOnProviderRelease(sessionId)) return
         _routingControllerId.value = null
         if (routingPlaybackController.activeTarget.value is PlaybackTarget.Remote) {
             routingPlaybackController.switchToLocal()
@@ -190,16 +207,20 @@ class LanLinkMediaRouteCoordinator(
                     val wasSelfTransfer = selfTransferTargetRouteId != null
                     selfTransferTargetRouteId = null
                     if (isCurrentRemoteTarget(snapshot)) {
+                        releaseTracker.onControllerActivated(newController.id)
                         _routingControllerId.value = newController.id
                     } else if (!wasSelfTransfer && snapshot != null) {
                         // 从系统输出选择器切到桌面端路由
                         if (routingPlaybackController.switchToRemote()) {
+                            releaseTracker.onControllerActivated(newController.id)
                             _routingControllerId.value = newController.id
                         } else {
+                            releaseTracker.markSelfReleasedController(newController.id)
                             runCatching { newController.release() }
                         }
                     } else {
                         // 本机已先切回本地，释放滞后到达的远端控制器
+                        releaseTracker.markSelfReleasedController(newController.id)
                         runCatching { newController.release() }
                     }
                     return
@@ -207,9 +228,15 @@ class LanLinkMediaRouteCoordinator(
 
                 val wasOurOldController = oldController.selectedRoutes.any(::matchesAnyOurRoute)
                 if (wasOurOldController && newController.id == mediaRouter2.systemController.id) {
+                    if (_routingControllerId.value == oldController.id) {
+                        _routingControllerId.value = null
+                    }
+                    // 忽略主动释放或过期控制器的滞后回调，避免误切回本机
+                    if (!releaseTracker.shouldSwitchToLocalOnControllerRelease(oldController.id)) {
+                        return
+                    }
                     selfTransferTargetRouteId = null
                     lastRequestedRouteId = null
-                    _routingControllerId.value = null
                     if (routingPlaybackController.activeTarget.value is PlaybackTarget.Remote) {
                         routingPlaybackController.switchToLocal()
                     }
@@ -218,9 +245,14 @@ class LanLinkMediaRouteCoordinator(
 
             override fun onStop(controller: MediaRouter2.RoutingController) {
                 if (!controller.selectedRoutes.any(::matchesAnyOurRoute)) return
+                if (_routingControllerId.value == controller.id) {
+                    _routingControllerId.value = null
+                }
+                if (!releaseTracker.shouldSwitchToLocalOnControllerRelease(controller.id)) {
+                    return
+                }
                 selfTransferTargetRouteId = null
                 lastRequestedRouteId = null
-                _routingControllerId.value = null
                 if (routingPlaybackController.activeTarget.value is PlaybackTarget.Remote) {
                     routingPlaybackController.switchToLocal()
                 }
@@ -237,9 +269,11 @@ class LanLinkMediaRouteCoordinator(
             override fun onControllerUpdated(controller: MediaRouter2.RoutingController) {
                 val snapshot = _routeSnapshot.value ?: return
                 if (!controller.isReleased &&
+                    !releaseTracker.isControllerHandled(controller.id) &&
                     controller.selectedRoutes.any { matchesSnapshotRoute(it, snapshot) } &&
                     isCurrentRemoteTarget(snapshot)
                 ) {
+                    releaseTracker.onControllerActivated(controller.id)
                     _routingControllerId.value = controller.id
                 }
             }
@@ -270,9 +304,12 @@ class LanLinkMediaRouteCoordinator(
 
         fun ensureTransferredTo(snapshot: LanLinkRouteSnapshot) {
             val activeController = mediaRouter2.controllers.firstOrNull { controller ->
-                !controller.isReleased && controller.selectedRoutes.any { matchesSnapshotRoute(it, snapshot) }
+                !controller.isReleased &&
+                    !releaseTracker.isControllerHandled(controller.id) &&
+                    controller.selectedRoutes.any { matchesSnapshotRoute(it, snapshot) }
             }
             if (activeController != null) {
+                releaseTracker.onControllerActivated(activeController.id)
                 _routingControllerId.value = activeController.id
                 lastRequestedRouteId = snapshot.routeId
                 return
@@ -294,11 +331,14 @@ class LanLinkMediaRouteCoordinator(
         fun ensureReleasedIfActive() {
             selfTransferTargetRouteId = null
             lastRequestedRouteId = null
+            _routingControllerId.value?.let(releaseTracker::markSelfReleasedController)
             for (controller in mediaRouter2.controllers) {
                 if (!controller.isReleased && controller.selectedRoutes.any(::matchesAnyOurRoute)) {
+                    releaseTracker.markSelfReleasedController(controller.id)
                     runCatching { controller.release() }
                 }
             }
+            releaseTracker.clearActiveController()
         }
 
         private fun maybeCompletePendingTransfer() {

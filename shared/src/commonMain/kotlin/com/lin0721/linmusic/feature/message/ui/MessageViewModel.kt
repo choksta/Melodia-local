@@ -17,12 +17,9 @@ import com.lin0721.linmusic.feature.message.domain.ForwardMessage
 import com.lin0721.linmusic.feature.message.domain.MessagePage
 import com.lin0721.linmusic.feature.message.domain.NoticeItem
 import com.lin0721.linmusic.feature.message.domain.PrivateConversation
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
@@ -73,9 +70,6 @@ class MessageViewModel(
     private val _selectedTab = MutableStateFlow(MessageTab.PRIVATE)
     val selectedTab: StateFlow<MessageTab> = _selectedTab.asStateFlow()
 
-    private val _toastEvent = MutableSharedFlow<String>()
-    val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
-
     private val _songNames = MutableStateFlow<Map<Long, String>>(emptyMap())
     val songNames: StateFlow<Map<Long, String>> = _songNames.asStateFlow()
 
@@ -87,8 +81,7 @@ class MessageViewModel(
         initialCursor = OFFSET_CURSOR_START,
         fetch = { cursor -> fetchPrivateConversations(cursor) },
         keyOf = { it.user.uid },
-        errorMessage = ::toErrorMessage,
-        onToast = { _toastEvent.emit(it) }
+        errorMessage = ::toErrorMessage
     )
 
     val noticePager = MessagePager<NoticeItem>(
@@ -97,7 +90,6 @@ class MessageViewModel(
         fetch = { cursor -> messageRepository.getNotices(cursor, PAGE_SIZE) },
         keyOf = { it.id },
         errorMessage = ::toErrorMessage,
-        onToast = { _toastEvent.emit(it) },
         onPageLoaded = ::resolveSongNames
     )
 
@@ -106,8 +98,7 @@ class MessageViewModel(
         initialCursor = OFFSET_CURSOR_START,
         fetch = { cursor -> messageRepository.getForwards(cursor, PAGE_SIZE) },
         keyOf = { it.key },
-        errorMessage = ::toErrorMessage,
-        onToast = { _toastEvent.emit(it) }
+        errorMessage = ::toErrorMessage
     )
 
     val commentPager = MessagePager<CommentMessage>(
@@ -115,8 +106,7 @@ class MessageViewModel(
         initialCursor = TIME_CURSOR_START,
         fetch = { cursor -> fetchReceivedComments(cursor) },
         keyOf = { it.commentId },
-        errorMessage = ::toErrorMessage,
-        onToast = { _toastEvent.emit(it) }
+        errorMessage = ::toErrorMessage
     )
 
     init {

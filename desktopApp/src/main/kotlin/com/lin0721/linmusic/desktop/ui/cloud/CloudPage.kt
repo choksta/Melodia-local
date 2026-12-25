@@ -68,6 +68,7 @@ import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
 import com.lin0721.linmusic.desktop.ui.components.DesktopMenu
 import com.lin0721.linmusic.desktop.ui.components.DialogButton
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.LocalUiMotion
 import com.lin0721.linmusic.desktop.ui.components.MenuDivider
 import com.lin0721.linmusic.desktop.ui.components.MenuItem
@@ -361,9 +362,9 @@ private fun KugouCloudSongList(
 
     val listState = rememberLazyListState()
     val columnState = rememberTrackColumnState(TrackListPage.CLOUD_KUGOU, showAdded = false)
-    val shouldLoadMore by remember(state.hasMore, state.isLoadingMore, query) {
+    val shouldLoadMore by remember(state.hasMore, state.isLoadingMore, state.loadMoreError, query) {
         derivedStateOf {
-            if (query.isNotBlank()) return@derivedStateOf false
+            if (query.isNotBlank() || state.loadMoreError != null) return@derivedStateOf false
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             state.hasMore && !state.isLoadingMore && lastVisible >= (listState.layoutInfo.totalItemsCount - 4).coerceAtLeast(0)
         }
@@ -469,7 +470,8 @@ private fun KugouCloudSongList(
                     modifier = Modifier.padding(horizontal = 16.dp)
                         .then(if (LocalUiMotion.current.enabled) Modifier.animateItem() else Modifier),
                     actions = trackActions,
-                    columns = columnState
+                    columns = columnState,
+                    checkAvailability = false
                 )
             }
             if (state.isLoadingMore) {
@@ -477,6 +479,11 @@ private fun KugouCloudSongList(
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = DesktopColors.Accent, modifier = Modifier.size(20.dp))
                     }
+                }
+            }
+            if (query.isBlank()) {
+                state.loadMoreError?.let { message ->
+                    item(key = "load_more_error") { LoadMoreError(message, holder::loadMore) }
                 }
             }
             if (shown.isEmpty()) {
@@ -879,7 +886,8 @@ private fun CloudSongList(
                         .then(if (LocalUiMotion.current.enabled) Modifier.animateItem() else Modifier),
                     actions = trackActions,
                     addedAtText = row.song.addedAtText,
-                    columns = columnState
+                    columns = columnState,
+                    checkAvailability = false
                 )
             }
             if (shown.isEmpty()) {

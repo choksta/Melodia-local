@@ -29,9 +29,8 @@ import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Album
 import com.lin0721.linmusic.core.model.Artist
-import com.lin0721.linmusic.core.model.DOWNLOAD_QUALITY_LEVELS
+import com.lin0721.linmusic.core.model.PlatformQualityOptions
 import com.lin0721.linmusic.core.model.Track
-import com.lin0721.linmusic.core.model.getQualityDisplayName
 import com.lin0721.linmusic.core.model.qualityRank
 import com.lin0721.linmusic.core.player.NowPlaying
 import com.lin0721.linmusic.core.player.MAX_SLEEP_TIMER_MINUTES
@@ -125,7 +124,8 @@ internal fun NowPlayingMoreMenu(
     val isCloudFile = currentQueueItem?.takeIf { it.songId == songId }?.cloudFileId != null
     val cloud = !podcast.isPodcast && cloudSongId != null
     val modes = !podcast.isPodcast && (cloud || isIntelligence || isRoaming)
-    val currentQuality = navigator.downloadLevel
+    val qualityPlatform by playerViewModel.currentQualityPlatform.collectAsState()
+    val currentQuality by playerViewModel.activeQuality.collectAsState()
 
     val lyricsCardShowTranslation by playerViewModel.lyricsCardShowTranslation.collectAsState()
     var showListenTogether by remember { mutableStateOf(false) }
@@ -307,11 +307,16 @@ internal fun NowPlayingMoreMenu(
                     }
                 )
             }
-            SubMenuItem(S.player.audio.currentQualityLabel(getQualityDisplayName(currentQuality)), icon = MelodiaIcons.Tune) {
-                DOWNLOAD_QUALITY_LEVELS.forEach { key ->
+            SubMenuItem(
+                S.player.audio.currentQualityLabel(
+                    PlatformQualityOptions.displayName(qualityPlatform, currentQuality)
+                ),
+                icon = MelodiaIcons.Tune
+            ) {
+                PlatformQualityOptions.optionsFor(qualityPlatform).forEach { key ->
                     val selected = key == currentQuality
                     SimpleMenuItem(
-                        getQualityDisplayName(key),
+                        PlatformQualityOptions.displayName(qualityPlatform, key),
                         onClick = {
                             onDismiss()
                             if (!selected) playerViewModel.updateQuality(key)

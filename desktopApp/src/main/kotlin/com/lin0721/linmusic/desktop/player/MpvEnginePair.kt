@@ -48,6 +48,7 @@ internal class MpvEnginePair(
     private val listener: MpvEngine.Listener,
     private val scope: CoroutineScope,
     private val engineOptions: Map<String, String> = emptyMap(),
+    private val diskCacheDir: File? = null,
     private val onRecordingFinished: (tag: Long, path: String) -> Unit = { _, _ -> }
 ) {
 
@@ -222,7 +223,7 @@ internal class MpvEnginePair(
 
     private fun newSlot(): Slot {
         val slot = Slot()
-        slot.engine = MpvEngine.createWith(slot, engineOptions, mpv)
+        slot.engine = MpvEngine.createWith(slot, engineOptions, mpv, diskCacheDir)
         return slot
     }
 

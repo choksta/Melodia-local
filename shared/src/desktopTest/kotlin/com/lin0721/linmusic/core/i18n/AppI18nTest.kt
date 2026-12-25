@@ -366,6 +366,7 @@ class AppI18nTest {
             }
             assertTrue(s.player.core.artistFansCount(25_000L).isNotBlank())
             assertTrue(s.player.core.toastAddedToDownloadQueue("Lossless").contains("Lossless"))
+            assertTrue(s.player.core.trackCopyrightOrVipSkippedToast("SongA").contains("SongA"))
             assertTrue(s.player.lyrics.unavailableSuffix("Translation").contains("Translation"))
             assertTrue(s.player.queue.queueTotalCount(12).contains("12"))
             assertTrue(s.player.queue.startCustomTimer(1, 30).contains("30"))
@@ -686,6 +687,7 @@ class AppI18nTest {
             FullPlayerCard.entries.forEach { add(EnStrings.player.core.fullPlayerCardTitle(it)) }
             add(EnStrings.player.core.artistFansCount(25_000L))
             add(EnStrings.player.core.toastAddedToDownloadQueue("Lossless"))
+            add(EnStrings.player.core.trackCopyrightOrVipSkippedToast("SongA"))
             add(EnStrings.player.lyrics.unavailableSuffix("Romaji"))
             add(EnStrings.player.queue.queueTotalCount(5))
             add(EnStrings.player.queue.startCustomTimer(1, 30))

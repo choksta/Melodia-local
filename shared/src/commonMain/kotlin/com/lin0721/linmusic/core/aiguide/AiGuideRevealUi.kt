@@ -9,11 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -28,7 +25,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -38,11 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -51,28 +43,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Sparkle
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// 首行与最新一行相对视口高度的位置
-private const val LEAD_FRACTION = 0.45f
-private const val ANCHOR_FRACTION = 0.55f
-private const val RESUME_FRACTION = 0.08f
-private const val SETTLE_FRAMES = 2
 private const val BREATH_MS = 1400
 
 @Stable
 class AiGuideRevealState internal constructor() {
     internal val pacer = AiGuideRevealPacer()
     internal var frame by mutableStateOf(pacer.frame)
-    internal var pressed = false
 
     // 须是快照状态，否则参数未变的正文组件会跳过重组
     var segments by mutableStateOf(emptyList<AiGuideSegment>())
         internal set
     var documentId by mutableIntStateOf(0)
-        private set
-    var live by mutableStateOf(false)
         private set
 
     // 只在起停时变化，读它不会逐帧重组
@@ -81,7 +64,6 @@ class AiGuideRevealState internal constructor() {
     internal fun publish() {
         frame = pacer.frame
         documentId = pacer.documentId
-        live = pacer.live
     }
 }
 
@@ -98,7 +80,7 @@ fun rememberAiGuideReveal(
     remember(text, completed, fromCache, animate) {
         val document = aiGuideDocument(text, completed, transform)
         state.segments = document.segments
-        state.pacer.submit(document.plain, completed, animate && !fromCache, fromCache)
+        state.pacer.submit(document.plain, completed, animate && !fromCache)
         state.publish()
     }
     LaunchedEffect(state, text, completed, animate) {
@@ -188,72 +170,12 @@ private fun fadedText(text: String, slice: AiGuideSlice.Partial, color: Color): 
     return builder.toAnnotatedString()
 }
 
-// 按住时暂停自动跟随
-fun Modifier.aiGuidePressTracker(state: AiGuideRevealState): Modifier = pointerInput(state) {
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            state.pressed = event.changes.any { it.pressed }
-        }
-    }
-}
-
-@Composable
-fun AiGuideFollowEffect(
-    state: AiGuideRevealState,
-    scrollState: ScrollState,
-    completed: Boolean,
-    animate: Boolean,
-    anchorFraction: Float,
-    contentEnd: () -> Int,
-    onFinished: () -> Unit = {}
-) {
-    val documentId = state.documentId
-    val follower = remember(state, documentId) { AiGuideFollower(snapPending = state.frame.visible > 0) }
-    val latestContentEnd by rememberUpdatedState(contentEnd)
-    val latestFinished by rememberUpdatedState(onFinished)
-
-    LaunchedEffect(follower) {
-        // 整篇换掉时也回到开头，缓存命中快时中间没有空闲态可借机复位
-        if (documentId > 0 || state.frame.visible == 0) scrollState.scrollTo(0)
-    }
-    if (!state.live) return
-    LaunchedEffect(follower, completed, animate) {
-        var lastNanos = 0L
-        var settledFrames = 0
-        while (settledFrames < SETTLE_FRAMES) {
-            val now = withFrameNanos { it }
-            val delta = if (lastNanos == 0L) 0f else (now - lastNanos) / 1e9f
-            lastNanos = now
-            val viewport = scrollState.viewportSize
-            val target = (latestContentEnd() - (viewport * anchorFraction).roundToInt()).coerceAtLeast(0)
-            val distance = follower.step(
-                value = scrollState.value,
-                maxValue = scrollState.maxValue,
-                target = target,
-                resumeRange = (viewport * RESUME_FRACTION).roundToInt(),
-                busy = state.pressed || scrollState.isScrollInProgress,
-                deltaSec = delta,
-                snap = !animate
-            )
-            if (distance != 0f) {
-                scrollState.dispatchRawDelta(distance)
-                follower.onScrolled(scrollState.value)
-            }
-            val arrived = !follower.following || abs(minOf(target, scrollState.maxValue) - scrollState.value) <= 1
-            settledFrames = if (completed && state.frame.settled && arrived) settledFrames + 1 else 0
-        }
-        latestFinished()
-    }
-}
-
-// 全屏导听正文：生成中的文章从视口中部起笔并跟随最新一行
+// 全屏导听正文：首行固定在顶部，生成中不自动滚动
 @Composable
 fun AiGuideRevealPage(
     state: AiGuideRevealState,
     scrollState: ScrollState,
     completed: Boolean,
-    animate: Boolean,
     verticalPadding: Dp,
     footerSpacing: Dp,
     modifier: Modifier = Modifier,
@@ -262,48 +184,22 @@ fun AiGuideRevealPage(
     footer: @Composable (visible: Boolean) -> Unit,
     article: @Composable () -> Unit
 ) {
-    BoxWithConstraints(modifier.aiGuidePressTracker(state)) {
-        val density = LocalDensity.current
-        val basePx = with(density) { verticalPadding.roundToPx() }
-        val liveEdgePx = (constraints.maxHeight * LEAD_FRACTION).roundToInt().coerceAtLeast(basePx)
-        // 生成完后收掉起笔留白，同步回滚等量距离，画面不动
-        var collapsedPx by remember(state.documentId) { mutableIntStateOf(0) }
-        val leadPx = if (state.live) (liveEdgePx - collapsedPx).coerceAtLeast(basePx) else basePx
-        val tailPx = if (state.live) liveEdgePx else basePx
-        var articlePx by remember { mutableIntStateOf(0) }
+    val documentId = state.documentId
+    LaunchedEffect(documentId) {
+        // 整篇换掉时回到开头，缓存命中快时中间没有空闲态可借机复位
+        if (documentId > 0) scrollState.scrollTo(0)
+    }
 
-        AiGuideFollowEffect(
-            state = state,
-            scrollState = scrollState,
-            completed = completed,
-            animate = animate,
-            anchorFraction = ANCHOR_FRACTION,
-            contentEnd = { leadPx + articlePx },
-            onFinished = {
-                val removable = minOf(leadPx - basePx, scrollState.value)
-                if (removable > 0) {
-                    collapsedPx += removable
-                    scrollState.dispatchRawDelta(-removable.toFloat())
-                }
-            }
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(horizontal = horizontalPadding),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Column(Modifier.widthIn(max = maxContentWidth).fillMaxWidth()) {
-                Spacer(Modifier.height(with(density) { leadPx.toDp() }))
-                Column(Modifier.fillMaxWidth().onSizeChanged { articlePx = it.height }) {
-                    article()
-                }
-                Column(Modifier.fillMaxWidth().padding(top = footerSpacing)) {
-                    footer(completed && state.settled)
-                }
-                Spacer(Modifier.height(with(density) { tailPx.toDp() }))
+    Column(
+        modifier = modifier
+            .verticalScroll(scrollState)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(Modifier.widthIn(max = maxContentWidth).fillMaxWidth()) {
+            article()
+            Column(Modifier.fillMaxWidth().padding(top = footerSpacing)) {
+                footer(completed && state.settled)
             }
         }
     }

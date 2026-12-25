@@ -32,7 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -84,9 +86,12 @@ import com.lin0721.linmusic.core.ui.theme.RadiusCompact
 import com.lin0721.linmusic.feature.home.data.PersonalizedPlaylist
 import com.lin0721.linmusic.feature.home.domain.ToplistInfo
 import com.lin0721.linmusic.feature.home.domain.pickHotlist
+import kotlinx.coroutines.delay
 
 // 设计稿 fm_ui7.html 的基准正方形尺寸，按卡片实宽等比缩放
 private const val REF_CARD_PX = 138f
+private const val FOR_YOU_COVER_MAX_RETRIES = 2
+private const val FOR_YOU_COVER_RETRY_BASE_DELAY_MS = 1000L
 private val TranslucentWhiteFallback = Color.White.copy(alpha = 0.22f)
 
 internal sealed interface ForYouArtwork {
@@ -126,7 +131,7 @@ internal data class ForYouEntry(
 @Composable
 internal fun rememberForYouEntries(
     toplists: List<ToplistInfo>,
-    recommendPlaylists: List<PersonalizedPlaylist>,
+    radarPlaylist: PersonalizedPlaylist?,
     personalFmMode: PersonalFmMode,
     fmCoverUrls: List<String>,
     isFmPlaying: Boolean,
@@ -145,11 +150,6 @@ internal fun rememberForYouEntries(
 
     val hotlist = remember(toplists) {
         toplists.pickHotlist()
-    }
-
-    // 只认名字里带「雷达」的歌单，匹配不上就不放这个入口
-    val radarPlaylist = remember(recommendPlaylists) {
-        recommendPlaylists.firstOrNull { it.name.contains("雷达") }
     }
     val h = S.home
 
@@ -626,7 +626,7 @@ private fun RoamingCardVisual(
         }
 
         ForYouCoverSlot(
-            coverUrl = if (isPlaying) coverUrl else "",
+            coverUrl = coverUrl,
             shape = CircleShape,
             shadowElevation = if (isPlaying) 6.dp else 0.dp,
             modifier = Modifier
@@ -664,9 +664,18 @@ private fun ForYouCoverSlot(
 ) {
     val context = LocalContext.current
     val trimmedUrl = coverUrl.trim()
+    var attempt by remember(trimmedUrl) { mutableIntStateOf(0) }
     var isLoaded by remember(trimmedUrl) { mutableStateOf(false) }
     var isError by remember(trimmedUrl) { mutableStateOf(false) }
     val showCover = trimmedUrl.isNotEmpty() && isLoaded && !isError
+
+    LaunchedEffect(trimmedUrl, isError, attempt) {
+        if (trimmedUrl.isNotEmpty() && isError && attempt < FOR_YOU_COVER_MAX_RETRIES) {
+            delay(FOR_YOU_COVER_RETRY_BASE_DELAY_MS * (attempt + 1))
+            isError = false
+            attempt += 1
+        }
+    }
 
     Box(
         modifier = modifier
@@ -676,31 +685,34 @@ private fun ForYouCoverSlot(
             .background(TranslucentWhiteFallback)
     ) {
         if (trimmedUrl.isNotEmpty()) {
-            val request = remember(trimmedUrl) {
-                ImageRequest.Builder(context)
-                    .data(trimmedUrl.withCoverParam("300y300"))
-                    .size(300)
-                    .build()
+            // Coil 对相同的 ImageRequest 不会重新加载，按 attempt 重建节点以触发重试
+            key(trimmedUrl, attempt) {
+                val request = remember(trimmedUrl) {
+                    ImageRequest.Builder(context)
+                        .data(trimmedUrl.withCoverParam("300y300"))
+                        .size(300)
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onState = { state ->
+                        when (state) {
+                            is AsyncImagePainter.State.Success -> {
+                                isLoaded = true
+                                isError = false
+                            }
+                            is AsyncImagePainter.State.Error -> {
+                                isLoaded = false
+                                isError = true
+                            }
+                            else -> Unit
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onState = { state ->
-                    when (state) {
-                        is AsyncImagePainter.State.Success -> {
-                            isLoaded = true
-                            isError = false
-                        }
-                        is AsyncImagePainter.State.Error -> {
-                            isLoaded = false
-                            isError = true
-                        }
-                        else -> Unit
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
         }
     }
 }

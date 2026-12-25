@@ -31,18 +31,15 @@ class DesktopAppStateTest {
             modes += mode
         }
         override fun saveLibraryViewMode(mode: LibraryViewMode) = Unit
+        override fun saveLibraryExpandedViewMode(mode: LibraryViewMode) = Unit
         override fun saveLibraryWidth(widthDp: Float) = Unit
         override fun saveDockWidth(widthDp: Float) = Unit
     }
 
     private class FakeLibrary : LibraryViewControl {
-        override var filter: LibraryFilter? = null
+        override var filter: LibraryFilter? = LibraryFilter.PLAYLIST
         override var extra: LibraryExtraFilter? = null
         override var sortOrder: LibrarySortOrder = LibrarySortOrder.RECENTLY_PLAYED
-        override fun toggleFilter(filter: LibraryFilter) {
-            extra = null
-            this.filter = if (this.filter == filter) null else filter
-        }
         override fun selectFilter(filter: LibraryFilter?) {
             extra = null
             this.filter = filter
@@ -177,22 +174,37 @@ class DesktopAppStateTest {
     @Test
     fun libraryModeAndViewModeAreRestoredAndPersisted() {
         val state = create()
+        state.setLibraryViewMode(LibraryViewMode.COMPACT_LIST, LibraryMode.DEFAULT)
         state.setLibraryMode(LibraryMode.EXPANDED)
         state.setLibraryViewMode(LibraryViewMode.LARGE_GRID)
 
         state.navigateBack()
-        assertEquals(LibraryViewMode.LIST, state.pane.libraryViewMode)
+        assertEquals(LibraryViewMode.LIST, state.pane.libraryExpandedViewMode)
+        assertEquals(LibraryViewMode.COMPACT_LIST, state.pane.libraryViewMode)
         assertEquals(LibraryMode.EXPANDED, state.pane.libraryMode)
 
         state.navigateBack()
         assertEquals(LibraryMode.DEFAULT, state.pane.libraryMode)
-        assertEquals(listOf(LibraryMode.EXPANDED, LibraryMode.DEFAULT), persistence.modes)
+        assertEquals(LibraryViewMode.COMPACT_LIST, state.pane.libraryViewMode)
+        assertEquals(LibraryViewMode.LIST, state.pane.libraryExpandedViewMode)
+
+        state.navigateBack()
+        assertEquals(LibraryViewMode.LIST, state.pane.libraryViewMode)
+        assertEquals(LibraryViewMode.LIST, state.pane.libraryExpandedViewMode)
+
+        state.navigateForward()
+        state.navigateForward()
+        state.navigateForward()
+        assertEquals(LibraryMode.EXPANDED, state.pane.libraryMode)
+        assertEquals(LibraryViewMode.COMPACT_LIST, state.pane.libraryViewMode)
+        assertEquals(LibraryViewMode.LARGE_GRID, state.pane.libraryExpandedViewMode)
+        assertEquals(listOf(LibraryMode.EXPANDED, LibraryMode.DEFAULT, LibraryMode.EXPANDED), persistence.modes)
     }
 
     @Test
     fun libraryFilterAndSortAreRestored() {
         val state = create()
-        state.toggleLibraryFilter(LibraryFilter.ALBUM)
+        state.selectLibraryFilter(LibraryFilter.ALBUM)
         state.setLibrarySortOrder(LibrarySortOrder.NAME)
 
         state.navigateBack()
@@ -200,7 +212,7 @@ class DesktopAppStateTest {
         assertEquals(LibraryFilter.ALBUM, library.filter)
 
         state.navigateBack()
-        assertNull(library.filter)
+        assertEquals(LibraryFilter.PLAYLIST, library.filter)
 
         state.navigateForward()
         state.navigateForward()
@@ -211,11 +223,11 @@ class DesktopAppStateTest {
     @Test
     fun extraLibraryChipsAreRestoredWithHistory() {
         val state = create()
-        state.toggleLibraryFilter(LibraryFilter.ALBUM)
-        state.toggleLibraryExtra(LibraryExtraFilter.LOCAL)
+        state.selectLibraryFilter(LibraryFilter.ALBUM)
+        state.selectLibraryExtra(LibraryExtraFilter.LOCAL)
         assertEquals(LibraryExtraFilter.LOCAL, library.extra)
         assertNull(library.filter)
-        state.toggleLibraryExtra(LibraryExtraFilter.CLOUD)
+        state.selectLibraryExtra(LibraryExtraFilter.CLOUD)
         assertEquals(LibraryExtraFilter.CLOUD, library.extra)
 
         state.navigateBack()
@@ -227,8 +239,21 @@ class DesktopAppStateTest {
         state.navigateForward()
         state.navigateForward()
         assertEquals(LibraryExtraFilter.CLOUD, library.extra)
-        state.toggleLibraryExtra(LibraryExtraFilter.CLOUD)
-        assertNull(library.extra)
+    }
+
+    @Test
+    fun selectingActiveLibraryChipKeepsItWithoutHistoryStep() {
+        val state = create()
+        state.selectLibraryFilter(LibraryFilter.PLAYLIST)
+        assertEquals(LibraryFilter.PLAYLIST, library.filter)
+        assertFalse(state.canGoBack)
+
+        state.selectLibraryExtra(LibraryExtraFilter.CLOUD)
+        state.selectLibraryExtra(LibraryExtraFilter.CLOUD)
+        assertEquals(LibraryExtraFilter.CLOUD, library.extra)
+        state.navigateBack()
+        assertEquals(LibraryFilter.PLAYLIST, library.filter)
+        assertFalse(state.canGoBack)
     }
 
     @Test
@@ -289,13 +314,13 @@ class DesktopAppStateTest {
         val state = create()
         state.navigate(DesktopRoute.Playlist(1, "歌单"))
         state.setLibraryViewMode(LibraryViewMode.SMALL_GRID)
-        state.toggleLibraryFilter(LibraryFilter.PLAYLIST)
+        state.selectLibraryFilter(LibraryFilter.ALBUM)
 
         state.popBack()
 
         assertEquals(DesktopRoute.Home, state.backStack.current)
         assertEquals(LibraryViewMode.LIST, state.pane.libraryViewMode)
-        assertNull(library.filter)
+        assertEquals(LibraryFilter.PLAYLIST, library.filter)
     }
 
     @Test

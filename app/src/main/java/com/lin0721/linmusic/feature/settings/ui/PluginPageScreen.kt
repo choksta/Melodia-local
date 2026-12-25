@@ -190,7 +190,13 @@ object AndroidPluginPageUi : PluginPageUi {
         Column(modifier) {
             tracks.forEachIndexed { index, track ->
                 SongRow(
-                    data = SongRowData(id = track.songId, title = track.title, artist = track.artist, coverUrl = track.cover),
+                    data = SongRowData(
+                        id = track.songId,
+                        title = track.title,
+                        artist = track.artist,
+                        coverUrl = track.cover,
+                        checkAvailability = false
+                    ),
                     onClick = { onPlay(index) }
                 )
             }

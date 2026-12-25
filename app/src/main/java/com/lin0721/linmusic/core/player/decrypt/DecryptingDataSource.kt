@@ -71,10 +71,9 @@ internal class EncryptedDataReader(
             bytesRemaining
         } catch (e: Exception) {
             openedSession.close()
-            if (upstreamOpened) {
-                runCatching { upstream.close() }
-                upstreamOpened = false
-            }
+            // 打开失败的上游同样要关闭，否则复用时会因未关闭而报错
+            runCatching { upstream.close() }
+            upstreamOpened = false
             throw e
         }
     }
@@ -150,9 +149,9 @@ class DecryptingDataSource(
                         .setLength(length)
                         .build()
                 }
-                val result = upstream.open(targetSpec)
+                // 打开失败时 DefaultDataSource 仍持有内部数据源，close 需照常下发
                 upstreamOpened = true
-                return result
+                return upstream.open(targetSpec)
             }
 
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int =

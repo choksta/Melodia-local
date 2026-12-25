@@ -9,6 +9,7 @@ import com.lin0721.linmusic.core.decrypt.EncryptedAudioDecryptor
 import com.lin0721.linmusic.core.network.AppError
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedAudioQuality
+import com.lin0721.linmusic.core.player.PlaybackTrackMeta
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import kotlinx.coroutines.test.runTest

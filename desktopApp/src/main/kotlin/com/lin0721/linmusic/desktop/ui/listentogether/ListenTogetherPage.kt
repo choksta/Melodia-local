@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -68,6 +69,8 @@ import com.lin0721.linmusic.desktop.ui.settings.SettingSwitch
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.shell.PageViewModelFactory
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
+import com.lin0721.linmusic.desktop.ui.track.DISABLED_ROW_ALPHA
+import com.lin0721.linmusic.desktop.ui.track.rememberQueueItemUnavailable
 import com.lin0721.linmusic.feature.listentogether.ui.ListenTogetherViewModel
 import com.lin0721.linmusic.feature.listentogether.ui.RoomSongPickerViewModel
 import com.lin0721.linmusic.feature.message.domain.MessageUser
@@ -349,8 +352,10 @@ private fun RoomTrackRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val isUnavailable = rememberQueueItemUnavailable(item)
     Row(
         Modifier.fillMaxWidth()
+            .then(if (isUnavailable) Modifier.alpha(DISABLED_ROW_ALPHA) else Modifier)
             .hoverable(interaction)
             .background(if (hovered && clickable) content.copy(alpha = 0.08f) else Color.Transparent)
             .then(if (clickable) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else Modifier)

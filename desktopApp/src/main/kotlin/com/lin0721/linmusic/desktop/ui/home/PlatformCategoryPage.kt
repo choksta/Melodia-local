@@ -51,6 +51,7 @@ import com.lin0721.linmusic.core.platform.UnifiedPlaylist
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DialogButton
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.uiSpring
 import com.lin0721.linmusic.core.platform.PlatformMessages
 import com.lin0721.linmusic.core.source.MusicPlatform
@@ -174,9 +175,8 @@ fun PlatformCategoryPage(
                             info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - CATEGORY_LOAD_MORE_THRESHOLD
                         }
                     }
-                    // 只随触底与列表长度触发，加载失败后不会自动连续重试
                     LaunchedEffect(nearEnd, s.playlists.size) {
-                        if (nearEnd) viewModel.loadMore()
+                        if (nearEnd && s.loadMoreError == null) viewModel.loadMore()
                     }
 
                     var initialBatchLimit by remember(catId) { mutableIntStateOf(-1) }
@@ -208,6 +208,11 @@ fun PlatformCategoryPage(
                                         caption = playlist.creator?.nickname.orEmpty(),
                                         onClick = { onPlaylistClick(playlist) }
                                     )
+                                }
+                            }
+                            s.loadMoreError?.let { message ->
+                                item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                                    LoadMoreError(message, viewModel::loadMore)
                                 }
                             }
                             if (s.isLoadingMore) {

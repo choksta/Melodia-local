@@ -708,7 +708,8 @@ interface DesktopStrings {
     val songInfoSaved: String
     val changeLabel: String
     val artistsSeparateWith: String
-    val noLocalPlaylists: String
+    val fileCopiedToast: String
+    val collectNeedsMatchToast: String
     val removeFromPlaylist: String
     val lyricLineSpacing: String
     val spacingBetweenLyricsTranslationAndRomanization: String

@@ -18,36 +18,35 @@ data class SettingsSearchEntry(
     val keywords: String = ""
 )
 
+data class SettingsSearchResult(
+    val entries: List<SettingsSearchEntry>,
+    val isApproximate: Boolean,
+    val highlightTerms: List<String>
+)
+
 object SettingsSearchIndex {
 
-    // 预构建双语检索文本，保证切换语言后仍可命中中英文关键词
-    private val bilingualHaystackById: Map<String, String> by lazy {
-        val zhById = ZhCnStrings.settings.searchEntries.associateBy { it.id }
-        val enById = EnStrings.settings.searchEntries.associateBy { it.id }
-        (zhById.keys + enById.keys).associateWith { id ->
-            buildString {
-                zhById[id]?.let { appendEntryHaystack(it, ZhCnStrings.settings) }
-                append(' ')
-                enById[id]?.let { appendEntryHaystack(it, EnStrings.settings) }
-            }.lowercase()
-        }
+    // 合并中英文字段，切换语言后仍可用另一种语言搜到
+    private val documentsById: Map<String, SettingsSearchDocument> by lazy {
+        listOf(ZhCnStrings.settings, EnStrings.settings)
+            .flatMap { strings -> strings.searchEntries.mapNotNull { toDocument(it, strings) } }
+            .groupBy { it.id }
+            .mapValues { (id, documents) ->
+                SettingsSearchDocument(id, documents.flatMap { it.titleFields }, documents.flatMap { it.otherFields })
+            }
     }
 
-    private fun StringBuilder.appendEntryHaystack(
-        entry: SettingsSearchEntryText,
-        strings: SettingsStrings
-    ) {
-        val subMenu = runCatching { SettingsSubMenu.valueOf(entry.subMenuKey) }.getOrNull() ?: return
-        val menuText = subMenu.text(strings)
-        val section = menuText.sectionTitles.getOrNull(entry.sectionIndex).orEmpty()
-        append(entry.title)
-        append(' ')
-        append(entry.keywords)
-        append(' ')
-        append(menuText.title)
-        append(' ')
-        append(section)
+    private fun toDocument(entry: SettingsSearchEntryText, strings: SettingsStrings): SettingsSearchDocument? {
+        val menuText = subMenuOf(entry)?.text(strings) ?: return null
+        return SettingsSearchDocument(
+            id = entry.id,
+            titleFields = listOf(entry.title),
+            otherFields = entry.keywords.split(' ') + menuText.title + menuText.sectionTitles.getOrNull(entry.sectionIndex).orEmpty()
+        )
     }
+
+    private fun subMenuOf(entry: SettingsSearchEntryText): SettingsSubMenu? =
+        runCatching { SettingsSubMenu.valueOf(entry.subMenuKey) }.getOrNull()
 
     private fun isEntrySupported(id: String): Boolean = when (id) {
         "appearance_predictive_back" -> Build.VERSION.SDK_INT >= 34
@@ -55,39 +54,30 @@ object SettingsSearchIndex {
         else -> true
     }
 
-    // 空白分词后要求每个词都命中当前语言或双语索引的标题、关键词或所属页名
     fun search(
         query: String,
         localMode: Boolean = false,
         strings: SettingsStrings = AppI18n.current.settings
-    ): List<SettingsSearchEntry> {
-        val terms = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (terms.isEmpty()) return emptyList()
-        return strings.searchEntries.mapNotNull { entryText ->
+    ): SettingsSearchResult {
+        val entriesById = strings.searchEntries.mapNotNull { entryText ->
             if (!isEntrySupported(entryText.id)) return@mapNotNull null
-            val subMenu = runCatching { SettingsSubMenu.valueOf(entryText.subMenuKey) }.getOrNull() ?: return@mapNotNull null
+            val subMenu = subMenuOf(entryText) ?: return@mapNotNull null
             val section = subMenu.text(strings).sectionTitles.getOrNull(entryText.sectionIndex) ?: return@mapNotNull null
-            val entry = SettingsSearchEntry(
+            SettingsSearchEntry(
                 id = entryText.id,
                 title = entryText.title,
                 subMenu = subMenu,
                 sectionIndex = entryText.sectionIndex,
                 section = section,
                 keywords = entryText.keywords
-            )
-            if (!SettingsPlatformFilter.isEntryVisible(entry, localMode)) return@mapNotNull null
-            val haystack = buildString {
-                append(entry.title)
-                append(' ')
-                append(entry.keywords)
-                append(' ')
-                append(subMenu.text(strings).title)
-                append(' ')
-                append(entry.section)
-                append(' ')
-                append(bilingualHaystackById[entry.id].orEmpty())
-            }.lowercase()
-            entry.takeIf { terms.all(haystack::contains) }
-        }
+            ).takeIf { SettingsPlatformFilter.isEntryVisible(it, localMode) }
+        }.associateBy { it.id }
+
+        val result = SettingsSearchMatcher.search(query, entriesById.keys.mapNotNull(documentsById::get))
+        return SettingsSearchResult(
+            entries = result.matches.mapNotNull { entriesById[it.id] },
+            isApproximate = result.isApproximate,
+            highlightTerms = result.highlightTerms
+        )
     }
 }

@@ -29,6 +29,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -135,19 +137,21 @@ class PlatformCategoryPlaylistsViewModelTest {
         assertEquals(listOf("a", "b"), page1.playlists.map { it.id.rawId })
         assertTrue(page1.hasMore)
 
-        // 第 2 页失败：保持已有列表、isLoadingMore 复位，且不自动重试
+        // 第 2 页失败：保持已有列表并记录原因，且不自动重试
         vm.loadMore()
         val afterFail = vm.uiState.value as PlatformCategoryPlaylistsUiState.Success
         assertEquals(listOf("a", "b"), afterFail.playlists.map { it.id.rawId })
         assertFalse(afterFail.isLoadingMore)
+        assertNotNull(afterFail.loadMoreError)
         assertEquals(listOf(587 to 1, 587 to 2), repo.requests)
 
-        // 恢复后再次触底加载成功并去重
+        // 点击重试后加载成功并去重
         failPage2 = false
         vm.loadMore()
         val page2 = vm.uiState.value as PlatformCategoryPlaylistsUiState.Success
         assertEquals(listOf("a", "b", "c"), page2.playlists.map { it.id.rawId })
         assertEquals(2, page2.page)
+        assertNull(page2.loadMoreError)
         assertFalse(page2.hasMore)
     }
 

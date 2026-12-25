@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import com.lin0721.linmusic.core.ui.components.CollectPromptEffect
 import com.lin0721.linmusic.core.ui.components.CollectPromptEvent
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.rememberShowLikedBadge
 import kotlin.math.max
 
@@ -127,6 +128,7 @@ fun PlaylistContent(
     onEditInfoClick: () -> Unit = {},
     hasMoreTracks: Boolean = false,
     isLoadingMoreTracks: Boolean = false,
+    loadMoreTracksError: String? = null,
     onLoadMoreTracks: () -> Unit = {},
     onLocateTrack: (Long) -> Unit = {},
     onCreatorClick: (Long) -> Unit = {},
@@ -156,7 +158,7 @@ fun PlaylistContent(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
-    val canLoadMoreTracks = hasMoreTracks && !isLoadingMoreTracks
+    val canLoadMoreTracks = hasMoreTracks && !isLoadingMoreTracks && loadMoreTracksError == null
     LaunchedEffect(listState, canLoadMoreTracks) {
         if (!canLoadMoreTracks) return@LaunchedEffect
         snapshotFlow {
@@ -437,6 +439,9 @@ fun PlaylistContent(
                             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
                     }
+                }
+                loadMoreTracksError?.let { message ->
+                    item(key = "track_load_more_error") { LoadMoreError(message, onLoadMoreTracks) }
                 }
             }
 

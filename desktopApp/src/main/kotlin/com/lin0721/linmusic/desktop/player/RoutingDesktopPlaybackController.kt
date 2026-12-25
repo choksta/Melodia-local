@@ -138,6 +138,17 @@ class RoutingDesktopPlaybackController(
     override val audioDevice: StateFlow<String>
         get() = localDesktopController.audioDevice
 
+    override val decryptInstallPrompt: StateFlow<DesktopDecryptInstallPrompt?>
+        get() = localDesktopController.decryptInstallPrompt
+
+    override fun replayAfterDecryptInstall() {
+        localDesktopController.replayAfterDecryptInstall()
+    }
+
+    override fun dismissDecryptInstallPrompt() {
+        localDesktopController.dismissDecryptInstallPrompt()
+    }
+
     override fun refreshAudioDevices() {
         localDesktopController.refreshAudioDevices()
     }

@@ -19,6 +19,7 @@ data class UiSnapshot(
     val showNewWorks: Boolean,
     val libraryMode: LibraryMode,
     val libraryViewMode: LibraryViewMode,
+    val libraryExpandedViewMode: LibraryViewMode,
     val libraryFilter: LibraryFilter?,
     // 选中「本地音乐」或「云盘」胶囊时非空，此时 libraryFilter 为空
     val libraryExtra: LibraryExtraFilter?,
@@ -33,7 +34,6 @@ interface LibraryViewControl {
     val filter: LibraryFilter?
     val extra: LibraryExtraFilter?
     val sortOrder: LibrarySortOrder
-    fun toggleFilter(filter: LibraryFilter)
     fun selectFilter(filter: LibraryFilter?)
     fun selectExtra(extra: LibraryExtraFilter?)
     fun updateSortOrder(order: LibrarySortOrder)
@@ -41,17 +41,15 @@ interface LibraryViewControl {
 
 fun LibraryViewModel.asViewControl(): LibraryViewControl = object : LibraryViewControl {
     private var selectedExtra by mutableStateOf<LibraryExtraFilter?>(null)
+
+    init {
+        // 桌面端胶囊始终有一个选中，默认「歌单」
+        if (selectedFilter.value == null) this@asViewControl.selectFilter(LibraryFilter.PLAYLIST)
+    }
+
     override val filter: LibraryFilter? get() = selectedFilter.value
     override val extra: LibraryExtraFilter? get() = selectedExtra
     override val sortOrder: LibrarySortOrder get() = this@asViewControl.sortOrder.value
-    override fun toggleFilter(filter: LibraryFilter) {
-        if (selectedExtra != null) {
-            selectedExtra = null
-            this@asViewControl.selectFilter(filter)
-        } else {
-            this@asViewControl.toggleFilter(filter)
-        }
-    }
     override fun selectFilter(filter: LibraryFilter?) {
         selectedExtra = null
         this@asViewControl.selectFilter(filter)

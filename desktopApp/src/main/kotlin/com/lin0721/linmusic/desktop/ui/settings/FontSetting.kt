@@ -109,8 +109,8 @@ internal fun FontSetting(
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(desktop.fontGlobalTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
-                Text(desktop.fontGlobalSubtitle, color = DesktopColors.TextGray, fontSize = 12.sp)
+                SettingsHighlightedText(desktop.fontGlobalTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
+                SettingsHighlightedText(desktop.fontGlobalSubtitle, color = DesktopColors.TextGray, fontSize = 12.sp)
             }
             FontPickerDropdown(
                 selectedId = fontSettings.globalFontId,
@@ -170,8 +170,8 @@ internal fun FontSetting(
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(desktop.fontImportedTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
-                Text(desktop.fontImportedSubtitle, color = DesktopColors.TextGray, fontSize = 12.sp)
+                SettingsHighlightedText(desktop.fontImportedTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
+                SettingsHighlightedText(desktop.fontImportedSubtitle, color = DesktopColors.TextGray, fontSize = 12.sp)
             }
             DialogButton(settingsStrings.fontImport, onClick = {
                 scope.launch {

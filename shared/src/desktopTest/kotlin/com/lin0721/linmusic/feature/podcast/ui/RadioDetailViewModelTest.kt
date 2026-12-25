@@ -360,7 +360,7 @@ class RadioDetailViewModelTest {
 
     @Test
     fun `连选到与批量下载及下一首播放使用默认下载音质与播客标记`() {
-        runBlocking { settings.saveDownloadQuality("exhigh") }
+        runBlocking { settings.saveDownloadQuality(com.lin0721.linmusic.core.source.MusicPlatform.NETEASE, "exhigh") }
         repository.radioPrograms = { _, _, _ ->
             Result.success(listOf(testProgram(1), testProgram(2), testProgram(3), testProgram(4)))
         }

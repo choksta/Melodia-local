@@ -24,6 +24,7 @@ object LanLinkConstants {
     const val PAIRING_MAX_ATTEMPTS = 5
     const val HEARTBEAT_INTERVAL_MS = 15_000L
     const val HEARTBEAT_TIMEOUT_MS = 45_000L
+    const val FOREGROUND_PROBE_TIMEOUT_MS = 3_000L
     const val SYNC_DEBOUNCE_MS = 1_000L
     const val DISCOVERY_LISTEN_MS = 2_200L
     const val REMOTE_STATE_THROTTLE_MS = 1_000L

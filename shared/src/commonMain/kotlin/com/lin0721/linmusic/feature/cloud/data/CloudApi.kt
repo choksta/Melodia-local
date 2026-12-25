@@ -26,6 +26,19 @@ interface CloudApi {
     suspend fun matchCloudSong(
         @Body body: CloudMatchRequest
     ): CloudActionResponse
+
+    // 取云盘原文件直链，路径拼写以服务端为准
+    @POST("/eapi/cloud/dowonload")
+    suspend fun getCloudFile(
+        @Body body: CloudFileRequest
+    ): CloudFileResponse
+}
+
+// 匹配后文件改挂到正版 id 下，旧云盘 id 会返回 404；正版 id 取不到时再试云盘 id
+suspend fun CloudApi.fetchCloudFile(songId: Long, cloudFileId: Long): CloudFileResponse {
+    val response = getCloudFile(CloudFileRequest(songId))
+    if (response.isSuccess || response.code == 301 || songId == cloudFileId) return response
+    return getCloudFile(CloudFileRequest(cloudFileId))
 }
 
 // ======================= 请求体 =======================
@@ -46,6 +59,11 @@ data class CloudMatchRequest(
     val userId: Long,
     val songId: Long,
     val adjustSongId: Long
+)
+
+@Serializable
+data class CloudFileRequest(
+    val songId: Long
 )
 
 // ======================= 列表响应 =======================
@@ -88,6 +106,21 @@ data class CloudSimpleSong(
     val al: Album = Album(),
     val dt: Long = 0
 )
+
+// ======================= 原文件响应 =======================
+
+@Serializable
+data class CloudFileResponse(
+    val code: Int = 0,
+    val msg: String? = null,
+    val name: String? = null,
+    val size: Long = 0,
+    val url: String? = null
+) {
+    val isSuccess: Boolean get() = code == 200 && !url.isNullOrBlank()
+
+    val extension: String get() = name.orEmpty().substringAfterLast('.', "").lowercase()
+}
 
 // ======================= 写操作响应（删除/匹配共用） =======================
 

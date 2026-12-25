@@ -22,6 +22,8 @@ import com.lin0721.linmusic.core.player.domain.LyricLine
 import com.lin0721.linmusic.core.player.domain.LyricParser
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.userplaylist.UserPlaylistRepository
+import com.lin0721.linmusic.feature.cloud.data.CloudApi
+import com.lin0721.linmusic.feature.cloud.data.fetchCloudFile
 import com.lin0721.linmusic.feature.recent.domain.RecentPlaylist
 import com.lin0721.linmusic.feature.recent.domain.formatClockTime
 import kotlinx.coroutines.CancellationException
@@ -39,9 +41,11 @@ import kotlinx.serialization.json.Json
 
 private const val TAG = "PlaybackRepositoryImpl"
 private const val MAX_FM_FILTER_RETRIES = 3
+private val LOSSLESS_EXTENSIONS = setOf("flac", "wav")
 
 class PlaybackRepositoryImpl(
     private val apiService: PlaybackApi,
+    private val cloudApi: CloudApi,
     private val settingsPreferences: SettingsPreferences,
     private val userPreferences: UserPreferences,
     private val userPlaylistRepository: UserPlaylistRepository,
@@ -63,9 +67,9 @@ class PlaybackRepositoryImpl(
     ): Flow<Result<SongPlaybackInfo>> = apiFlow(
         request = {
             val quality = qualityOverride?.takeIf { it.isNotBlank() } ?: if (networkStateProvider.isWifiConnected()) {
-                settingsPreferences.wifiQuality.first()
+                settingsPreferences.wifiQuality(MusicPlatform.NETEASE).first()
             } else {
-                settingsPreferences.mobileQuality.first()
+                settingsPreferences.mobileQuality(MusicPlatform.NETEASE).first()
             }
             apiService.getSongUrl(body = SongUrlRequest(ids = "[$songId]", level = quality))
         },
@@ -85,6 +89,20 @@ class PlaybackRepositoryImpl(
                 isFreeTrial = item.isTrialAudio(expectedDurationMs),
                 level = item.level?.takeIf { it.isNotBlank() },
                 loudness = loudness
+            )
+        }
+    )
+
+    override fun getCloudPlaybackInfo(songId: Long, cloudFileId: Long): Flow<Result<SongPlaybackInfo>> = apiFlow(
+        request = { cloudApi.fetchCloudFile(songId, cloudFileId) },
+        isSuccess = { it.isSuccess },
+        code = { it.code },
+        msg = { it.msg },
+        transform = { file ->
+            SongPlaybackInfo(
+                url = file.url.orEmpty(),
+                // 接口不返回音质，有损格式无法判断档位
+                level = if (file.extension in LOSSLESS_EXTENSIONS) "lossless" else null
             )
         }
     )

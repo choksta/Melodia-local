@@ -269,6 +269,7 @@ internal val ZhCnLibraryStrings: LibraryStrings = object : LibraryStrings {
     override fun kugouCollectedPlaylistSubtitle(owner: String) = "收藏歌单" + if (owner.isNotBlank()) " · $owner" else ""
     override fun kugouPlaylistSubtitle(owner: String) = "歌单" + if (owner.isNotBlank()) " · $owner" else ""
     override fun toastPinned(title: String) = "已置顶: $title"
+    override fun toastPinnedLocalOnly(title: String) = "云端置顶数量已达上限，仅在本机置顶: $title"
     override fun toastUnpinned(title: String) = "已取消置顶: $title"
 }
 

@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.core.qq
 
+import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.platform.UnifiedAudioQuality
 
@@ -10,15 +11,17 @@ enum class QqFileType(
     val unifiedQuality: UnifiedAudioQuality,
     val encrypted: Boolean = false,
     // 加密文件名使用歌曲详情 vs 数组中的专用 ID，按顺序取候选；空则用 media_mid
-    val vsIndices: List<Int> = emptyList()
+    val vsIndices: List<Int> = emptyList(),
+    // 歌曲详情 file 中对应的尺寸字段；会员账号对不存在的文件也会下发链接，需靠它排除
+    val sizeField: String? = null
 ) {
     MASTER("AI00", "flac", UnifiedAudioQuality.MASTER),
-    HIRES("RS01", "flac", UnifiedAudioQuality.HIRES),
-    FLAC("F000", "flac", UnifiedAudioQuality.LOSSLESS),
-    MP3_320("M800", "mp3", UnifiedAudioQuality.EXHIGH),
+    HIRES("RS01", "flac", UnifiedAudioQuality.HIRES, sizeField = "size_hires"),
+    FLAC("F000", "flac", UnifiedAudioQuality.LOSSLESS, sizeField = "size_flac"),
+    MP3_320("M800", "mp3", UnifiedAudioQuality.EXHIGH, sizeField = "size_320mp3"),
     OGG_320("O800", "ogg", UnifiedAudioQuality.EXHIGH),
-    MP3_128("M500", "mp3", UnifiedAudioQuality.STANDARD),
-    AAC_96("C400", "m4a", UnifiedAudioQuality.STANDARD),
+    MP3_128("M500", "mp3", UnifiedAudioQuality.STANDARD, sizeField = "size_128mp3"),
+    AAC_96("C400", "m4a", UnifiedAudioQuality.STANDARD, sizeField = "size_96aac"),
     MASTER_ENCRYPTED("AIM0", "mflac", UnifiedAudioQuality.MASTER, true, listOf(3)),
     // 参考实现对全景声 ID 的下标记载不一致（29 与 4），两个都请求
     SURROUND_ENCRYPTED("Q0M0", "mflac", UnifiedAudioQuality.SURROUND, true, listOf(29, 4)),
@@ -60,13 +63,23 @@ data class QqSongDetailDto(
     val title: String = "",
     val singers: List<String> = emptyList(),
     val artists: List<UnifiedArtist> = emptyList(),
+    val albumId: AlbumId? = null,
     val albumName: String = "",
     val durationMs: Long = 0L,
     val fileSizes: Map<UnifiedAudioQuality, Long> = emptyMap(),
     val highestQuality: UnifiedAudioQuality? = null,
     // 下标有含义，缺项保留为空串
-    val vs: List<String> = emptyList()
-)
+    val vs: List<String> = emptyList(),
+    // 原样保留 file 中的数值 size_* 字段，用于区分“缺字段”与“尺寸为 0”
+    val rawFileSizes: Map<String, Long> = emptyMap()
+) {
+    // 缺字段或无详情时无法判断，按可能存在处理
+    fun mayHaveFile(fileType: QqFileType): Boolean {
+        val field = fileType.sizeField ?: return true
+        val size = rawFileSizes[field] ?: return true
+        return size > 0L
+    }
+}
 
 // QQ 音乐播放直链解析结果
 data class QqSongUrlResult(

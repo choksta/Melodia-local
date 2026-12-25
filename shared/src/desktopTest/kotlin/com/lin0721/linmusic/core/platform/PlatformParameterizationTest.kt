@@ -357,10 +357,13 @@ class PlatformParameterizationTest {
             Result.success(
                 PlatformQrPollResult.Authorized(
                     PlatformAuthResult(
-                        platform = MusicPlatform.QQ,
-                        accountId = AccountId.qq("20250101"),
-                        nickname = "QQ测试用户",
-                        credentials = mapOf("qqmusic_key" to "test_key")
+                        StoredAccount(
+                            uid = 20250101L,
+                            nickname = "QQ测试用户",
+                            platform = MusicPlatform.QQ,
+                            platformUid = "20250101",
+                            credentials = mapOf("qqmusic_key" to "test_key")
+                        )
                     )
                 )
             )

@@ -112,8 +112,8 @@ internal fun PluginSetting(repository: PluginRepository) {
     val desktop = S.desktop
     val common = S.common
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(p.sectionTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
-        Text(
+        SettingsHighlightedText(p.sectionTitle, color = DesktopColors.TextPrimary, fontSize = 14.sp)
+        SettingsHighlightedText(
             p.sectionSubtitle,
             color = DesktopColors.TextGray,
             fontSize = 12.sp

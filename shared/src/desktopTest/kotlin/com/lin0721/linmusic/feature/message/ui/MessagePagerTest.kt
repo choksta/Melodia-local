@@ -16,7 +16,6 @@ class MessagePagerTest {
 
     private class Harness(scope: TestScope, private val results: ArrayDeque<Result<MessagePage<Int>>>) {
         val requestedCursors = mutableListOf<Long>()
-        val toasts = mutableListOf<String>()
         val loadedPages = mutableListOf<List<Int>>()
 
         val pager = MessagePager<Int>(
@@ -28,7 +27,6 @@ class MessagePagerTest {
             },
             keyOf = { it },
             errorMessage = { "错误:${it.message}" },
-            onToast = { toasts += it },
             onPageLoaded = { loadedPages += it }
         )
     }
@@ -100,11 +98,12 @@ class MessagePagerTest {
     }
 
     @Test
-    fun `loadMore失败时保留已有列表、提示错误并恢复可再次加载`() = runTest {
+    fun `loadMore失败时保留已有列表、记录loadMoreError并支持重试`() = runTest {
         val h = harness(
             listOf(
                 page(1, 2, hasMore = true, next = 20),
-                Result.failure(IllegalStateException("网络断开"))
+                Result.failure(IllegalStateException("网络断开")),
+                page(3, hasMore = false, next = 30)
             )
         )
         h.pager.refresh()
@@ -117,7 +116,15 @@ class MessagePagerTest {
         assertEquals(listOf(1, 2), state.items)
         assertFalse(state.isLoadingMore)
         assertTrue(state.hasMore)
-        assertEquals(listOf("错误:网络断开"), h.toasts)
+        assertEquals("错误:网络断开", state.loadMoreError)
+
+        h.pager.loadMore()
+        advanceUntilIdle()
+
+        val retried = h.pager.state.value as MessageListState.Success
+        assertEquals(listOf(1, 2, 3), retried.items)
+        assertEquals(null, retried.loadMoreError)
+        assertFalse(retried.hasMore)
     }
 
     @Test

@@ -30,7 +30,7 @@ class ExternalTrackResolver(
 ) {
 
     suspend fun resolve(track: ExternalTrack): String? {
-        if (directResolver?.owns(track) == true) return directResolver.resolve(track, preferredQuality())
+        if (directResolver?.owns(track) == true) return directResolver.resolve(track, preferredQuality(track.platform))
         val communityFirst = sourcePreferences?.communityPriority?.first() ?: true
         return if (communityFirst) {
             resolveCommunity(track) ?: resolveUnm(track)
@@ -40,7 +40,7 @@ class ExternalTrackResolver(
     }
 
     private suspend fun resolveCommunity(track: ExternalTrack): String? {
-        val quality = preferredQuality()
+        val quality = preferredQuality(track.platform)
         for (provider in sourceProviders) {
             val result = try {
                 provider.resolveUrl(
@@ -101,10 +101,10 @@ class ExternalTrackResolver(
         return result.url
     }
 
-    private suspend fun preferredQuality(): String {
+    private suspend fun preferredQuality(platform: MusicPlatform): String {
         val settings = settingsPreferences ?: return FALLBACK_QUALITY
         val onWifi = networkStateProvider?.isWifiConnected() ?: true
-        return if (onWifi) settings.wifiQuality.first() else settings.mobileQuality.first()
+        return if (onWifi) settings.wifiQuality(platform).first() else settings.mobileQuality(platform).first()
     }
 
     // 只记域名不记完整链接，链接里带播放签名

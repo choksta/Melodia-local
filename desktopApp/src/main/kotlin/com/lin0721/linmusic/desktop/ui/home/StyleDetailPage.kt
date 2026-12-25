@@ -52,6 +52,7 @@ import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DesktopMenu
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.SimpleMenuItem
 import com.lin0721.linmusic.desktop.ui.components.onDoubleClick
 import com.lin0721.linmusic.desktop.ui.components.sizedCoverUrl
@@ -133,7 +134,7 @@ private fun StyleDetailContent(
     val shouldLoadMore by remember(data) {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            data.hasMoreSongs && !data.isLoadingMore && !data.isContentLoading && !data.isSongsLoading &&
+            data.hasMoreSongs && !data.isLoadingMore && !data.isContentLoading && !data.isSongsLoading && data.loadMoreError == null &&
                 lastVisible >= listState.layoutInfo.totalItemsCount - SONG_LOAD_MORE_THRESHOLD
         }
     }
@@ -242,6 +243,9 @@ private fun StyleDetailContent(
                             CircularProgressIndicator(color = DesktopColors.Accent)
                         }
                     }
+                }
+                data.loadMoreError?.let { message ->
+                    item(key = "load_more_error") { LoadMoreError(message, viewModel::loadMoreSongs) }
                 }
             }
         }

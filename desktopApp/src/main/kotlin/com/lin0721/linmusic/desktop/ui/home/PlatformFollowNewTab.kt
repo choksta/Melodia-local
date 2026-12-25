@@ -34,6 +34,7 @@ import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.repository.UnifiedFollowNewAlbum
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
+import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.uiTween
 import com.lin0721.linmusic.desktop.ui.library.CreatePlaylistDialog
 import com.lin0721.linmusic.desktop.ui.library.EMPTY_NAME_MESSAGE
@@ -133,7 +134,7 @@ private fun PlatformFollowNewGrid(
         }
     }
     LaunchedEffect(nearEnd, state.albums.size) {
-        if (nearEnd) onLoadMore()
+        if (nearEnd && state.loadMoreError == null) onLoadMore()
     }
 
     var createPlaylistFor by remember { mutableStateOf<UnifiedFollowNewAlbum?>(null) }
@@ -202,6 +203,11 @@ private fun PlatformFollowNewGrid(
                 }
             }
 
+            state.loadMoreError?.let { message ->
+                item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                    LoadMoreError(message, onLoadMore)
+                }
+            }
             if (state.isLoadingMore) {
                 item(key = "loading_more", span = { GridItemSpan(maxLineSpan) }) {
                     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {

@@ -40,6 +40,7 @@ import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.repository.UnifiedFollowNewAlbum
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.components.EmptyState
+import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.icons.Album
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
@@ -144,7 +145,7 @@ private fun PlatformFollowNewList(
         }
     }
     LaunchedEffect(nearEnd, state.albums.size) {
-        if (nearEnd) onLoadMore()
+        if (nearEnd && state.loadMoreError == null) onLoadMore()
     }
 
     var optionsAlbum by remember { mutableStateOf<UnifiedFollowNewAlbum?>(null) }
@@ -217,6 +218,11 @@ private fun PlatformFollowNewList(
             )
         }
 
+        state.loadMoreError?.let { message ->
+            item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                LoadMoreError(message, onLoadMore)
+            }
+        }
         if (state.isLoadingMore) {
             item(key = "loading_more", span = { GridItemSpan(maxLineSpan) }) {
                 Box(

@@ -51,6 +51,7 @@ class LibraryListStore(
     private val playlistsStore = KeyedStore(
         serializer = ListSerializer(UnifiedUserPlaylist.serializer()),
         diskKey = { accountId -> "library_playlists_${accountId.canonical}" },
+        diskScope = { accountId -> accountCacheScope(accountId.platform, accountId) },
         fetcher = ::fetchUserPlaylists,
         merge = { old, new -> mergeOrderedIfEqual(old, new) { it.id.canonical } },
         metadataCache = metadataCache,
@@ -67,6 +68,7 @@ class LibraryListStore(
     private val albumsStore = KeyedStore(
         serializer = ListSerializer(UnifiedCollectedAlbum.serializer()),
         diskKey = { accountId -> "library_albums_${accountId.canonical}" },
+        diskScope = { accountId -> accountCacheScope(accountId.platform, accountId) },
         fetcher = ::fetchCollectedAlbums,
         merge = { old, new -> mergeOrderedIfEqual(old, new) { it.id.canonical } },
         metadataCache = metadataCache,
@@ -83,6 +85,7 @@ class LibraryListStore(
     private val artistsStore = KeyedStore(
         serializer = ListSerializer(UnifiedArtist.serializer()),
         diskKey = { accountId -> "library_artists_${accountId.canonical}" },
+        diskScope = { accountId -> accountCacheScope(accountId.platform, accountId) },
         fetcher = ::fetchFavoriteArtists,
         merge = { old, new -> mergeOrderedIfEqual(old, new) { it.id?.canonical ?: it.name } },
         metadataCache = metadataCache,
@@ -99,6 +102,7 @@ class LibraryListStore(
     private val subcountStore = KeyedStore(
         serializer = UnifiedUserSubcount.serializer(),
         diskKey = { accountId -> "library_subcount_${accountId.canonical}" },
+        diskScope = { accountId -> accountCacheScope(accountId.platform, accountId) },
         fetcher = ::fetchUserSubcount,
         merge = { _, new -> new },
         metadataCache = metadataCache,
