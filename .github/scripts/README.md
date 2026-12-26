@@ -11,7 +11,7 @@
 
 ```bash
 # 1. 构建（增量通常 1~2 分钟；改了 Gradle 配置才需要全量 4~5 分钟）
-./gradlew :app:assembleDebug -PreleaseVersionCode=20549
+./gradlew :app:assembleDebug -PreleaseVersionCode=2017999
 
 # 2. 装机（MIUI 拦截普通 adb install，需要 root）
 MSYS_NO_PATHCONV=1 adb push app/build/outputs/apk/debug/*.apk /data/local/tmp/x.apk
@@ -40,7 +40,7 @@ python .github/scripts/publish_local.py v2.1.NN
    换任何别的 keystore 都会让已安装用户无法覆盖升级，必须先卸载。
    本地脚本与 CI 各有一道指纹门禁，不一致直接失败。
 2. **tag 用纯版本号 `v2.1.NN`**，versionCode = `(MAJOR*10000 + MINOR*100 + PATCH)*100 + 99`
-   （v2.1.70 → 2017099）。MINOR 与 PATCH 必须小于 100。
+   （v2.1.79 → 2017999）。MINOR 与 PATCH 必须小于 100。
 3. **Release 正文必须有 `<!-- versionCode=N -->` 标记**。客户端按它判定版本，
    缺了整条 release 会被丢弃。`publish_local.py` 会自动写入，手写日志时别删。
 

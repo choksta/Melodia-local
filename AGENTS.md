@@ -24,6 +24,9 @@ python .github/scripts/publish_local.py v2.1.NN               # 构建+门禁+�
 - versionCode = `(MAJOR*10000+MINOR*100+PATCH)*100+99`；Release 正文必须含 `<!-- versionCode=N -->`，缺了客户端会丢弃这条更新。
 - 一律发正式 Release（`prerelease: false`），否则 `/releases/latest` 停在旧版。
 - 桌面端不维护，不用跑 `:desktopApp:*`。
+- **推 tag 若报 `Connection reset by ... port 443`**（`mine-ssh` 偶发）：用 `git credential fill` 取 token 经
+  HTTPS 推 `v2.1.NN`；若脚本仍在推 tag 处中断，直接调 GitHub API 建 Release 并传 APK
+  （正文加 `<!-- versionCode=N -->`），别反复重试 SSH。
 
 ## 网络
 
