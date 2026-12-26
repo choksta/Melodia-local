@@ -34,11 +34,7 @@ private val SmallSize = DpSize(110.dp, 40.dp)
 private val MediumSize = DpSize(250.dp, 40.dp)
 private val PreviewSize = DpSize(250.dp, 72.dp)
 private val LargeSize = DpSize(250.dp, 110.dp)
-
-private val LargeCoverMax = 64.dp
-private val LargeCoverMin = 40.dp
-// 大尺寸里封面之外的进度条、控制行与边距
-private val LargeReservedHeight = 58.dp
+private const val PLAYBACK_WATERMARK_ALPHA = 0.16f
 
 class PlaybackWidget : GlanceAppWidget(), KoinComponent {
 
@@ -69,7 +65,13 @@ class PlaybackWidgetReceiver : CoordinatedWidgetReceiver() {
 @Composable
 private fun PlaybackContent(snapshot: PlaybackSnapshot, cover: Bitmap?) {
     val size = LocalSize.current
-    WidgetSurface(snapshot.tone, onClick = openAppAction(LocalContext.current, snapshot.hasTrack)) {
+    WidgetSurface(
+        tone = snapshot.tone,
+        onClick = openAppAction(LocalContext.current, snapshot.hasTrack),
+        watermark = cover,
+        watermarkKey = snapshot.coverPath,
+        watermarkAlpha = PLAYBACK_WATERMARK_ALPHA
+    ) {
         when {
             size.height >= LargeSize.height -> LargePlayback(snapshot, cover)
             size.width >= MediumSize.width -> MediumPlayback(snapshot, cover)
@@ -80,33 +82,36 @@ private fun PlaybackContent(snapshot: PlaybackSnapshot, cover: Bitmap?) {
 
 @Composable
 private fun SmallPlayback(snapshot: PlaybackSnapshot, cover: Bitmap?) {
-    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        WidgetCover(cover, 40.dp)
+    Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        WidgetCover(cover, 42.dp)
         Spacer(GlanceModifier.defaultWeight())
-        PlayPauseButton(snapshot.isPlaying, snapshot.tone, 40.dp)
+        PlayPauseButton(snapshot.isPlaying, snapshot.tone, 36.dp)
     }
 }
 
 @Composable
 private fun MediumPlayback(snapshot: PlaybackSnapshot, cover: Bitmap?) {
-    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         WidgetCover(cover, 44.dp)
-        Spacer(GlanceModifier.width(8.dp))
+        Spacer(GlanceModifier.width(10.dp))
         Column(modifier = GlanceModifier.defaultWeight()) { TrackTexts(snapshot) }
-        PreviousButton()
-        PlayPauseButton(snapshot.isPlaying, snapshot.tone)
-        NextButton()
+        Spacer(GlanceModifier.width(4.dp))
+        PreviousButton(30.dp)
+        Spacer(GlanceModifier.width(4.dp))
+        PlayPauseButton(snapshot.isPlaying, snapshot.tone, 34.dp)
+        Spacer(GlanceModifier.width(4.dp))
+        NextButton(30.dp)
     }
 }
 
 @Composable
 private fun LargePlayback(snapshot: PlaybackSnapshot, cover: Bitmap?) {
-    val coverSize = (widgetSize().height - LargeReservedHeight).coerceIn(LargeCoverMin, LargeCoverMax)
     Column(modifier = GlanceModifier.fillMaxSize()) {
-        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            WidgetCover(cover, coverSize)
-            Spacer(GlanceModifier.width(12.dp))
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            WidgetCover(cover, 52.dp)
+            Spacer(GlanceModifier.width(10.dp))
             Column(modifier = GlanceModifier.defaultWeight()) { TrackTexts(snapshot) }
+            Spacer(GlanceModifier.width(4.dp))
             WidgetIconButton(
                 icon = if (snapshot.liked) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
                 description = if (snapshot.liked) AppI18n.current.system.widgetUnlikeDesc else AppI18n.current.system.widgetLikeDesc,
@@ -122,16 +127,16 @@ private fun LargePlayback(snapshot: PlaybackSnapshot, cover: Bitmap?) {
             color = ColorProvider(WidgetColors.Primary),
             backgroundColor = ColorProvider(WidgetColors.Track)
         )
-        Spacer(GlanceModifier.defaultWeight())
+        Spacer(GlanceModifier.height(10.dp))
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically
         ) {
             PreviousButton(32.dp)
-            Spacer(GlanceModifier.width(20.dp))
-            PlayPauseButton(snapshot.isPlaying, snapshot.tone, 32.dp)
-            Spacer(GlanceModifier.width(20.dp))
+            Spacer(GlanceModifier.width(18.dp))
+            PlayPauseButton(snapshot.isPlaying, snapshot.tone, 36.dp)
+            Spacer(GlanceModifier.width(18.dp))
             NextButton(32.dp)
         }
     }
@@ -140,7 +145,7 @@ private fun LargePlayback(snapshot: PlaybackSnapshot, cover: Bitmap?) {
 @Composable
 private fun TrackTexts(snapshot: PlaybackSnapshot) {
     val system = AppI18n.current.system
-    WidgetText(snapshot.title.ifBlank { system.widgetNotPlaying }, bold = true)
+    WidgetText(snapshot.title.ifBlank { system.widgetNotPlaying }, size = 14, bold = true)
     WidgetText(
         if (snapshot.hasTrack) snapshot.artist else system.widgetTapToOpen,
         size = 12,

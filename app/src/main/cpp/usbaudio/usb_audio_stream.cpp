@@ -2,8 +2,11 @@
 
 #include <android/log.h>
 #include <libusb.h>
+#include <pthread.h>
+#include <sys/resource.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -16,7 +19,12 @@ namespace melodia {
 
 namespace {
 
-constexpr int kDataTransfers = 8;
+// 每个传输约 2ms，在途共约 64ms
+constexpr int kDataTransfers = 32;
+// 与 Process.THREAD_PRIORITY_AUDIO 一致
+constexpr int kAudioThreadNice = -16;
+constexpr auto kLateCallback = std::chrono::milliseconds(10);
+constexpr auto kDiagnosticsInterval = std::chrono::seconds(10);
 constexpr size_t kNoFlush = SIZE_MAX;
 constexpr uint8_t kDeviceQualifierType = 0x06;
 constexpr int kDeviceQualifierBytes = 10;
@@ -103,7 +111,7 @@ bool detectHighSpeed(libusb_device_handle* handle) {
     }
     uint8_t ep0Size = descriptor.bMaxPacketSize0;
     if (ep0Size == kSuperSpeedEp0Exponent) return true;
-    if (ep0Size != kHighSpeedEp0Bytes) return false;
+    if (ep0Size != kHighSpeedEp0Bytes || descriptor.bcdUSB < 0x0200) return false;
 
     // 全速设备的端点 0 也可能是 64 字节，但不支持高速的设备会拒绝限定描述符请求
     uint8_t qualifier[kDeviceQualifierBytes] = {};
@@ -151,6 +159,8 @@ UsbAudioStream::~UsbAudioStream() {
 }
 
 void UsbAudioStream::eventLoop() {
+    pthread_setname_np(pthread_self(), "UsbAudioEvent");
+    if (setpriority(PRIO_PROCESS, 0, kAudioThreadNice) != 0) LOGW("设置事件线程优先级失败 %s", std::strerror(errno));
     while (eventRunning_.load()) {
         timeval tv{0, 100000};
         libusb_handle_events_timeout_completed(ctx_, &tv, nullptr);
@@ -195,6 +205,11 @@ int UsbAudioStream::start(const StreamConfig& config) {
     framesPlayed_.store(0);
     failed_.store(false);
     lastError_.store(0);
+    resetDiagnostics();
+    starving_ = false;
+    hasPlayedData_ = false;
+    lastCallback_ = diagnosticsStart_;
+    dataTransfers_.reserve(kDataTransfers);
     streaming_.store(true);
 
     size_t transferBytes = static_cast<size_t>(config.dataMaxPacket) * packetsPerTransfer_;
@@ -206,8 +221,9 @@ int UsbAudioStream::start(const StreamConfig& config) {
         }
         auto* buffer = new uint8_t[transferBytes];
         libusb_fill_iso_transfer(transfer, handle_, static_cast<unsigned char>(config.dataEndpoint), buffer,
-                                 static_cast<int>(transferBytes), packetsPerTransfer_, dataCallback, this, 0);
-        dataTransfers_.push_back(transfer);
+                                 static_cast<int>(transferBytes), packetsPerTransfer_, dataCallback, nullptr, 0);
+        dataTransfers_.push_back(std::make_unique<DataTransfer>(DataTransfer{this, transfer, 0}));
+        transfer->user_data = dataTransfers_.back().get();
     }
 
     if (config.feedbackEndpoint != 0 && config.feedbackMaxPacket > 0) {
@@ -228,9 +244,9 @@ int UsbAudioStream::start(const StreamConfig& config) {
         }
     }
 
-    for (libusb_transfer* transfer : dataTransfers_) {
+    for (auto& data : dataTransfers_) {
         inFlight_.fetch_add(1);
-        fillAndSubmit(transfer);
+        fillAndSubmit(*data);
         if (failed_.load()) {
             int error = lastError_.load();
             stopTransfers();
@@ -249,7 +265,7 @@ void UsbAudioStream::stop() {
 
 void UsbAudioStream::stopTransfers() {
     streaming_.store(false);
-    for (libusb_transfer* transfer : dataTransfers_) libusb_cancel_transfer(transfer);
+    for (auto& data : dataTransfers_) libusb_cancel_transfer(data->transfer);
     if (feedbackTransfer_ != nullptr) libusb_cancel_transfer(feedbackTransfer_);
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     while (inFlight_.load() > 0 && std::chrono::steady_clock::now() < deadline) {
@@ -258,14 +274,15 @@ void UsbAudioStream::stopTransfers() {
     if (inFlight_.load() > 0) {
         // 回调仍可能访问传输对象，宁可泄漏也不释放
         LOGW("仍有 %d 个传输未结束，放弃回收", inFlight_.load());
+        for (auto& data : dataTransfers_) static_cast<void>(data.release());
         dataTransfers_.clear();
         feedbackTransfer_ = nullptr;
         inFlight_.store(0);
         return;
     }
-    for (libusb_transfer* transfer : dataTransfers_) {
-        delete[] transfer->buffer;
-        libusb_free_transfer(transfer);
+    for (auto& data : dataTransfers_) {
+        delete[] data->transfer->buffer;
+        libusb_free_transfer(data->transfer);
     }
     dataTransfers_.clear();
     if (feedbackTransfer_ != nullptr) {
@@ -289,12 +306,17 @@ int UsbAudioStream::framesForNextPacket() {
     return std::min(frames, maxFrames);
 }
 
-void UsbAudioStream::fillAndSubmit(libusb_transfer* transfer) {
+void UsbAudioStream::fillAndSubmit(DataTransfer& data) {
+    // 首批传输由启动线程提交，期间事件线程可能已在回填
+    std::lock_guard<std::mutex> lock(fillMutex_);
+    libusb_transfer* transfer = data.transfer;
     size_t flushTarget = flushTarget_.exchange(kNoFlush);
     if (flushTarget != kNoFlush) {
         readPos_.store(flushTarget, std::memory_order_release);
         // 进度从丢弃点重新计数，与 AudioTrack flush 后的播放头一致
         framesPlayed_.store(0, std::memory_order_release);
+        for (auto& other : dataTransfers_) other->frames = 0;
+        hasPlayedData_ = false;
     }
 
     bool paused = paused_.load(std::memory_order_acquire);
@@ -304,6 +326,7 @@ void UsbAudioStream::fillAndSubmit(libusb_transfer* transfer) {
     uint8_t* out = transfer->buffer;
     size_t total = 0;
     int64_t played = 0;
+    int64_t silent = 0;
 
     for (int i = 0; i < transfer->num_iso_packets; ++i) {
         size_t bytes = static_cast<size_t>(framesForNextPacket()) * outFrameBytes_;
@@ -320,11 +343,20 @@ void UsbAudioStream::fillAndSubmit(libusb_transfer* transfer) {
         read += copy;
         available -= copy;
         played += static_cast<int64_t>(copy / outFrameBytes_);
+        silent += static_cast<int64_t>((bytes - copy) / outFrameBytes_);
         transfer->iso_packet_desc[i].length = static_cast<unsigned int>(bytes);
         total += bytes;
     }
     readPos_.store(read, std::memory_order_release);
-    framesPlayed_.fetch_add(played, std::memory_order_acq_rel);
+    data.frames = played;
+    if (played > 0) hasPlayedData_ = true;
+    // 起播和跳转后还没写入数据时不算欠载
+    bool starving = !paused && hasPlayedData_ && silent > 0;
+    if (starving) {
+        diagnostics_.starvedFrames += silent;
+        if (!starving_) ++diagnostics_.starvations;
+    }
+    starving_ = starving;
     transfer->length = static_cast<int>(total);
 
     int r = libusb_submit_transfer(transfer);
@@ -335,7 +367,8 @@ void UsbAudioStream::fillAndSubmit(libusb_transfer* transfer) {
 }
 
 void UsbAudioStream::dataCallback(libusb_transfer* transfer) {
-    auto* self = static_cast<UsbAudioStream*>(transfer->user_data);
+    auto* data = static_cast<DataTransfer*>(transfer->user_data);
+    UsbAudioStream* self = data->stream;
     if (!self->streaming_.load() || transfer->status == LIBUSB_TRANSFER_CANCELLED) {
         self->inFlight_.fetch_sub(1);
         return;
@@ -345,7 +378,35 @@ void UsbAudioStream::dataCallback(libusb_transfer* transfer) {
         self->fail(transfer->status == LIBUSB_TRANSFER_NO_DEVICE ? LIBUSB_ERROR_NO_DEVICE : LIBUSB_ERROR_IO);
         return;
     }
-    self->fillAndSubmit(transfer);
+    self->onDataCompleted(*data);
+    self->fillAndSubmit(*data);
+}
+
+void UsbAudioStream::onDataCompleted(const DataTransfer& data) {
+    std::lock_guard<std::mutex> lock(fillMutex_);
+    framesPlayed_.fetch_add(data.frames, std::memory_order_acq_rel);
+
+    auto now = std::chrono::steady_clock::now();
+    auto gap = now - lastCallback_;
+    lastCallback_ = now;
+    diagnostics_.maxCallbackGap = std::max(diagnostics_.maxCallbackGap, gap);
+    if (gap > kLateCallback) ++diagnostics_.lateCallbacks;
+    for (int i = 0; i < data.transfer->num_iso_packets; ++i) {
+        if (data.transfer->iso_packet_desc[i].status != LIBUSB_TRANSFER_COMPLETED) ++diagnostics_.packetErrors;
+    }
+    if (now - diagnosticsStart_ < kDiagnosticsInterval) return;
+    if (diagnostics_.lateCallbacks > 0 || diagnostics_.starvations > 0 || diagnostics_.packetErrors > 0) {
+        LOGW("输出异常 回调最大间隔%.1fms 迟到%d次 缓冲抽空%d次共%.1fms 错误包%d个",
+             std::chrono::duration<double, std::milli>(diagnostics_.maxCallbackGap).count(), diagnostics_.lateCallbacks,
+             diagnostics_.starvations, static_cast<double>(diagnostics_.starvedFrames) * 1000.0 / config_.sampleRate,
+             diagnostics_.packetErrors);
+    }
+    resetDiagnostics();
+}
+
+void UsbAudioStream::resetDiagnostics() {
+    diagnostics_ = {};
+    diagnosticsStart_ = std::chrono::steady_clock::now();
 }
 
 void UsbAudioStream::feedbackCallback(libusb_transfer* transfer) {

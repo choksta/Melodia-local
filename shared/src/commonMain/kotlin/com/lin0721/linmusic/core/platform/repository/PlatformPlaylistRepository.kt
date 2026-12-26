@@ -5,6 +5,7 @@ import com.lin0721.linmusic.core.kugou.KugouPlaylistService
 import com.lin0721.linmusic.core.kugou.KugouPlaylistTrackSortInput
 import com.lin0721.linmusic.core.kugou.KugouPlaylistTracksPage
 import com.lin0721.linmusic.core.kugou.KugouUserPlaylistDto
+import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.model.PlaylistTrackId
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.PlatformEnablement
@@ -29,9 +30,44 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
+data class PlaylistTrackPage(
+    val tracks: List<UnifiedTrack>,
+    val totalCount: Int,
+    val nextPageCursor: String? = null
+)
+
+// 按服务端游标拉取全部页：某页全无效或重复时只要仍有游标就继续，任一页失败则整体失败
+internal suspend fun collectTracksByCursor(
+    initialCursor: String,
+    maxPages: Int,
+    logTag: String,
+    fetchPage: suspend (cursor: String) -> Result<PlaylistTrackPage>
+): Result<List<UnifiedTrack>> {
+    val safeMaxPages = maxPages.coerceAtLeast(1)
+    val collected = LinkedHashMap<TrackId, UnifiedTrack>()
+    var cursor: String? = initialCursor
+    var pageIndex = 0
+    while (cursor != null && pageIndex < safeMaxPages) {
+        val page = fetchPage(cursor).getOrElse { err ->
+            return Result.failure(err)
+        }
+        page.tracks.forEach { track ->
+            collected.getOrPut(track.id) { track }
+        }
+        cursor = page.nextPageCursor?.takeIf { it != cursor }
+        pageIndex++
+        if (cursor != null && pageIndex >= safeMaxPages) {
+            AppLogger.w(logTag, "已触达翻页上限($safeMaxPages)，停止拉取，已取到 ${collected.size} 条")
+        }
+    }
+    return Result.success(collected.values.toList())
+}
+
 interface PlatformPlaylistRepository {
     fun getPlaylistDetail(playlistId: PlaylistId): Flow<Result<UnifiedPlaylist>>
     fun loadMoreTracks(trackIds: List<TrackId>): Flow<Result<List<UnifiedTrack>>>
+    fun loadTrackPage(playlistId: PlaylistId, cursor: String): Flow<Result<PlaylistTrackPage>> =
+        flowOf(Result.failure(UnsupportedOperationException("不支持按页加载曲目: ${playlistId.platform.key}")))
     fun loadAllTracks(detail: UnifiedPlaylist): Flow<Result<List<UnifiedTrack>>>
     fun createPlaylist(platform: MusicPlatform, name: String, isPrivate: Boolean = false): Flow<Result<UnifiedPlaylist>>
     fun subscribePlaylist(playlistId: PlaylistId, subscribe: Boolean): Flow<Result<Unit>>
@@ -265,7 +301,9 @@ class KugouPlatformPlaylistRepository(
                 id = resolvedId,
                 coverUrl = baseDetail.coverUrl.ifBlank { unifiedTracks.firstOrNull()?.coverUrl.orEmpty() },
                 listVer = maxOf(detail.listVer, tracksPage.listVer),
-                hasCustomCover = baseDetail.coverUrl.isNotBlank()
+                hasCustomCover = baseDetail.coverUrl.isNotBlank(),
+                nextPageCursor = nextCursorForPublic(gid, page = 1, hasMore = tracksPage.hasMore, rawCount = tracksPage.rawCount),
+                pagingInitialized = true
             )
         )
     }
@@ -305,7 +343,15 @@ class KugouPlatformPlaylistRepository(
                 isPublic = !(meta?.isPrivate ?: false),
                 tags = meta?.tags?.split(",", "，")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty(),
                 listVer = maxOf(meta?.listVer ?: 0L, page.listVer),
-                hasCustomCover = !meta?.coverUrl.isNullOrBlank()
+                hasCustomCover = !meta?.coverUrl.isNullOrBlank(),
+                nextPageCursor = nextCursorForCloud(
+                    listId = listId,
+                    type = meta?.type ?: 0,
+                    page = 1,
+                    hasMore = page.hasMore,
+                    rawCount = page.rawCount
+                ),
+                pagingInitialized = true
             )
         }
     }
@@ -313,9 +359,80 @@ class KugouPlatformPlaylistRepository(
     override fun loadMoreTracks(trackIds: List<TrackId>): Flow<Result<List<UnifiedTrack>>> =
         flowOf(Result.success(emptyList()))
 
+    override fun loadTrackPage(playlistId: PlaylistId, cursor: String): Flow<Result<PlaylistTrackPage>> = flow {
+        if (!isEnabled()) {
+            emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
+            return@flow
+        }
+        val parsed = parseKugouTrackCursor(cursor)
+        if (parsed == null) {
+            emit(Result.failure(IllegalArgumentException("无效酷狗歌单分页游标: $cursor")))
+            return@flow
+        }
+        emit(fetchTrackPageByCursor(parsed))
+    }
+
+    private suspend fun fetchTrackPageByCursor(cursor: KugouTrackCursor): Result<PlaylistTrackPage> =
+        when (cursor) {
+            is KugouTrackCursor.Cloud -> playlistService.getCloudPlaylistTracks(
+                listId = cursor.listId,
+                type = cursor.type,
+                page = cursor.page,
+                pageSize = CLOUD_TRACK_PAGE_SIZE
+            ).map { pageData ->
+                PlaylistTrackPage(
+                    tracks = pageData.tracks.map { it.toUnifiedTrack() },
+                    totalCount = pageData.totalCount,
+                    nextPageCursor = nextCursorForCloud(
+                        listId = cursor.listId,
+                        type = cursor.type,
+                        page = cursor.page,
+                        hasMore = pageData.hasMore,
+                        rawCount = pageData.rawCount
+                    )
+                )
+            }
+            is KugouTrackCursor.Public -> playlistService.getPublicPlaylistTracks(
+                globalCollectionId = cursor.gid,
+                page = cursor.page,
+                pageSize = PUBLIC_TRACK_PAGE_SIZE
+            ).map { pageData ->
+                PlaylistTrackPage(
+                    tracks = pageData.tracks.map { it.toUnifiedTrack() },
+                    totalCount = pageData.totalCount,
+                    nextPageCursor = nextCursorForPublic(
+                        gid = cursor.gid,
+                        page = cursor.page,
+                        hasMore = pageData.hasMore,
+                        rawCount = pageData.rawCount
+                    )
+                )
+            }
+        }
+
     override fun loadAllTracks(detail: UnifiedPlaylist): Flow<Result<List<UnifiedTrack>>> = flow {
         if (!isEnabled()) {
             emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
+            return@flow
+        }
+        // 首页已明确走公开或云接口时，沿用同一接口从第 1 页取全
+        val existingCursor = detail.nextPageCursor?.let(::parseKugouTrackCursor)
+        if (existingCursor != null) {
+            val firstCursor = when (existingCursor) {
+                is KugouTrackCursor.Cloud -> formatCloudCursor(existingCursor.listId, existingCursor.type, 1)
+                is KugouTrackCursor.Public -> formatPublicCursor(existingCursor.gid, 1)
+            }
+            emit(
+                collectTracksByCursor(
+                    initialCursor = firstCursor,
+                    maxPages = MAX_TRACK_PAGES,
+                    logTag = "KugouPlatformPlaylistRepository"
+                ) { cursor ->
+                    val parsed = parseKugouTrackCursor(cursor)
+                        ?: return@collectTracksByCursor Result.failure(IllegalArgumentException("无效酷狗歌单分页游标: $cursor"))
+                    fetchTrackPageByCursor(parsed)
+                }
+            )
             return@flow
         }
         val target = parseKugouPlaylistTarget(detail.id.rawId)
@@ -385,25 +502,20 @@ class KugouPlatformPlaylistRepository(
         cloudType: Int,
         publicGid: String
     ): Result<List<UnifiedTrack>> {
-        val all = ArrayList<UnifiedTrack>()
-        var page = 1
-        while (page <= MAX_TRACK_PAGES) {
-            val res = if (isCloudPath) {
-                playlistService.getCloudPlaylistTracks(
-                    listId = cloudListId,
-                    type = cloudType,
-                    page = page,
-                    pageSize = CLOUD_TRACK_PAGE_SIZE
-                )
-            } else {
-                playlistService.getPublicPlaylistTracks(publicGid, page = page, pageSize = PUBLIC_TRACK_PAGE_SIZE)
-            }
-            val pageData = res.getOrElse { return if (all.isEmpty()) Result.failure(it) else Result.success(all) }
-            all.addAll(pageData.tracks.map { it.toUnifiedTrack() })
-            if (!pageData.hasMore || pageData.tracks.isEmpty()) break
-            page++
+        val initialCursor = if (isCloudPath) {
+            formatCloudCursor(cloudListId, cloudType, 1)
+        } else {
+            formatPublicCursor(publicGid, 1)
         }
-        return Result.success(all)
+        return collectTracksByCursor(
+            initialCursor = initialCursor,
+            maxPages = MAX_TRACK_PAGES,
+            logTag = "KugouPlatformPlaylistRepository"
+        ) { cursor ->
+            val parsed = parseKugouTrackCursor(cursor)
+                ?: return@collectTracksByCursor Result.failure(IllegalArgumentException("无效酷狗歌单分页游标: $cursor"))
+            fetchTrackPageByCursor(parsed)
+        }
     }
 
     override fun createPlaylist(
@@ -643,12 +755,28 @@ class KugouPlatformPlaylistRepository(
             return@flow
         }
         val meta = findUserPlaylistResultByListId(listId).getOrNull()
-        val needsRefresh = orderedTracks.any { (it.kugouMeta?.playlistFileId ?: 0L) <= 0L }
+        val knownTotalCount = meta?.trackCount ?: 0
+        // 排序只提交部分曲目时可能打乱服务端其余曲目，拿不准时宁可拒绝提交
+        if (knownTotalCount > 0 && orderedTracks.size < knownTotalCount) {
+            emit(Result.failure(IllegalStateException("歌单曲目未完整加载，无法排序")))
+            return@flow
+        }
+        val needsRefresh = orderedTracks.any { (it.kugouMeta?.playlistFileId ?: 0L) <= 0L } || knownTotalCount <= 0
         val hashToFileId = LinkedHashMap<String, Long>()
         var refreshedListVer = 0L
         if (needsRefresh) {
             val pages = fetchAllCloudPlaylistPages(listId, type = meta?.type ?: 0).getOrElse {
                 emit(Result.failure(it))
+                return@flow
+            }
+            val lastPage = pages.lastOrNull()
+            if (lastPage != null && lastPage.hasMore && lastPage.rawCount > 0) {
+                emit(Result.failure(IllegalStateException("歌单曲目未完整加载，无法排序")))
+                return@flow
+            }
+            val remoteTotalCount = pages.maxOfOrNull { it.totalCount } ?: 0
+            if (remoteTotalCount > 0 && orderedTracks.size < remoteTotalCount) {
+                emit(Result.failure(IllegalStateException("歌单曲目未完整加载，无法排序")))
                 return@flow
             }
             pages.forEach { page ->
@@ -696,10 +824,10 @@ class KugouPlatformPlaylistRepository(
                 page = page,
                 pageSize = CLOUD_TRACK_PAGE_SIZE
             ).getOrElse { err ->
-                return if (pages.isEmpty()) Result.failure(err) else Result.success(pages)
+                return Result.failure(err)
             }
             pages += pageData
-            if (!pageData.hasMore || pageData.tracks.isEmpty()) break
+            if (!pageData.hasMore || pageData.rawCount <= 0) break
             page++
         }
         return Result.success(pages)
@@ -746,12 +874,51 @@ class KugouPlatformPlaylistRepository(
         is KugouPlaylistTarget.Unknown -> null
     }
 
+    private sealed interface KugouTrackCursor {
+        data class Cloud(val listId: Long, val type: Int, val page: Int) : KugouTrackCursor
+        data class Public(val gid: String, val page: Int) : KugouTrackCursor
+    }
+
     private companion object {
         private const val CLOUD_TRACK_PAGE_SIZE = 300
         private const val PUBLIC_TRACK_PAGE_SIZE = 100
         private const val USER_PLAYLIST_PAGE_SIZE = 100
-        private const val MAX_TRACK_PAGES = 30
+        private const val MAX_TRACK_PAGES = 200
         private const val MAX_USER_PLAYLIST_PAGES = 20
+        private const val CLOUD_CURSOR_PREFIX = "cloud:"
+        private const val PUBLIC_CURSOR_PREFIX = "public:"
+
+        private fun formatCloudCursor(listId: Long, type: Int, page: Int): String =
+            "$CLOUD_CURSOR_PREFIX$listId:$type:$page"
+
+        private fun formatPublicCursor(gid: String, page: Int): String =
+            "$PUBLIC_CURSOR_PREFIX$gid:$page"
+
+        private fun nextCursorForCloud(listId: Long, type: Int, page: Int, hasMore: Boolean, rawCount: Int): String? =
+            if (hasMore && rawCount > 0) formatCloudCursor(listId, type, page + 1) else null
+
+        private fun nextCursorForPublic(gid: String, page: Int, hasMore: Boolean, rawCount: Int): String? =
+            if (hasMore && rawCount > 0) formatPublicCursor(gid, page + 1) else null
+
+        private fun parseKugouTrackCursor(cursor: String): KugouTrackCursor? = when {
+            cursor.startsWith(CLOUD_CURSOR_PREFIX) -> {
+                val parts = cursor.removePrefix(CLOUD_CURSOR_PREFIX).split(':')
+                if (parts.size != 3) return null
+                val listId = parts[0].toLongOrNull()?.takeIf { it > 0L } ?: return null
+                val type = parts[1].toIntOrNull() ?: return null
+                val page = parts[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
+                KugouTrackCursor.Cloud(listId = listId, type = type, page = page)
+            }
+            cursor.startsWith(PUBLIC_CURSOR_PREFIX) -> {
+                val body = cursor.removePrefix(PUBLIC_CURSOR_PREFIX)
+                val sep = body.lastIndexOf(':')
+                if (sep <= 0) return null
+                val gid = body.substring(0, sep).trim().takeIf { it.isNotEmpty() } ?: return null
+                val page = body.substring(sep + 1).toIntOrNull()?.takeIf { it > 0 } ?: return null
+                KugouTrackCursor.Public(gid = gid, page = page)
+            }
+            else -> null
+        }
     }
 }
 
@@ -772,7 +939,8 @@ class PlatformPlaylistRouter(
         if (localEntries.isEmpty()) {
             emit(Result.success(detail))
         } else {
-            val fullyLoaded = detail.trackIds.isEmpty() || detail.tracks.size >= detail.trackIds.size
+            val fullyLoaded = detail.nextPageCursor == null &&
+                (detail.trackIds.isEmpty() || detail.tracks.size >= detail.trackIds.size)
             val merged = mergeUnifiedPlaylistTracks(
                 baseTracks = detail.tracks,
                 entries = localEntries,
@@ -802,6 +970,9 @@ class PlatformPlaylistRouter(
         val firstPlatform = trackIds.first().platform
         return delegateRead(firstPlatform) { it.loadMoreTracks(trackIds) }
     }
+
+    override fun loadTrackPage(playlistId: PlaylistId, cursor: String): Flow<Result<PlaylistTrackPage>> =
+        delegateRead(playlistId.platform) { it.loadTrackPage(playlistId, cursor) }
 
     override fun loadAllTracks(detail: UnifiedPlaylist): Flow<Result<List<UnifiedTrack>>> = flow {
         val baseRes = delegateRead(detail.platform) { it.loadAllTracks(detail) }.first()

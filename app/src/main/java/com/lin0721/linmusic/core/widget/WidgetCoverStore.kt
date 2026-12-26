@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
+import androidx.compose.ui.graphics.toArgb
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -22,28 +23,48 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val TAG = "WidgetCoverStore"
 private const val MAX_FILES = 40
 private const val MEMORY_ENTRIES = 12
-private const val LOAD_TIMEOUT_MS = 6_000L
+private const val LOAD_TIMEOUT_MS = 10_000L
+private const val SMALL_THUMB_THRESHOLD_PX = 320
 // 低版本不支持组件圆角，按边长比例直接裁到图里
 private const val LEGACY_CORNER_RATIO = 0.12f
+private val PARAM_QUERY_REGEX = Regex("""([?&])param=[^&]*&?""")
 
 // 小组件无法加载网络图，封面缩放后落盘供组件读取
 class WidgetCoverStore(context: Context) {
 
     private val appContext = context.applicationContext
     private val directory = File(appContext.cacheDir, "widget_covers")
+    // 日推封面独立持久化，避免被通用缓存上限或系统清缓存误删
+    private val dailyDirectory = File(appContext.filesDir, "widget_daily_covers")
     private val memory = LruCache<String, Bitmap>(MEMORY_ENTRIES)
 
-    fun cachedPath(url: String?, sizePx: Int): String? {
-        if (url.isNullOrBlank()) return null
-        return fileFor(url, sizePx).takeIf { it.isFile && it.length() > 0L }?.absolutePath
+    fun cachedPath(url: String?, sizePx: Int): String? = cachedPathIn(directory, url, sizePx)
+
+    fun cachedDailyPath(url: String?, sizePx: Int): String? = cachedPathIn(dailyDirectory, url, sizePx)
+
+    suspend fun load(url: String?, sizePx: Int): String? = loadInto(directory, url, sizePx, pruneCache = true)
+
+    suspend fun loadDaily(url: String?, sizePx: Int): String? = loadInto(dailyDirectory, url, sizePx, pruneCache = false)
+
+    fun pruneDaily(keepPaths: Set<String>) {
+        val files = dailyDirectory.listFiles() ?: return
+        val normalizedKeep = keepPaths.map { File(it).absolutePath }.toSet()
+        files.forEach { file ->
+            if (file.absolutePath !in normalizedKeep) file.delete()
+        }
     }
 
-    suspend fun load(url: String?, sizePx: Int): String? {
+    private fun cachedPathIn(dir: File, url: String?, sizePx: Int): String? {
         if (url.isNullOrBlank()) return null
-        cachedPath(url, sizePx)?.let { return it }
+        return fileFor(dir, url, sizePx).takeIf { it.isFile && it.length() > 0L }?.absolutePath
+    }
+
+    private suspend fun loadInto(dir: File, url: String?, sizePx: Int, pruneCache: Boolean): String? {
+        if (url.isNullOrBlank()) return null
+        cachedPathIn(dir, url, sizePx)?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                withTimeoutOrNull(LOAD_TIMEOUT_MS) { fetch(url, sizePx) }
+                withTimeoutOrNull(LOAD_TIMEOUT_MS) { fetch(dir, url, sizePx, pruneCache) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -62,20 +83,30 @@ class WidgetCoverStore(context: Context) {
             ?.also { memory.put(path, it) }
     }
 
-    // 全部缺图时返回 null，由组件显示占位图标
-    fun collage(paths: List<String?>, size: Int, radius: Float, gap: Int): Bitmap? {
+    // 全部缺图时返回 null，由组件显示占位图标；存在解码失败时不写入内存缓存
+    fun collage(
+        paths: List<String?>,
+        size: Int,
+        radius: Float,
+        gap: Int,
+        placeholderColor: Int = WidgetColors.Chip.toArgb()
+    ): Bitmap? {
         if (size <= gap || paths.all { it == null }) return null
-        val key = "collage_${size}_${paths.joinToString()}"
+        val key = "collage_${size}_${placeholderColor}_${paths.joinToString()}"
         memory.get(key)?.let { return it }
         val bitmaps = paths.map(::bitmap)
         if (bitmaps.all { it == null }) return null
-        return WidgetBitmaps.collage(bitmaps, size, radius, gap).also { memory.put(key, it) }
+        val hasMissing = paths.indices.any { index -> paths[index] != null && bitmaps[index] == null }
+        val result = WidgetBitmaps.collage(bitmaps, size, radius, gap, placeholderColor)
+        if (!hasMissing) memory.put(key, result)
+        return result
     }
 
-    private suspend fun fetch(url: String, sizePx: Int): String? {
+    private suspend fun fetch(dir: File, url: String, sizePx: Int, pruneCache: Boolean): String? {
         val isHttp = url.startsWith("http://") || url.startsWith("https://")
+        val data: Any = if (isHttp) normalizeWidgetCoverUrl(url, sizePx) else Uri.parse(url)
         val request = ImageRequest.Builder(appContext)
-            .data(if (isHttp) normalizeFullPlayerCoverUrl(url) else Uri.parse(url))
+            .data(data)
             .size(sizePx, sizePx)
             .allowHardware(false)
             .build()
@@ -90,23 +121,23 @@ class WidgetCoverStore(context: Context) {
             WidgetBitmaps.rounded(scaled, sizePx * LEGACY_CORNER_RATIO)
         }
 
-        if (!directory.isDirectory && !directory.mkdirs()) return null
-        val target = fileFor(url, sizePx)
-        val temp = File.createTempFile("cover", ".tmp", directory)
+        if (!dir.isDirectory && !dir.mkdirs()) return null
+        val target = fileFor(dir, url, sizePx)
+        val temp = File.createTempFile("cover", ".tmp", dir)
         try {
             temp.outputStream().use { result.compress(Bitmap.CompressFormat.PNG, 100, it) }
             if (!temp.renameTo(target)) return null
         } finally {
             if (temp.exists()) temp.delete()
         }
-        prune()
+        if (pruneCache) prune()
         return target.absolutePath
     }
 
-    private fun fileFor(url: String, sizePx: Int): File {
+    private fun fileFor(dir: File, url: String, sizePx: Int): File {
         val digest = MessageDigest.getInstance("MD5").digest(url.toByteArray())
         val name = digest.joinToString("") { "%02x".format(it) }
-        return File(directory, "${name}_$sizePx.png")
+        return File(dir, "${name}_$sizePx.png")
     }
 
     private fun prune() {
@@ -114,4 +145,17 @@ class WidgetCoverStore(context: Context) {
         if (files.size <= MAX_FILES) return
         files.sortedBy { it.lastModified() }.take(files.size - MAX_FILES).forEach { it.delete() }
     }
+}
+
+// 日推小缩略图按目标尺寸请求；网易云域名保留已有查询参数并追加 param，非网易云带签名参数链接保持原样
+internal fun normalizeWidgetCoverUrl(url: String, sizePx: Int): String {
+    if (sizePx >= SMALL_THUMB_THRESHOLD_PX) return normalizeFullPlayerCoverUrl(url)
+    val stripped = PARAM_QUERY_REGEX.replace(url) { match ->
+        val sep = match.groupValues[1]
+        if (match.value.endsWith("&")) sep else ""
+    }.trimEnd('?', '&')
+    val isNeteaseCdn = stripped.contains("music.126.net", ignoreCase = true)
+    if ('?' in stripped && !isNeteaseCdn) return stripped
+    val sep = if ('?' in stripped) "&" else "?"
+    return "$stripped${sep}param=${sizePx}y${sizePx}"
 }

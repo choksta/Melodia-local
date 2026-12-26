@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
@@ -34,6 +35,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowDecoration
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
@@ -203,7 +205,7 @@ private data class WindowSnapshot(
     val position: WindowPosition
 )
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
     if (AOT_PROBE_ARG in args) return
     DesktopLaunchOptions.safeMode = "--safe-mode" in args
@@ -479,6 +481,25 @@ fun main(args: Array<String>) {
             available
         }
 
+        val windowState = rememberWindowState(
+            placement = if (savedWindow.maximized) WindowPlacement.Maximized else WindowPlacement.Floating,
+            size = restoredBounds?.let { DpSize(it.width.dp, it.height.dp) } ?: DEFAULT_WINDOW_SIZE,
+            position = restoredPosition?.let { WindowPosition(it.x.dp, it.y.dp) } ?: WindowPosition(Alignment.Center)
+        )
+        var isNativeMainMinimized by remember { mutableStateOf(false) }
+        var mainWindow by remember { mutableStateOf<java.awt.Window?>(null) }
+        // 被其他窗口遮挡时先置前，已在前台才收起
+        val toggleMainWindow: () -> Unit = {
+            val window = mainWindow
+            val inForeground = isMainVisible && !windowState.isMinimized && !isNativeMainMinimized && window?.isFocused == true
+            when {
+                isExiting -> Unit
+                window == null || !inForeground -> showMainWindow()
+                isTraySupported -> isMainVisible = false
+                !windowEffects.minimize(window) -> windowState.isMinimized = true
+            }
+        }
+
         hotkeys.onAction = { action ->
             when (action) {
                 HotkeyAction.PlayPause -> controller.togglePlayPause()
@@ -488,6 +509,7 @@ fun main(args: Array<String>) {
                 HotkeyAction.VolumeDown -> adjustVolume(-VOLUME_STEP)
                 HotkeyAction.ToggleDesktopLyric -> setDesktopLyric(!showDesktopLyric)
                 HotkeyAction.ToggleDesktopLyricLock -> setLyricLocked(!isLyricLocked)
+                HotkeyAction.ToggleMainWindow -> toggleMainWindow()
             }
         }
         DisposableEffect(Unit) {
@@ -581,12 +603,6 @@ fun main(args: Array<String>) {
             }
         }
 
-        val windowState = rememberWindowState(
-            placement = if (savedWindow.maximized) WindowPlacement.Maximized else WindowPlacement.Floating,
-            size = restoredBounds?.let { DpSize(it.width.dp, it.height.dp) } ?: DEFAULT_WINDOW_SIZE,
-            position = restoredPosition?.let { WindowPosition(it.x.dp, it.y.dp) } ?: WindowPosition(Alignment.Center)
-        )
-        var isNativeMainMinimized by remember { mutableStateOf(false) }
         // 迷你窗仍在显示封面，不算后台
         fun isMainInBackground() =
             (!isMainVisible && !isMiniMode) || (isMainVisible && (windowState.isMinimized || isNativeMainMinimized))
@@ -645,7 +661,8 @@ fun main(args: Array<String>) {
             state = windowState,
             title = "Melodia",
             icon = appIcon,
-            undecorated = !appliedUseSystemTitleBar,
+            // 内置缩放热区不区分最大化与全屏，缩放统一由 WindowResizeHandles 处理
+            decoration = if (appliedUseSystemTitleBar) WindowDecoration.SystemDefault else WindowDecoration.Undecorated(resizerThickness = 0.dp),
             onPreviewKeyEvent = { event ->
                 if (isMacOs && event.isMetaPressed && event.key == Key.W && event.type == KeyEventType.KeyDown) {
                     closeMainWindow()
@@ -676,7 +693,11 @@ fun main(args: Array<String>) {
         ) {
             DisposableEffect(window, fullscreen) {
                 fullscreen.attachWindow(window)
-                onDispose { fullscreen.detachWindow(window) }
+                mainWindow = window
+                onDispose {
+                    fullscreen.detachWindow(window)
+                    mainWindow = null
+                }
             }
             LaunchedEffect(window, fullscreen, fullscreen.syncGeneration) {
                 if (fullscreen.syncGeneration == 0) return@LaunchedEffect

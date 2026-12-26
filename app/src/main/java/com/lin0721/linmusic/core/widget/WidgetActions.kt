@@ -18,6 +18,11 @@ internal fun previousAction(): Action = actionRunCallback<PreviousCallback>()
 internal fun nextAction(): Action = actionRunCallback<NextCallback>()
 internal fun toggleLikeAction(): Action = actionRunCallback<ToggleLikeCallback>()
 internal fun heartModeAction(): Action = actionRunCallback<HeartModeCallback>()
+internal fun stopRecognitionAction(): Action = actionRunCallback<StopRecognitionCallback>()
+
+internal fun playRecognizedSongAction(songId: Long): Action = actionRunCallback<PlayRecognizedSongCallback>(
+    actionParametersOf(SongIdKey to songId)
+)
 
 // songId 为空时从第一首开始
 internal fun playDailyAction(songId: Long? = null): Action = actionRunCallback<PlayDailyCallback>(
@@ -57,5 +62,18 @@ class PlayDailyCallback : ActionCallback {
 class HeartModeCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         commands().startHeartMode()
+    }
+}
+
+class StopRecognitionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        commands().stopRecognition()
+    }
+}
+
+class PlayRecognizedSongCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val songId = parameters[SongIdKey] ?: return
+        commands().playRecognizedSong(songId)
     }
 }

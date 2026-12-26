@@ -60,7 +60,8 @@ class CollectionActionsDelegate(
     private suspend fun loadUnified(
         entityId: String,
         isAlbum: Boolean,
-        onToast: suspend (String) -> Unit
+        onToast: suspend (String) -> Unit,
+        allowPartial: Boolean = false
     ): LoadedUnified? {
         if (isAlbum) {
             val router = platformAlbumRouter ?: return null
@@ -77,10 +78,14 @@ class CollectionActionsDelegate(
                 onToast(it.toUserMessage(resourceProvider))
                 return null
             }
-            val tracks = if (detail.tracks.size >= detail.trackCount) {
-                detail.tracks
+            val tracks = if (detail.nextPageCursor != null) {
+                router.loadAllTracks(detail).first().getOrElse {
+                    onToast(it.toUserMessage(resourceProvider))
+                    if (!allowPartial) return null
+                    detail.tracks
+                }
             } else {
-                router.loadAllTracks(detail).first().getOrElse { detail.tracks }
+                detail.tracks
             }
             return LoadedUnified(detail.name, detail.coverUrl, tracks)
         }
@@ -110,7 +115,7 @@ class CollectionActionsDelegate(
             play(numericNetease, isAlbum, onToast)
             return
         }
-        val loaded = loadUnified(entityId, isAlbum, onToast) ?: return
+        val loaded = loadUnified(entityId, isAlbum, onToast, allowPartial = true) ?: return
         if (loaded.tracks.isEmpty()) {
             onToast(AppI18n.current.playlist.toastNoPlayableTracks)
             return

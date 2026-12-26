@@ -3,6 +3,7 @@ package com.lin0721.linmusic.di
 import com.lin0721.linmusic.core.lanlink.RoutingPlaybackController
 import com.lin0721.linmusic.core.player.PlayerManager
 import com.lin0721.linmusic.core.widget.DailyWidgetUpdater
+import com.lin0721.linmusic.core.widget.RecognitionWidgetUpdater
 import com.lin0721.linmusic.core.widget.WidgetAvailabilityController
 import com.lin0721.linmusic.core.widget.WidgetCommandHandler
 import com.lin0721.linmusic.core.widget.WidgetCoverStore
@@ -14,6 +15,7 @@ val widgetModule = module {
     single { WidgetCoverStore(androidContext()) }
     single { WidgetUpdateCoordinator(androidContext(), get(), get<PlayerManager>(), get(), get(), get(), get()) }
     single { DailyWidgetUpdater(androidContext(), get(), get(), get()) }
+    single { RecognitionWidgetUpdater(androidContext(), get(), get(), get()) }
     single { WidgetAvailabilityController(androidContext(), get(), get()) }
     single {
         WidgetCommandHandler(
@@ -24,7 +26,9 @@ val widgetModule = module {
             homeRepository = get(),
             userPreferences = get(),
             startIntelligenceMode = get(),
-            resourceProvider = get()
+            resourceProvider = get(),
+            recognitionLauncher = get(),
+            recognitionWidgetUpdater = get()
         )
     }
 }

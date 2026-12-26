@@ -326,17 +326,7 @@ class LibraryViewModelStoreTest {
             (vm1.uiState.value as? LibraryUiState.Success)?.takeIf { s -> s.allItems.any { it.id == "1" } }
         }
         assertEquals(1, firstSuccess.allItems.count { it.id == "1" })
-        val accountId = com.lin0721.linmusic.core.platform.AccountId.netease(100L)
-        waitUntil {
-            with(h.libraryListStore) {
-                listOf(
-                    observeUserPlaylists(accountId).value.isRefreshing,
-                    observeFavoriteArtists(accountId).value.isRefreshing,
-                    observeCollectedAlbums(accountId).value.isRefreshing,
-                    observeUserSubcount(accountId).value.isRefreshing
-                ).none { it }.takeIf { it }
-            }
-        }
+        h.awaitLibraryLoaded()
 
         val gate = CompletableDeferred<Result<List<UserPlaylist>>>()
         h.userPlaylistRepo.handler = { gate.await() }
@@ -477,6 +467,20 @@ class LibraryViewModelStoreTest {
         assertFalse(afterSwitch.allItems.any { it.id == "1" || it.id == "2" })
     }
 
+    // 未加载完就断网，歌手列表会额外弹出加载失败提示
+    private suspend fun Harness.awaitLibraryLoaded() {
+        val accountId = AccountId.netease(100L)
+        val snapshots = with(libraryListStore) {
+            listOf(
+                observeUserPlaylists(accountId),
+                observeFavoriteArtists(accountId),
+                observeCollectedAlbums(accountId),
+                observeUserSubcount(accountId)
+            )
+        }
+        waitUntil { snapshots.takeIf { all -> all.all { it.value.data != null && !it.value.isRefreshing } } }
+    }
+
     private suspend fun Harness.vmWithTwoPlaylists(): LibraryViewModel {
         userPlaylistRepo.handler = {
             Result.success(
@@ -488,9 +492,7 @@ class LibraryViewModelStoreTest {
         }
         val vm = createVm()
         waitUntil { vm.takeIf { it.itemOf("2") != null } }
-        waitUntil {
-            libraryListStore.observeUserPlaylists(AccountId.netease(100L)).value.takeIf { !it.isRefreshing }
-        }
+        awaitLibraryLoaded()
         return vm
     }
 

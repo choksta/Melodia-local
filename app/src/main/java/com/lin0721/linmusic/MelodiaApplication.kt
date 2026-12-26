@@ -35,6 +35,8 @@ import com.lin0721.linmusic.core.vehicle.LeapmotorSteeringControl
 import com.lin0721.linmusic.core.widget.DailyWidget
 import com.lin0721.linmusic.core.widget.LyricWidget
 import com.lin0721.linmusic.core.widget.PlaybackWidget
+import com.lin0721.linmusic.core.widget.RecognitionWidget
+import com.lin0721.linmusic.core.widget.RecognitionWidgetUpdater
 import com.lin0721.linmusic.core.widget.WidgetAvailabilityController
 import com.lin0721.linmusic.core.widget.WidgetUpdateCoordinator
 import com.lin0721.linmusic.di.widgetModule
@@ -94,6 +96,7 @@ class MelodiaApplication : Application() {
     private val dlnaCastManager: com.lin0721.linmusic.core.dlna.DlnaCastManager by inject()
     private val widgetAvailabilityController: WidgetAvailabilityController by inject()
     private val widgetUpdateCoordinator: WidgetUpdateCoordinator by inject()
+    private val recognitionWidgetUpdater: RecognitionWidgetUpdater by inject()
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
@@ -199,6 +202,7 @@ class MelodiaApplication : Application() {
 
         // 依赖 WorkManager，须在其初始化之后
         widgetAvailabilityController.start()
+        recognitionWidgetUpdater.start()
 
         // 零跑车机方向盘：必须进程级注册，任何入口启动都要生效
         val mediaClaim = LeapmotorMediaClaim(this, localPlayerManager, settingsPreferences)
@@ -276,6 +280,7 @@ class MelodiaApplication : Application() {
                 runCatching { PlaybackWidget().updateAll(this@MelodiaApplication) }
                 runCatching { LyricWidget().updateAll(this@MelodiaApplication) }
                 runCatching { DailyWidget().updateAll(this@MelodiaApplication) }
+                runCatching { RecognitionWidget().updateAll(this@MelodiaApplication) }
             }
             runCatching {
                 TileService.requestListeningState(

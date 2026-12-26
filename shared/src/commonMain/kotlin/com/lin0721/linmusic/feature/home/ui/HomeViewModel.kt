@@ -78,6 +78,7 @@ import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.PlaybackPreferences
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.player.RecentFmTrack
+import com.lin0721.linmusic.core.librarystore.RecentContent
 import com.lin0721.linmusic.core.librarystore.RecentStore
 import com.lin0721.linmusic.core.librarystore.RecentStoreKey
 import com.lin0721.linmusic.core.librarystore.mergeOrderedIfEqual
@@ -365,12 +366,15 @@ class HomeViewModel(
                     .distinctUntilChanged()
                     .collectLatest { accountKey ->
                         recentStore.observe(RecentStoreKey(MusicPlatform.NETEASE, accountKey)).collect { snapshot ->
-                            val latest = snapshot.data?.playlists ?: return@collect
+                            val latest = snapshot.data ?: return@collect
                             val current = _uiState.value as? HomeUiState.Success ?: return@collect
                             if (current.data.browsePlatform != MusicPlatform.NETEASE) return@collect
-                            val merged = mergeOrderedIfEqual(current.data.recentPlaylists, latest) { it.id }
-                            if (merged != current.data.recentPlaylists) {
-                                _uiState.value = HomeUiState.Success(current.data.copy(recentPlaylists = merged))
+                            val playlists = mergeOrderedIfEqual(current.data.recentPlaylists, latest.playlists) { it.id }
+                            val albums = mergeOrderedIfEqual(current.data.recentAlbums, latest.albums) { it.id }
+                            if (playlists != current.data.recentPlaylists || albums != current.data.recentAlbums) {
+                                _uiState.value = HomeUiState.Success(
+                                    current.data.copy(recentPlaylists = playlists, recentAlbums = albums)
+                                )
                             }
                         }
                     }
@@ -656,17 +660,18 @@ class HomeViewModel(
                             userPreferences.activeAccountOf(MusicPlatform.NETEASE).first()?.accountId?.canonical
                         }.getOrNull().orEmpty()
                         val key = RecentStoreKey(MusicPlatform.NETEASE, accountKey)
-                        val cached = if (!refresh) recentStore.observe(key).value.data?.playlists else null
-                        if (cached != null) {
-                            Result.success(cached)
-                        } else {
-                            runCatchingCancellable {
-                                recentStore.refresh(key, force = refresh).map { it.playlists }
-                            }.getOrDefault(Result.success(emptyList()))
-                        }
+                        val cached = if (!refresh) recentStore.observe(key).value.data else null
+                        cached ?: runCatchingCancellable {
+                            recentStore.refresh(key, force = refresh).getOrNull()
+                        }.getOrNull()
                     } else {
-                        runCatching { recentRepository.getRecentPlaylists().first() }
-                            .getOrDefault(Result.success(emptyList()))
+                        RecentContent(
+                            platform = MusicPlatform.NETEASE,
+                            playlists = runCatchingCancellable { recentRepository.getRecentPlaylists().first().getOrNull() }
+                                .getOrNull().orEmpty(),
+                            albums = runCatchingCancellable { recentRepository.getRecentAlbums().first().getOrNull() }
+                                .getOrNull().orEmpty()
+                        )
                     }
                 }
 
@@ -682,7 +687,7 @@ class HomeViewModel(
 
                 val blockPageResult = blockPageDeferred.await()
                 val playlistsResult = playlistsDeferred.await()
-                val recentResult = recentDeferred.await()
+                val recent = recentDeferred.await()
                 val dailySongsResult = dailySongsDeferred.await()
                 val toplistResult = toplistDeferred.await()
 
@@ -692,7 +697,8 @@ class HomeViewModel(
                         HomeFeedData(
                             shelves = blockPage.shelves,
                             recommendPlaylists = playlistsResult.getOrNull()?.playlists.orEmpty(),
-                            recentPlaylists = recentResult.getOrDefault(emptyList()),
+                            recentPlaylists = recent?.playlists.orEmpty(),
+                            recentAlbums = recent?.albums.orEmpty(),
                             dailySongs = dailySongsResult.getOrDefault(emptyList()),
                             toplistItems = toplistResult.getOrDefault(emptyList()),
                             nextCursor = blockPage.nextCursor,
@@ -1406,52 +1412,63 @@ class HomeViewModel(
     ): List<HomeSection> {
         val neteaseUid = neteaseProfile?.uid
         val result = mutableListOf<HomeSection>()
-        if (showRecentPlay && data.recentPlaylists.isNotEmpty()) {
-            result += HomeSection.Quick(
-                items = data.recentPlaylists.map { playlist ->
-                    val resolved = if (externalStore != null && playlist.id > 0L) {
-                        val userPl = neteasePlaylists[playlist.id]
-                        val isOwnedByMe = userPl != null && neteaseUid != null &&
-                            (userPl.userId == neteaseUid || userPl.creator?.userId == neteaseUid)
-                        val isLiked = if (userPl != null) {
-                            isOwnedByMe && (userPl.isLikedPlaylist || isLikedSongsPlaylist(userPl.name, userPl.id, neteaseUid))
-                        } else {
-                            neteasePlaylists.isEmpty() &&
-                                neteaseUid != null &&
-                                isLikedSongsPlaylist(playlist.name, playlist.id, neteaseUid) &&
-                                (playlist.creatorName.isBlank() || playlist.creatorName == neteaseProfile.nickname)
-                        }
-                        val remoteCover = userPl?.coverImgUrl?.takeIf { it.isNotBlank() } ?: playlist.coverUrl
-                        val pid = PlaylistId.netease(playlist.id)
-                        val candidates = PlaylistCoverResolver.collectNeteaseExternalCovers(
-                            playlistId = playlist.id,
-                            uid = neteaseUid,
-                            isLikedPlaylist = isLiked,
-                            legacyEntries = externalBundle.legacyEntries,
-                            unifiedEntries = externalBundle.unifiedEntries
-                        )
-                        PlaylistCoverResolver.resolveNeteaseListCover(
-                            remoteCoverUrl = remoteCover,
-                            remoteTrackCount = userPl?.trackCount ?: 1,
-                            trackUpdateTime = userPl?.trackUpdateTime ?: 0L,
-                            updateTime = userPl?.updateTime ?: 0L,
-                            isLikedPlaylist = isLiked,
-                            externalEntries = candidates,
-                            cachedMeta = externalBundle.coverMeta[pid]
-                        )
+        if (showRecentPlay && (data.recentPlaylists.isNotEmpty() || data.recentAlbums.isNotEmpty())) {
+            val playlistCards = data.recentPlaylists.map { playlist ->
+                val resolved = if (externalStore != null && playlist.id > 0L) {
+                    val userPl = neteasePlaylists[playlist.id]
+                    val isOwnedByMe = userPl != null && neteaseUid != null &&
+                        (userPl.userId == neteaseUid || userPl.creator?.userId == neteaseUid)
+                    val isLiked = if (userPl != null) {
+                        isOwnedByMe && (userPl.isLikedPlaylist || isLikedSongsPlaylist(userPl.name, userPl.id, neteaseUid))
                     } else {
-                        ResolvedPlaylistCover(playlist.coverUrl, overlayLikedHeart = false)
+                        neteasePlaylists.isEmpty() &&
+                            neteaseUid != null &&
+                            isLikedSongsPlaylist(playlist.name, playlist.id, neteaseUid) &&
+                            (playlist.creatorName.isBlank() || playlist.creatorName == neteaseProfile.nickname)
                     }
-                    HomeSectionCard(
-                        platform = MusicPlatform.NETEASE,
-                        entityId = playlist.id.toString(),
-                        kind = HomeCardKind.PLAYLIST,
-                        title = playlist.name,
-                        coverUrl = resolved.coverUrl,
-                        caption = playlist.creatorName,
-                        overlayLikedHeart = resolved.overlayLikedHeart
+                    val remoteCover = userPl?.coverImgUrl?.takeIf { it.isNotBlank() } ?: playlist.coverUrl
+                    val pid = PlaylistId.netease(playlist.id)
+                    val candidates = PlaylistCoverResolver.collectNeteaseExternalCovers(
+                        playlistId = playlist.id,
+                        uid = neteaseUid,
+                        isLikedPlaylist = isLiked,
+                        legacyEntries = externalBundle.legacyEntries,
+                        unifiedEntries = externalBundle.unifiedEntries
                     )
+                    PlaylistCoverResolver.resolveNeteaseListCover(
+                        remoteCoverUrl = remoteCover,
+                        remoteTrackCount = userPl?.trackCount ?: 1,
+                        trackUpdateTime = userPl?.trackUpdateTime ?: 0L,
+                        updateTime = userPl?.updateTime ?: 0L,
+                        isLikedPlaylist = isLiked,
+                        externalEntries = candidates,
+                        cachedMeta = externalBundle.coverMeta[pid]
+                    )
+                } else {
+                    ResolvedPlaylistCover(playlist.coverUrl, overlayLikedHeart = false)
                 }
+                playlist.playTime to HomeSectionCard(
+                    platform = MusicPlatform.NETEASE,
+                    entityId = playlist.id.toString(),
+                    kind = HomeCardKind.PLAYLIST,
+                    title = playlist.name,
+                    coverUrl = resolved.coverUrl,
+                    caption = playlist.creatorName,
+                    overlayLikedHeart = resolved.overlayLikedHeart
+                )
+            }
+            val albumCards = data.recentAlbums.map { album ->
+                album.playTime to HomeSectionCard(
+                    platform = MusicPlatform.NETEASE,
+                    entityId = album.id.toString(),
+                    kind = HomeCardKind.ALBUM,
+                    title = album.name,
+                    coverUrl = album.coverUrl,
+                    caption = album.artistName
+                )
+            }
+            result += HomeSection.Quick(
+                items = (playlistCards + albumCards).sortedByDescending { it.first }.map { it.second }
             )
         }
         if (data.dailySongs.isNotEmpty()) {

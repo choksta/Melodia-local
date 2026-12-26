@@ -864,11 +864,24 @@ class PlayerManager(
 
         val currentIndex = playbackQueue.currentIndex.value
         val targetItem = playbackQueue.itemAt(currentIndex)
-        val isCurrentPlayingTrack = targetItem != null && targetItem.songId == playingSongId
+        val isCurrentPlayingTrack = targetItem != null &&
+            targetItem.songId == playingSongId &&
+            (loadedItemBeforeReplace == null || loadedItemBeforeReplace.effectiveTrackId == targetItem.effectiveTrackId)
 
-        if ((playContext == CONTEXT_INTELLIGENCE || playContext == SimilarRoamingController.CONTEXT_ROAMING) && isCurrentPlayingTrack) {
-            // 以当前正在播放的曲目为种子时平滑衔接，不重载音频与重置进度
+        val seedAction = resolveSeedTrackAction(
+            playContext = playContext,
+            isCurrentPlayingTrack = isCurrentPlayingTrack,
+            isLoaded = isLoadedBeforeReplace,
+            isPendingSwitch = isPendingBeforeReplace,
+            isPlaying = _isPlaying.value,
+            playWhenReady = _playWhenReady.value
+        )
+        if (seedAction != SeedTrackAction.FETCH_AND_PLAY && targetItem != null) {
+            // 以当前已加载曲目为种子时平滑衔接，不重载音频与重置进度
             roaming.prefetchOnPlay(targetItem.songId)
+            if (seedAction == SeedTrackAction.RESUME) {
+                resume()
+            }
             return
         }
 

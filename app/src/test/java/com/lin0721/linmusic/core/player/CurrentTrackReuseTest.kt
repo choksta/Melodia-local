@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.core.player
 
 import com.lin0721.linmusic.core.platform.TrackId
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,5 +85,56 @@ class CurrentTrackReuseTest {
         assertTrue(samePending(playContext = PlaybackController.CONTEXT_PODCAST, startPositionMs = 5_000L))
         assertFalse(samePending(pendingItem = null))
         assertFalse(samePending(target = null))
+    }
+
+    private fun seedAction(
+        playContext: String? = PlaybackController.CONTEXT_INTELLIGENCE,
+        isCurrentPlayingTrack: Boolean = true,
+        isLoaded: Boolean = true,
+        isPendingSwitch: Boolean = false,
+        isPlaying: Boolean = true,
+        playWhenReady: Boolean = true
+    ) = resolveSeedTrackAction(
+        playContext = playContext,
+        isCurrentPlayingTrack = isCurrentPlayingTrack,
+        isLoaded = isLoaded,
+        isPendingSwitch = isPendingSwitch,
+        isPlaying = isPlaying,
+        playWhenReady = playWhenReady
+    )
+
+    @Test
+    fun `loaded playing seed keeps playback without reloading`() {
+        assertEquals(SeedTrackAction.KEEP_PLAYING, seedAction())
+        assertEquals(
+            SeedTrackAction.KEEP_PLAYING,
+            seedAction(playContext = SimilarRoamingController.CONTEXT_ROAMING, isPlaying = false, playWhenReady = true)
+        )
+    }
+
+    @Test
+    fun `loaded paused seed resumes playback`() {
+        assertEquals(
+            SeedTrackAction.RESUME,
+            seedAction(isPlaying = false, playWhenReady = false)
+        )
+        assertEquals(
+            SeedTrackAction.RESUME,
+            seedAction(playContext = SimilarRoamingController.CONTEXT_ROAMING, isPlaying = false, playWhenReady = false)
+        )
+    }
+
+    @Test
+    fun `unloaded or pending seed fetches and plays`() {
+        assertEquals(SeedTrackAction.FETCH_AND_PLAY, seedAction(isLoaded = false))
+        assertEquals(SeedTrackAction.FETCH_AND_PLAY, seedAction(isPendingSwitch = true))
+        assertEquals(SeedTrackAction.FETCH_AND_PLAY, seedAction(isCurrentPlayingTrack = false))
+    }
+
+    @Test
+    fun `non intelligence or roaming context fetches and plays`() {
+        assertEquals(SeedTrackAction.FETCH_AND_PLAY, seedAction(playContext = null))
+        assertEquals(SeedTrackAction.FETCH_AND_PLAY, seedAction(playContext = PlaybackController.CONTEXT_PERSONAL_FM))
+        assertEquals(SeedTrackAction.FETCH_AND_PLAY, seedAction(playContext = PlaybackController.CONTEXT_PODCAST))
     }
 }

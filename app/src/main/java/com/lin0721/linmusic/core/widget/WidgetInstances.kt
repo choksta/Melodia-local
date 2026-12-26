@@ -7,7 +7,10 @@ import com.lin0721.linmusic.core.log.AppLogger
 
 private const val TAG = "WidgetInstances"
 
-internal fun isWidgetPlaced(context: Context, receiver: Class<*>): Boolean = runCatching {
-    AppWidgetManager.getInstance(context)?.getAppWidgetIds(ComponentName(context, receiver))?.isNotEmpty() == true
+internal fun widgetIdsFor(context: Context, receiver: Class<*>): IntArray = runCatching {
+    AppWidgetManager.getInstance(context)?.getAppWidgetIds(ComponentName(context, receiver)) ?: IntArray(0)
 }.onFailure { AppLogger.w(TAG, "查询小组件实例失败 ${receiver.simpleName}", it) }
-    .getOrDefault(false)
+    .getOrDefault(IntArray(0))
+
+internal fun isWidgetPlaced(context: Context, receiver: Class<*>): Boolean =
+    widgetIdsFor(context, receiver).isNotEmpty()

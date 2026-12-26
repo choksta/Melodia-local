@@ -41,7 +41,9 @@ import com.lin0721.linmusic.core.ui.skin.withBackdrop
 import com.lin0721.linmusic.core.ui.theme.LocalSkinBackdrop
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaPalette
 import com.lin0721.linmusic.core.ui.theme.ThemeRevealHost
+import com.lin0721.linmusic.feature.recognition.service.ACTION_OPEN_RECOGNITION_PAGE
 import com.lin0721.linmusic.feature.recognition.service.ACTION_OPEN_RECOGNITION_RESULT
+import com.lin0721.linmusic.feature.recognition.service.ACTION_START_MIC_RECOGNITION
 import com.lin0721.linmusic.feature.recognition.service.PlaybackRecognitionState
 import com.lin0721.linmusic.feature.recognition.service.RecognitionTileService
 import com.lin0721.linmusic.core.deeplink.NeteaseLink
@@ -71,6 +73,7 @@ import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.lin0721.linmusic.core.lanlink.LanLinkAndroidClient
+import com.lin0721.linmusic.core.player.ACTION_OPEN_DAILY_RECOMMEND
 import com.lin0721.linmusic.core.player.ACTION_OPEN_PLAYER_PAGE
 import com.lin0721.linmusic.core.player.ACTION_OPEN_SLEEP_TIMER_FROM_NOTIFICATION
 import com.lin0721.linmusic.core.player.PlayerPageRequests
@@ -279,10 +282,13 @@ class MainActivity : ComponentActivity() {
     private fun handleLaunchIntent(intent: Intent?) {
         when (intent?.action) {
             ACTION_OPEN_RECOGNITION_RESULT -> playbackRecognitionState.requestOpenResult()
+            ACTION_OPEN_RECOGNITION_PAGE -> playbackRecognitionState.requestOpenPage()
+            ACTION_START_MIC_RECOGNITION -> playbackRecognitionState.requestStartMicrophone()
             TileService.ACTION_QS_TILE_PREFERENCES -> handleTilePreferencesIntent(intent)
             ACTION_OPEN_LYRIC_SETTINGS -> floatingLyricRequests.requestOpenSettings()
             ACTION_OPEN_SLEEP_TIMER_FROM_NOTIFICATION -> sleepTimerRequests.requestOpenTimer()
             ACTION_OPEN_PLAYER_PAGE -> playerPageRequests.requestOpenPlayer()
+            ACTION_OPEN_DAILY_RECOMMEND -> playerPageRequests.requestOpenDailyRecommend()
             Intent.ACTION_VIEW, Intent.ACTION_SEND -> handleSongLink(intent)
         }
     }

@@ -26,10 +26,29 @@ import kotlinx.serialization.encodeToString
 
 private const val TAG = "DailyWidgetUpdater"
 private const val DAILY_COVER_PX = 160
+private const val COLLAGE_COUNT = 4
 private const val REQUEST_THROTTLE_MS = 10 * 60 * 1000L
 
 // 网易云日推每天 6 点换新
 internal const val DAILY_RESET_HOUR = 6
+
+internal fun isDailySnapshotFresh(
+    cached: DailySnapshot?,
+    uid: Long,
+    today: String,
+    fileExists: (String) -> Boolean
+): Boolean {
+    if (cached == null || cached.uid != uid || cached.day != today || cached.songs.isEmpty()) return false
+    if (!cached.toneExtracted) return false
+    return cached.songs.take(COLLAGE_COUNT).all { song ->
+        if (!song.hasCoverUrl) {
+            true
+        } else {
+            val path = song.coverPath
+            !path.isNullOrBlank() && fileExists(path)
+        }
+    }
+}
 
 // 日推小组件的数据拉取与分发，组件本身只读状态
 class DailyWidgetUpdater(
@@ -48,7 +67,12 @@ class DailyWidgetUpdater(
         return try {
             val uid = userPreferences.activeUid.first()
             mutex.withLock {
-                val snapshot = load()?.takeIf { it.uid == uid } ?: DailySnapshot()
+                val raw = load()?.takeIf { it.uid == uid } ?: DailySnapshot()
+                val snapshot = raw.copy(
+                    songs = raw.songs.map { song ->
+                        song.copy(coverPath = song.coverPath?.takeIf(::coverFileExists))
+                    }
+                )
                 writeSnapshot(context, id, snapshot)
                 snapshot
             }
@@ -75,18 +99,14 @@ class DailyWidgetUpdater(
         try {
             val uid = userPreferences.activeUid.first() ?: return
             val cached = load()
-            val isFresh = cached?.uid == uid &&
-                cached.day == recommendDay() &&
-                cached.songs.any { !it.coverPath.isNullOrBlank() } &&
-                cached.toneExtracted
-            if (isFresh) return
+            if (isDailySnapshotFresh(cached, uid, recommendDay(), ::coverFileExists)) return
             // 切换了账号时取消旧账号在途任务并清空旧展示
             val switchedAccount = cached != null && cached.uid != uid
             if (switchedAccount) {
                 refreshJob?.cancel()
                 refreshJob = null
                 lastRequest = null
-                DailyWidget().publishSnapshot(context, DailySnapshot())
+                DailyWidget().publishSnapshot(context, DailyWidgetReceiver::class.java, DailySnapshot())
             }
             if (refreshJob?.isActive == true) return
             val now = System.currentTimeMillis()
@@ -116,20 +136,33 @@ class DailyWidgetUpdater(
                 AppLogger.w(TAG, "日推小组件拉取为空或失败: ${result?.exceptionOrNull()?.message}")
                 return@withLock false
             }
-            val first = songs.first()
-            val (items, tone) = coroutineScope {
-                val toneDeferred = async { loadTone(context, first.id.toString(), first.al.picUrl) }
-                val itemsDeferred = songs.map { song ->
+            // 日推卡片只渲染前四首拼图，避免多下载无用封面拖慢整体并发
+            val loadedItems = coroutineScope {
+                songs.mapIndexed { index, song ->
                     async {
+                        val coverPath = if (index < COLLAGE_COUNT) {
+                            covers.loadDaily(song.al.picUrl, DAILY_COVER_PX)
+                        } else {
+                            null
+                        }
                         DailySongItem(
                             id = song.id,
                             title = song.name,
                             artist = song.ar.joinToString("/") { it.name },
-                            coverPath = covers.load(song.al.picUrl, DAILY_COVER_PX)
+                            coverPath = coverPath,
+                            hasCoverUrl = song.al.picUrl.isNotBlank()
                         )
                     }
+                }.awaitAll()
+            }
+            // 前四首拼图封面缺失时补重试一次
+            val items = loadedItems.mapIndexed { index, item ->
+                val url = songs.getOrNull(index)?.al?.picUrl
+                if (index < COLLAGE_COUNT && item.coverPath == null && !url.isNullOrBlank()) {
+                    item.copy(coverPath = covers.loadDaily(url, DAILY_COVER_PX))
+                } else {
+                    item
                 }
-                itemsDeferred.awaitAll() to toneDeferred.await()
             }
             // 拉取期间切了账号
             if (userPreferences.activeUid.first() != uid) return@withLock false
@@ -137,12 +170,16 @@ class DailyWidgetUpdater(
                 uid = uid,
                 day = recommendDay(),
                 songs = items,
-                tone = tone,
+                tone = FallbackWidgetTone,
                 toneExtracted = true
             )
             save(snapshot)
-            DailyWidget().publishSnapshot(context, snapshot)
-            true
+            withContext(Dispatchers.IO) { covers.pruneDaily(items.mapNotNull { it.coverPath }.toSet()) }
+            DailyWidget().publishSnapshot(context, DailyWidgetReceiver::class.java, snapshot)
+            // 仍有缺失封面时返回 false，交由 WorkManager 联网后补齐
+            songs.take(COLLAGE_COUNT).indices.all { index ->
+                songs[index].al.picUrl.isBlank() || !items[index].coverPath.isNullOrBlank()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -157,9 +194,17 @@ class DailyWidgetUpdater(
         refreshJob = null
         mutex.withLock {
             lastRequest = null
-            withContext(Dispatchers.IO) { file.delete() }
-            DailyWidget().publishSnapshot(context, DailySnapshot())
+            withContext(Dispatchers.IO) {
+                file.delete()
+                covers.pruneDaily(emptySet())
+            }
+            DailyWidget().publishSnapshot(context, DailyWidgetReceiver::class.java, DailySnapshot())
         }
+    }
+
+    private fun coverFileExists(path: String): Boolean {
+        val f = File(path)
+        return f.isFile && f.length() > 0L
     }
 
     private suspend fun load(): DailySnapshot? = withContext(Dispatchers.IO) {

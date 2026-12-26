@@ -103,6 +103,7 @@ fun RecognitionScreen(
 
     val activeMode by viewModel.activeMode.collectAsStateWithLifecycle()
     val pendingOpenResult by viewModel.pendingOpenResult.collectAsStateWithLifecycle()
+    val pendingStartMicrophone by viewModel.pendingStartMicrophone.collectAsStateWithLifecycle()
     // 授权弹窗返回后要继续的识别方式
     var pendingMode by rememberSaveable { mutableStateOf<RecognitionMode?>(null) }
 
@@ -153,11 +154,27 @@ fun RecognitionScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.onOpened()
+        if (viewModel.consumeStartMicrophone()) {
+            viewModel.warmUpEngine()
+            showHistory = false
+            begin(RecognitionMode.MICROPHONE)
+        } else {
+            viewModel.onOpened()
+        }
+    }
+
+    LaunchedEffect(pendingStartMicrophone) {
+        if (pendingStartMicrophone && viewModel.consumeStartMicrophone()) {
+            showHistory = false
+            begin(RecognitionMode.MICROPHONE)
+        }
     }
 
     LaunchedEffect(pendingOpenResult) {
-        if (pendingOpenResult) viewModel.onOpenResultRequested()
+        if (pendingOpenResult) {
+            showHistory = false
+            viewModel.onOpenResultRequested()
+        }
     }
 
     DisposableEffect(Unit) {

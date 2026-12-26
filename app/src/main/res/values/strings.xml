@@ -16,4 +16,9 @@
     <string name="widget_daily_description">网易云每日推荐与心动模式</string>
     <string name="widget_daily_play">播放日推</string>
     <string name="widget_daily_heart">心动模式</string>
+    <string name="widget_recognition_label">听歌识曲</string>
+    <string name="widget_recognition_description">快速内录或麦克风识曲</string>
+    <string name="widget_recognition_subtitle">一键识别正在播放的歌曲</string>
+    <string name="widget_recognition_capture">内录识曲</string>
+    <string name="widget_recognition_mic">麦克风</string>
 </resources>

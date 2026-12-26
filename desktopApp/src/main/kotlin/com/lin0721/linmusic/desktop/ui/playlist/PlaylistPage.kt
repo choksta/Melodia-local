@@ -594,11 +594,7 @@ private fun PlaylistContent(
         }
     }
 
-    val count = when {
-        playlist.trackIds.isNotEmpty() -> playlist.trackIds.size
-        playlist.trackCount > 0 -> playlist.trackCount
-        else -> playlist.tracks.size
-    }
+    val count = state.totalTrackCount
     val totalMs = if (state.hasMoreTracks) null else playlist.tracks.sumOf { it.dt }
 
     var heroBase by remember(pageKey) { mutableStateOf(FallbackCoverPalette.base) }

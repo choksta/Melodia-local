@@ -68,9 +68,9 @@ Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（自研 PCM 均衡�
 
 ## 上游
 
-`ed0fda27` → `4606bc6a`（`main`，v2.7.1 `a5870a9c` 之后 17 个提交）已同步（2026-12-25）。上游 2026-12 改名 `rinchao0721` → `ShuiGongYU`，
+`ed0fda27` → `ef929856`（`main`，正式版 v2.7.2）已同步（2026-12-26）。上游 2026-12 改名 `rinchao0721` → `ShuiGongYU`，
 许可证由 MIT 改为 **GPL v3**（本仓库同步采用）。
 
-- 已给上游开 issue [#417](https://github.com/ShuiGongYU/Melodia/issues/417)：首页雷达扫光常驻掉 CPU（2026-12-23，至今 0 回复；
-  upstream `main` 530 行仍是 `infiniteRepeatable`，本仓库保住一次性扫光并合入上游 #433 卡片修复）。
-  若认可，PR 要从 upstream `main` 拉干净分支只带 `HomeForYouSection.kt` 的 `RadarCardVisual` 改动，**不能**从 `local/main-new` 提
+- issue [#417](https://github.com/ShuiGongYU/Melodia/issues/417)（首页雷达扫光常驻掉 CPU）已被上游以 `not_planned` 关闭
+  （2026-12-25，0 评论），upstream `main` 530 行仍是 `infiniteRepeatable`。本仓库永久保住一次性扫光
+  （`HomeForYouSection.RadarCardVisual` 的 `hasSwept`），**每次同步都要核对这段**，别被上游覆盖

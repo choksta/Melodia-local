@@ -45,11 +45,7 @@ internal fun playlistShareInfo(state: PlaylistUiState.Success, isAlbum: Boolean)
 
     val playlist = state.playlist
     val kind = if (isAlbum) ShareCollectionKind.ALBUM else ShareCollectionKind.PLAYLIST
-    val count = when {
-        playlist.trackIds.isNotEmpty() -> playlist.trackIds.size
-        playlist.trackCount > 0 -> playlist.trackCount
-        else -> playlist.tracks.size
-    }
+    val count = state.totalTrackCount
     val strings = AppI18n.current.playlist
     val playCount = playlist.playCount.takeIf { !isAlbum && it > 0L }?.let(strings::formatCompactPlayCount)
     val stats = strings.trackCountSummary(count, playCount).takeIf { count > 0 || playCount != null }

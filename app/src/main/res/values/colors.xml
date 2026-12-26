@@ -15,4 +15,12 @@
     <color name="widget_foreground">#FFFFFFFF</color>
     <color name="widget_foreground_secondary">#B3FFFFFF</color>
     <color name="widget_foreground_chip">#2EFFFFFF</color>
+    <!-- 日推小组件浅色主题色 -->
+    <color name="widget_daily_surface">#FFFFFFFF</color>
+    <color name="widget_daily_border">#12000000</color>
+    <color name="widget_daily_text_primary">#FF18181B</color>
+    <color name="widget_daily_text_secondary">#FF71717A</color>
+    <color name="widget_daily_accent">#FFD3261B</color>
+    <color name="widget_daily_accent_soft">#1CD3261B</color>
+    <color name="widget_daily_chip">#FFF2F3F5</color>
 </resources>

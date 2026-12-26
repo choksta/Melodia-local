@@ -24,6 +24,7 @@ import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.userplaylist.UserPlaylistRepository
 import com.lin0721.linmusic.feature.cloud.data.CloudApi
 import com.lin0721.linmusic.feature.cloud.data.fetchCloudFile
+import com.lin0721.linmusic.feature.recent.domain.RecentAlbum
 import com.lin0721.linmusic.feature.recent.domain.RecentPlaylist
 import com.lin0721.linmusic.feature.recent.domain.formatClockTime
 import kotlinx.coroutines.CancellationException
@@ -38,10 +39,19 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val TAG = "PlaybackRepositoryImpl"
 private const val MAX_FM_FILTER_RETRIES = 3
 private val LOSSLESS_EXTENSIONS = setOf("flac", "wav")
+private const val AUDIO_CDN_SUFFIX = ".music.126.net"
+
+// 接口下发 http 音频链接，海外用户反馈播放卡顿，改走 https
+internal fun upgradeAudioUrlToHttps(url: String): String {
+    val parsed = url.toHttpUrlOrNull() ?: return url
+    if (parsed.isHttps || parsed.port != 80 || !parsed.host.endsWith(AUDIO_CDN_SUFFIX)) return url
+    return "https:" + url.substringAfter(':')
+}
 
 class PlaybackRepositoryImpl(
     private val apiService: PlaybackApi,
@@ -85,7 +95,7 @@ class PlaybackRepositoryImpl(
             AppLogger.d(TAG, "播放链接响度字段 songId=$songId level=${item.level} gain=${item.gain} peak=${item.peak}")
             val loudness = LoudnessPolicy.fromNetease(item.gain, item.peak)
             SongPlaybackInfo(
-                url = item.url.orEmpty(),
+                url = upgradeAudioUrlToHttps(item.url.orEmpty()),
                 isFreeTrial = item.isTrialAudio(expectedDurationMs),
                 level = item.level?.takeIf { it.isNotBlank() },
                 loudness = loudness
@@ -100,7 +110,7 @@ class PlaybackRepositoryImpl(
         msg = { it.msg },
         transform = { file ->
             SongPlaybackInfo(
-                url = file.url.orEmpty(),
+                url = upgradeAudioUrlToHttps(file.url.orEmpty()),
                 // 接口不返回音质，有损格式无法判断档位
                 level = if (file.extension in LOSSLESS_EXTENSIONS) "lossless" else null
             )
@@ -318,20 +328,23 @@ class PlaybackRepositoryImpl(
     private val _playlistRecorded = MutableSharedFlow<Long>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val playlistRecorded: SharedFlow<Long> = _playlistRecorded.asSharedFlow()
 
-    // 上一次已记录的歌单，同一歌单连续切歌不重复记录
-    private var lastRecordedPlaylistId: Long = 0L
+    // 上一次已记录的来源，同一歌单或专辑连续切歌不重复记录
+    private var lastRecordedSourceKey: String? = null
 
     // 歌单来源用歌单 id 作容器，专辑与无来源仍用 songId
     private fun containerIdOf(songId: Long, source: PlaySource?): Long =
         source?.takeIf { it.kind == PlaySource.Kind.PLAYLIST }?.id ?: songId
 
-    // 服务端不记录本客户端的歌单播放，改在本地记录，记录完成后通知首页刷新
-    private suspend fun recordPlaylistPlay(source: PlaySource) {
+    // 服务端不记录本客户端的歌单播放，歌单与专辑都在本地记录，歌单记录完成后另行通知刷新
+    private suspend fun recordCollectionPlay(source: PlaySource) {
         if (source.platform != MusicPlatform.NETEASE) return
+        val isAlbum = source.kind == PlaySource.Kind.ALBUM
         runCatching {
-            val now = System.currentTimeMillis()
             val accountKey = userPreferences.activeAccountOf(MusicPlatform.NETEASE)
                 .first()?.accountId?.canonical
+            val sourceKey = "${accountKey.orEmpty()}:${source.kind.name}:${source.id}"
+            if (sourceKey == lastRecordedSourceKey) return
+            val now = System.currentTimeMillis()
             playbackPreferences.recordRecentPlaylist(
                 LocalRecentPlaylist(
                     id = source.id,
@@ -344,20 +357,29 @@ class PlaybackRepositoryImpl(
                     kind = source.kind
                 )
             )
+            lastRecordedSourceKey = sourceKey
             recentStoreProvider()?.prependLocalPlaylist(
                 platform = MusicPlatform.NETEASE,
                 accountKey = accountKey,
-                playlist = RecentPlaylist(
+                playlist = if (isAlbum) null else RecentPlaylist(
                     id = source.id,
                     name = source.name,
                     coverUrl = source.coverUrl,
                     creatorName = "",
                     playTime = now,
                     playedAtText = formatClockTime(now)
-                )
+                ),
+                album = if (isAlbum) RecentAlbum(
+                    id = source.id,
+                    name = source.name,
+                    coverUrl = source.coverUrl,
+                    artistName = "",
+                    playTime = now,
+                    playedAtText = formatClockTime(now)
+                ) else null
             )
-        }.onSuccess { _playlistRecorded.tryEmit(source.id) }
-            .onFailure { AppLogger.w(TAG, "记录本地最近播放歌单失败 playlistId=${source.id}", it) }
+        }.onSuccess { if (!isAlbum) _playlistRecorded.tryEmit(source.id) }
+            .onFailure { AppLogger.w(TAG, "记录本地最近播放失败 kind=${source.kind} id=${source.id}", it) }
     }
 
     // 歌曲开始播放时立即上报，进「最近播放」
@@ -366,9 +388,10 @@ class PlaybackRepositoryImpl(
         val startplayLogs = json.encodeToString(
             listOf(StartPlayLogEntry(json = StartPlayLogJson(id = songId, content = "id=$containerId")))
         )
-        if (source?.kind == PlaySource.Kind.PLAYLIST && source.id != lastRecordedPlaylistId) {
-            lastRecordedPlaylistId = source.id
-            recordPlaylistPlay(source)
+        if (source != null && source.id != 0L &&
+            (source.kind == PlaySource.Kind.PLAYLIST || source.kind == PlaySource.Kind.ALBUM)
+        ) {
+            recordCollectionPlay(source)
         }
         val startRes = apiService.reportWeblog(WeblogRequest(logs = startplayLogs))
         AppLogger.i(TAG, "打卡上报 startplay 返回: songId=$songId container=$containerId code=${startRes.code} data=${startRes.data}")

@@ -60,7 +60,6 @@ import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.ErrorState
-import com.lin0721.linmusic.core.ui.components.SearchResultRowSkeleton
 import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
 import com.lin0721.linmusic.core.ui.components.SongRow
 import com.lin0721.linmusic.core.ui.components.SongRowData
@@ -82,7 +81,6 @@ import com.lin0721.linmusic.feature.listendata.domain.RankSong
 import com.lin0721.linmusic.feature.listendata.domain.TodaySong
 import org.koin.androidx.compose.koinViewModel
 
-private const val SKELETON_ROW_COUNT = 6
 private const val COLLAPSED_RANK_COUNT = 5
 private val TOP_BAR_FADE_DISTANCE = 140.dp
 private val TOP_BAR_CLEARANCE = 104.dp
@@ -175,14 +173,10 @@ fun ListenDataScreen(
             ) { state ->
                 when (val content = state.content) {
                     ListenDataContent.Loading -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .statusBarsPadding()
-                                .padding(top = TOP_BAR_CLEARANCE + MelodiaSpacing.sm)
-                        ) {
-                            repeat(SKELETON_ROW_COUNT) { SearchResultRowSkeleton() }
-                        }
+                        ListenDataSkeleton(
+                            selectedTab = state.selectedTab,
+                            topClearance = TOP_BAR_CLEARANCE
+                        )
                     }
 
                     is ListenDataContent.Error -> {

@@ -175,7 +175,8 @@ data class KugouPlaylistTracksPage(
     val listVer: Long = 0L,
     val tracks: List<KugouTrackItemDto> = emptyList(),
     val totalCount: Int = 0,
-    val hasMore: Boolean = false
+    val hasMore: Boolean = false,
+    val rawCount: Int = tracks.size
 )
 
 @Serializable

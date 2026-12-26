@@ -33,3 +33,27 @@ fun isSamePendingTrack(
     if (startPositionMs > 0L && playContext != PlaybackController.CONTEXT_PODCAST) return false
     return pendingItem.songId == target.songId && pendingItem.effectiveTrackId == target.effectiveTrackId
 }
+
+// 心动或漫游模式下同种子曲目的衔接动作
+enum class SeedTrackAction {
+    FETCH_AND_PLAY,
+    KEEP_PLAYING,
+    RESUME
+}
+
+// 仅当底层已加载同一首种子且非待切状态时跳过重载，暂停态需主动恢复播放
+fun resolveSeedTrackAction(
+    playContext: String?,
+    isCurrentPlayingTrack: Boolean,
+    isLoaded: Boolean,
+    isPendingSwitch: Boolean,
+    isPlaying: Boolean,
+    playWhenReady: Boolean
+): SeedTrackAction {
+    val isSeedContext = playContext == PlaybackController.CONTEXT_INTELLIGENCE ||
+        playContext == SimilarRoamingController.CONTEXT_ROAMING
+    if (!isSeedContext || !isCurrentPlayingTrack || !isLoaded || isPendingSwitch) {
+        return SeedTrackAction.FETCH_AND_PLAY
+    }
+    return if (isPlaying || playWhenReady) SeedTrackAction.KEEP_PLAYING else SeedTrackAction.RESUME
+}

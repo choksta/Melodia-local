@@ -644,6 +644,7 @@ fun PlaylistScreen(
                 } else {
                     PlaylistContent(
                         playlist       = state.playlist,
+                        totalTrackCount = state.totalTrackCount,
                         trackPlayCounts = state.trackPlayCounts,
                         canRemoveFromPlaylist = isOwnedPlaylist,
                         onRemoveFromPlaylist = { songId ->
@@ -1073,7 +1074,7 @@ fun PlaylistScreen(
                         if (!author.isNullOrBlank()) {
                             append(author)
                         }
-                        val totalTrackCount = if (playlist.trackIds.isNotEmpty()) playlist.trackIds.size else playlist.tracks.size
+                        val totalTrackCount = successState.totalTrackCount
                         if (totalTrackCount > 0) {
                             if (isNotEmpty()) append(" · ")
                             append(p.songCountShort(totalTrackCount))

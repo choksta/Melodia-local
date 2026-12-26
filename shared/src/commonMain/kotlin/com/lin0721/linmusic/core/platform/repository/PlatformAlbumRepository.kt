@@ -1,6 +1,8 @@
 package com.lin0721.linmusic.core.platform.repository
 
 import com.lin0721.linmusic.core.kugou.KugouAlbumService
+import com.lin0721.linmusic.core.kugou.runCatchingCancellable
+import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlatformEnablement
@@ -9,11 +11,16 @@ import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.toUnified
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 data class UnifiedAlbumDetail(
     val id: AlbumId,
@@ -88,21 +95,13 @@ class KugouPlatformAlbumRepository(
             emit(Result.failure(it))
             return@flow
         }
-        val firstPage = albumService.getAlbumSongs(albumId.rawId, page = 1, pageSize = KUGOU_ALBUM_PAGE_SIZE).getOrElse {
+        val songs = fetchAllAlbumTracks("KugouPlatformAlbumRepository", KUGOU_ALBUM_PAGE_SIZE) { pageIndex ->
+            albumService.getAlbumSongs(albumId.rawId, page = pageIndex + 1, pageSize = KUGOU_ALBUM_PAGE_SIZE)
+                .map { page -> AlbumTrackPage(page.songs.map { it.toUnifiedTrack() }, page.totalCount) }
+        }.getOrElse {
             emit(Result.failure(it))
             return@flow
         }
-        val songs = firstPage.songs.toMutableList()
-        var page = 1
-        while (songs.size < firstPage.totalCount && page < KUGOU_ALBUM_MAX_PAGES) {
-            page++
-            val next = albumService.getAlbumSongs(albumId.rawId, page = page, pageSize = KUGOU_ALBUM_PAGE_SIZE)
-                .getOrNull()?.songs.orEmpty()
-            if (next.isEmpty()) break
-            songs += next
-        }
-        val songsPage = firstPage
-        val tracks = songs.map { it.toUnifiedTrack() }
         val unifiedArtists = if (detail.authors.isNotEmpty()) {
             detail.authors.map { it.toUnifiedArtist() }
         } else {
@@ -120,10 +119,8 @@ class KugouPlatformAlbumRepository(
                     description = detail.intro,
                     publishTimeMs = detail.publishTimeMs,
                     artists = unifiedArtists,
-                    tracks = tracks,
-                    trackCount = detail.songCount.takeIf { it > 0 }
-                        ?: songsPage.totalCount.takeIf { it > 0 }
-                        ?: tracks.size,
+                    tracks = songs.tracks,
+                    trackCount = detail.songCount.takeIf { it > 0 } ?: songs.totalCount,
                     language = detail.language
                 )
             )
@@ -183,4 +180,32 @@ class PlatformAlbumRouter(
 
 // album_audio/lite 的 pagesize 超过 50 会返回 20010 invalid param（实测）
 private const val KUGOU_ALBUM_PAGE_SIZE = 50
-private const val KUGOU_ALBUM_MAX_PAGES = 20
+
+// 长音频专辑可达数千首，仅用于防止总数异常时无限翻页
+private const val ALBUM_MAX_PAGES = 200
+private const val ALBUM_PAGE_CONCURRENCY = 4
+
+internal data class AlbumTrackPage(val tracks: List<UnifiedTrack>, val totalCount: Int)
+
+// 首页取得总数后并发拉取其余页，任一页失败即取消剩余请求并整体失败
+internal suspend fun fetchAllAlbumTracks(
+    logTag: String,
+    pageSize: Int,
+    fetchPage: suspend (pageIndex: Int) -> Result<AlbumTrackPage>
+): Result<AlbumTrackPage> {
+    val first = fetchPage(0).getOrElse { return Result.failure(it) }
+    val neededPages = (first.totalCount + pageSize - 1) / pageSize
+    if (neededPages > ALBUM_MAX_PAGES) {
+        AppLogger.w(logTag, "专辑共 ${first.totalCount} 首，超出翻页上限($ALBUM_MAX_PAGES)")
+    }
+    val semaphore = Semaphore(ALBUM_PAGE_CONCURRENCY)
+    return runCatchingCancellable {
+        val rest = coroutineScope {
+            (1 until minOf(neededPages, ALBUM_MAX_PAGES)).map { pageIndex ->
+                async { semaphore.withPermit { fetchPage(pageIndex).getOrThrow().tracks } }
+            }.awaitAll()
+        }
+        val tracks = (first.tracks + rest.flatten()).distinctBy { it.id }
+        AlbumTrackPage(tracks, first.totalCount.takeIf { it > 0 } ?: tracks.size)
+    }
+}

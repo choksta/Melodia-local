@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.desktop.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -37,8 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -61,6 +65,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.lin0721.linmusic.core.ui.theme.floatingOutline
 import com.lin0721.linmusic.core.ui.theme.themedShadow
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.track.DangerColor
@@ -73,6 +78,9 @@ private val ItemShape = RoundedCornerShape(4.dp)
 private const val DISABLED_ALPHA = 0.4f
 
 private const val FADE_IN_MS = 100
+private const val FADE_OUT_MS = 120
+private const val MAIN_EXIT_SCALE = 0.96f
+private val MainExitOffset = 4.dp
 
 private val PanelGap = 4.dp
 private val PanelElevation = 8.dp
@@ -84,7 +92,10 @@ private val DefaultMenuPadding = PaddingValues(horizontal = 4.dp, vertical = Pan
 private val ScreenMargin = PanelShadowMargin
 
 private const val SUB_ENTER_MS = 120
-private const val SUB_EXIT_MS = 80
+private const val SUB_EXIT_MS = 110
+private const val SUB_EXIT_SCALE = 0.97f
+internal const val SUB_HOVER_CLOSE_DELAY_MS = 180L
+internal const val MAIN_HOVER_CLOSE_DELAY_MS = 380L
 private val SubSlideDistance = 6.dp
 
 // 二级菜单到窗口底部的可用高度
@@ -104,6 +115,10 @@ class MenuScope internal constructor() {
 
     // 实际显示的二级菜单，收起动画期间晚于 activeSub 清空
     internal var shownSub by mutableStateOf<SubMenuSlot?>(null)
+    // 记录指针悬停与输入焦点所属槽位，避免切换或销毁时误清空新槽位状态
+    internal var hoveredTrigger by mutableStateOf<SubMenuSlot?>(null)
+    internal var hoveredSub by mutableStateOf<SubMenuSlot?>(null)
+    internal var focusedSub by mutableStateOf<SubMenuSlot?>(null)
     internal var subMaxHeightPx by mutableIntStateOf(Int.MAX_VALUE)
     internal var mainHeightPx = 0
 
@@ -139,8 +154,30 @@ fun DesktopMenu(
     val density = LocalDensity.current
     val positionProvider = remember(offset, width, density) { MenuPositionProvider(offset, width, density, scope) }
     val motion = LocalUiMotion.current
-    val fade = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { fade.animateTo(1f, motion.tween(FADE_IN_MS)) }
+    val progress = remember { Animatable(0f) }
+    var exiting by remember { mutableStateOf(false) }
+    val mainInteraction = remember { MutableInteractionSource() }
+    val mainHovered by mainInteraction.collectIsHoveredAsState()
+    var hasEnteredMenu by remember { mutableStateOf(false) }
+    val pointerInside = mainHovered || scope.hoveredTrigger != null || scope.hoveredSub != null
+    LaunchedEffect(pointerInside) {
+        if (pointerInside) hasEnteredMenu = true
+    }
+    val shouldAutoDismiss = hasEnteredMenu && !pointerInside && scope.focusedSub == null
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(shouldAutoDismiss) {
+        if (shouldAutoDismiss) {
+            delay(MAIN_HOVER_CLOSE_DELAY_MS)
+            exiting = true
+            progress.animateTo(0f, motion.tween(FADE_OUT_MS, easing = FastOutLinearInEasing))
+            currentOnDismiss()
+        } else {
+            if (progress.value < 1f) {
+                progress.animateTo(1f, motion.tween(FADE_IN_MS, easing = LinearOutSlowInEasing))
+            }
+            exiting = false
+        }
+    }
     // 弹层透明，主菜单与二级菜单各自成面板；弹层位置只取决于主菜单
     Popup(
         popupPositionProvider = positionProvider,
@@ -148,10 +185,21 @@ fun DesktopMenu(
         properties = PopupProperties(focusable = true)
     ) {
         Layout(
-            modifier = modifier.graphicsLayer { alpha = fade.value }.padding(PanelShadowMargin),
+            modifier = modifier.graphicsLayer {
+                alpha = progress.value
+                if (exiting) {
+                    val hidden = 1f - progress.value
+                    val scale = 1f - hidden * (1f - MAIN_EXIT_SCALE)
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = -hidden * MainExitOffset.toPx()
+                }
+            }.padding(PanelShadowMargin),
             content = {
                 Column(
-                    Modifier.onGloballyPositioned { scope.mainTopPx = it.positionInWindow().y }
+                    Modifier
+                        .hoverable(mainInteraction)
+                        .onGloballyPositioned { scope.mainTopPx = it.positionInWindow().y }
                         .menuPanel(width, DesktopColors.PopupSurface, shape, contentPadding)
                 ) { scope.content() }
                 SubMenuPanel(scope)
@@ -188,10 +236,20 @@ fun DesktopMenu(
 private fun SubMenuPanel(scope: MenuScope) {
     val motion = LocalUiMotion.current
     val progress = remember { Animatable(0f) }
+    val shouldAutoClose = scope.activeSub != null &&
+        scope.hoveredTrigger !== scope.activeSub &&
+        scope.hoveredSub !== scope.activeSub &&
+        scope.focusedSub !== scope.activeSub
+    LaunchedEffect(scope.activeSub, shouldAutoClose) {
+        if (shouldAutoClose) {
+            delay(SUB_HOVER_CLOSE_DELAY_MS)
+            scope.activeSub = null
+        }
+    }
     LaunchedEffect(scope.activeSub) {
         val slot = scope.activeSub
         if (slot == null) {
-            progress.animateTo(0f, motion.tween(SUB_EXIT_MS))
+            progress.animateTo(0f, motion.tween(SUB_EXIT_MS, easing = FastOutLinearInEasing))
             scope.shownSub = null
         } else {
             if (scope.shownSub !== slot) {
@@ -207,12 +265,43 @@ private fun SubMenuPanel(scope: MenuScope) {
         Box(
             Modifier.graphicsLayer {
                 alpha = progress.value
-                val hidden = (1f - progress.value) * SubSlideDistance.toPx()
-                translationX = if (scope.subOnLeft) hidden else -hidden
+                val hidden = 1f - progress.value
+                val slide = hidden * SubSlideDistance.toPx()
+                translationX = if (scope.subOnLeft) slide else -slide
+                val scale = 1f - hidden * (1f - SUB_EXIT_SCALE)
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(if (scope.subOnLeft) 1f else 0f, 0.5f)
             }.padding(PanelShadowMargin)
         ) {
             key(slot) {
-                Column(Modifier.menuPanel(slot.width, DesktopColors.PopupSurface)) { slot.content.value() }
+                val panelInteraction = remember { MutableInteractionSource() }
+                val panelHovered by panelInteraction.collectIsHoveredAsState()
+                LaunchedEffect(panelHovered) {
+                    if (panelHovered) {
+                        scope.hoveredSub = slot
+                    } else if (scope.hoveredSub === slot) {
+                        scope.hoveredSub = null
+                    }
+                }
+                DisposableEffect(slot) {
+                    onDispose {
+                        if (scope.hoveredSub === slot) scope.hoveredSub = null
+                        if (scope.focusedSub === slot) scope.focusedSub = null
+                    }
+                }
+                Column(
+                    Modifier
+                        .hoverable(panelInteraction)
+                        .onFocusChanged { state ->
+                            if (state.hasFocus) {
+                                scope.focusedSub = slot
+                            } else if (scope.focusedSub === slot) {
+                                scope.focusedSub = null
+                            }
+                        }
+                        .menuPanel(slot.width, DesktopColors.PopupSurface)
+                ) { slot.content.value() }
             }
         }
     }
@@ -334,7 +423,19 @@ fun MenuScope.SubMenuItem(
             onOpen()
         }
     }
-    LaunchedEffect(hovered) { if (hovered) open() }
+    LaunchedEffect(hovered) {
+        if (hovered) {
+            hoveredTrigger = slot
+            open()
+        } else if (hoveredTrigger === slot) {
+            hoveredTrigger = null
+        }
+    }
+    DisposableEffect(slot) {
+        onDispose {
+            if (hoveredTrigger === slot) hoveredTrigger = null
+        }
+    }
     MenuRow(
         text = text,
         icon = icon,

@@ -45,5 +45,5 @@ interface PodcastRepository {
     fun setRadioSubscribed(radioId: Long, subscribe: Boolean): Flow<Result<Unit>>
 
     // 电台下的节目列表，asc 为真按期号从旧到新
-    fun getRadioPrograms(radioId: Long, offset: Int = 0, asc: Boolean = false): Flow<Result<List<PodcastProgram>>>
+    fun getRadioPrograms(radioId: Long, offset: Int = 0, asc: Boolean = false): Flow<Result<PodcastPage<PodcastProgram>>>
 }

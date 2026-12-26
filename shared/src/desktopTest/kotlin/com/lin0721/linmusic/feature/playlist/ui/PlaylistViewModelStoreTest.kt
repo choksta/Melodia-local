@@ -1,5 +1,7 @@
 package com.lin0721.linmusic.feature.playlist.ui
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModelStore
 import com.lin0721.linmusic.core.auth.FakeAuthRepository
 import com.lin0721.linmusic.core.auth.StoredAccount
@@ -27,6 +29,12 @@ import com.lin0721.linmusic.core.network.OnlineStateProvider
 import com.lin0721.linmusic.core.offline.CachedAudioIndex
 import com.lin0721.linmusic.core.offline.OfflinePlayability
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.TrackId
+import com.lin0721.linmusic.core.platform.UnifiedPlaylist
+import com.lin0721.linmusic.core.platform.UnifiedTrack
+import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRepository
+import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRouter
+import com.lin0721.linmusic.core.platform.repository.PlaylistTrackPage
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlaySource
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
@@ -87,6 +95,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -101,6 +111,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.lang.reflect.Proxy
 import java.nio.file.Files
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -206,13 +217,18 @@ class PlaylistViewModelStoreTest {
         val storeScope: CoroutineScope,
         val nowMsProvider: () -> Long,
         val vmStores: MutableList<ViewModelStore>,
-        val prefs: UserPreferences = UserPreferences(InMemoryPreferencesStore())
+        val prefs: UserPreferences = UserPreferences(InMemoryPreferencesStore()),
+        qqRepo: PlatformPlaylistRepository? = null,
+        externalStoreOverride: PlaylistExternalTrackStore? = null
     ) {
-        val externalStore = PlaylistExternalTrackStore(PreferencesStores.get(File(dir, "ext.preferences_pb")))
+        val externalStore = externalStoreOverride
+            ?: PlaylistExternalTrackStore(PreferencesStores.get(File(dir, "ext.preferences_pb")))
+        val platformRouter = qqRepo?.let { PlatformPlaylistRouter(mapOf(MusicPlatform.QQ to it), externalStore = externalStore) }
         val playlistRepo = FakeStorePlaylistRepo()
         val coordinator = LibraryStoreCoordinator(prefs, storeScope)
         val contentStore = PlaylistContentStore(
             playlistRepository = playlistRepo,
+            platformPlaylistRouter = platformRouter,
             userPreferences = prefs,
             metadataCache = testMetadataCache(dir) { 1L },
             onlineState = FakeOnlineState(true),
@@ -299,6 +315,7 @@ class PlaylistViewModelStoreTest {
                     addRecords = {},
                     isAlive = { false }
                 ),
+                platformPlaylistRouter = platformRouter,
                 playlistContentStore = contentStore
             )
             vmStores.add(ViewModelStore().also { it.put("vm", vm) })
@@ -307,8 +324,154 @@ class PlaylistViewModelStoreTest {
     }
 
     private fun newHarness(
-        prefs: UserPreferences = UserPreferences(InMemoryPreferencesStore())
-    ) = Harness(dir, storeScope, { nowMs }, vmStores, prefs)
+        prefs: UserPreferences = UserPreferences(InMemoryPreferencesStore()),
+        qqRepo: PlatformPlaylistRepository? = null,
+        externalStore: PlaylistExternalTrackStore? = null
+    ) = Harness(dir, storeScope, { nowMs }, vmStores, prefs, qqRepo, externalStore)
+
+    private fun qqTrack(idx: Int) = UnifiedTrack(id = TrackId.qq("MID_$idx"), name = "QQ $idx", durationMs = 1_000L)
+
+    // 共 5 首，每页 2 首
+    private class PagedQqRepo(
+        private val trackOf: (Int) -> UnifiedTrack,
+        private val onPage: suspend (String) -> Unit = {}
+    ) : PlatformPlaylistRepository by unsupportedPlatformRepo() {
+        var failNext = false
+        val requestedCursors = mutableListOf<String>()
+
+        override fun getPlaylistDetail(playlistId: PlaylistId): Flow<Result<UnifiedPlaylist>> {
+            val tracks = (0 until 2).map(trackOf)
+            return flowOf(
+                Result.success(
+                    UnifiedPlaylist(
+                        id = playlistId,
+                        name = "QQ歌单",
+                        tracks = tracks,
+                        trackCount = 5,
+                        trackIds = tracks.map { it.id },
+                        nextPageCursor = "2",
+                        pagingInitialized = true
+                    )
+                )
+            )
+        }
+
+        override fun loadTrackPage(playlistId: PlaylistId, cursor: String): Flow<Result<PlaylistTrackPage>> = flow {
+            requestedCursors += cursor
+            onPage(cursor)
+            if (failNext) {
+                failNext = false
+                emit(Result.failure(IllegalStateException("网络异常")))
+                return@flow
+            }
+            val start = cursor.toInt()
+            val end = minOf(start + 2, 5)
+            emit(Result.success(PlaylistTrackPage((start until end).map(trackOf), 5, end.toString().takeIf { end < 5 })))
+        }
+    }
+
+    @Test
+    fun `平台歌单滑动加载失败保留已加载曲目，重试从同一页继续`() = runBlocking {
+        val repo = PagedQqRepo(::qqTrack)
+        val vm = newHarness(qqRepo = repo).createVm()
+        vm.loadEntity("qq:999", isAlbum = false)
+        val first = waitUntil { vm.uiState.value as? PlaylistUiState.Success }
+        assertTrue(first.hasMoreTracks)
+        assertEquals(5, first.totalTrackCount)
+
+        repo.failNext = true
+        vm.loadMoreTracks()
+        val failed = waitUntil { (vm.uiState.value as? PlaylistUiState.Success)?.takeIf { it.loadMoreTracksError != null } }
+        assertEquals(2, failed.playlist.tracks.size)
+        assertFalse(failed.isLoadingMoreTracks)
+
+        vm.loadMoreTracks()
+        waitUntil { (vm.uiState.value as? PlaylistUiState.Success)?.takeIf { it.playlist.tracks.size == 4 && !it.isLoadingMoreTracks } }
+        vm.loadMoreTracks()
+        val done = waitUntil { (vm.uiState.value as? PlaylistUiState.Success)?.takeIf { it.playlist.tracks.size == 5 } }
+        assertFalse(done.hasMoreTracks)
+        assertEquals(listOf("2", "2", "4"), repo.requestedCursors)
+    }
+
+    @Test
+    fun `平台歌单补全后回调能取到全部曲目映射，失败则不回调`() = runBlocking {
+        val repo = PagedQqRepo(::qqTrack)
+        val vm = newHarness(qqRepo = repo).createVm()
+        vm.loadEntity("qq:999", isAlbum = false)
+        waitUntil { vm.uiState.value as? PlaylistUiState.Success }
+
+        var readyCount = 0
+        var mapped: List<TrackId?> = emptyList()
+        repo.failNext = true
+        vm.ensureAllTracksLoaded { readyCount++ }
+        waitUntil { (vm.uiState.value as? PlaylistUiState.Success)?.takeIf { repo.requestedCursors.size == 1 && !it.isLoadingMoreTracks } }
+        assertEquals(0, readyCount)
+
+        vm.ensureAllTracksLoaded { all ->
+            mapped = all.map { vm.unifiedTracks.value[it.id]?.id }
+            readyCount++
+        }
+        waitUntil { readyCount.takeIf { it == 1 } }
+        assertEquals((0 until 5).map { TrackId.qq("MID_$it") }, mapped)
+    }
+
+    @Test
+    fun `平台歌单加载分页期间被刷新，旧结果作废且仍可继续加载`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val repo = PagedQqRepo(::qqTrack) { if (!gate.isCompleted) gate.await() }
+        val h = newHarness(qqRepo = repo, externalStore = PlaylistExternalTrackStore(slowPreferencesStore()))
+        val vm = h.createVm()
+        vm.loadEntity("qq:999", isAlbum = false)
+        waitUntil { vm.uiState.value as? PlaylistUiState.Success }
+
+        vm.loadMoreTracks()
+        waitUntil { repo.requestedCursors.size.takeIf { it == 1 } }
+        h.contentStore.refresh(PlaylistContentKey.Playlist(PlaylistId.of(MusicPlatform.QQ, "999")), force = true).getOrThrow()
+        gate.complete(Unit)
+        delay(300)
+        val afterRefresh = vm.uiState.value as PlaylistUiState.Success
+        assertFalse(afterRefresh.isLoadingMoreTracks)
+        assertEquals(2, afterRefresh.playlist.tracks.size)
+
+        vm.loadMoreTracks()
+        waitUntil { (vm.uiState.value as? PlaylistUiState.Success)?.takeIf { it.playlist.tracks.size == 4 } }
+        Unit
+    }
+
+    @Test
+    fun `网易云歌单加载分页期间被刷新，加载状态不被旧快照写回`() = runBlocking {
+        val h = newHarness(prefs = UserPreferences(slowPreferencesStore()))
+        h.playlistRepo.playlistDetailHandler = { id ->
+            Result.success(
+                PlaylistDetail(
+                    id = id,
+                    name = "歌单$id",
+                    tracks = listOf(track(1L), track(2L)),
+                    trackIds = listOf(PlaylistTrackId(1L), PlaylistTrackId(2L), PlaylistTrackId(3L)),
+                    trackCount = 3
+                )
+            )
+        }
+        val gate = CompletableDeferred<Unit>()
+        var requested = false
+        h.playlistRepo.loadMoreHandler = { ids ->
+            requested = true
+            gate.await()
+            Result.success(ids.map { track(it) })
+        }
+        val vm = h.createVm()
+        vm.loadPlaylist(10L)
+        waitUntil { vm.uiState.value as? PlaylistUiState.Success }
+
+        vm.loadMoreTracks()
+        waitUntil { requested.takeIf { it } }
+        h.contentStore.refresh(PlaylistContentKey.Playlist(PlaylistId.netease(10L)), force = true).getOrThrow()
+        gate.complete(Unit)
+        delay(400)
+        val settled = vm.uiState.value as PlaylistUiState.Success
+        assertFalse(settled.isLoadingMoreTracks)
+        assertEquals(listOf(1L, 2L, 3L), settled.playlist.tracks.map { it.id })
+    }
 
     @Test
     fun `普通歌单加载与分页、专辑模式`() = runBlocking {
@@ -574,3 +737,17 @@ class PlaylistViewModelStoreTest {
             com.lin0721.linmusic.feature.cloud.data.CloudActionResponse(code = 200)
     }
 }
+
+// 拖慢快照处理，使其在加载状态复位之后才写回
+private fun slowPreferencesStore(): DataStore<Preferences> {
+    val base = InMemoryPreferencesStore()
+    return object : DataStore<Preferences> by base {
+        override val data: Flow<Preferences> = base.data.onEach { delay(50) }.flowOn(Dispatchers.Default)
+    }
+}
+
+private fun unsupportedPlatformRepo(): PlatformPlaylistRepository =
+    Proxy.newProxyInstance(
+        PlatformPlaylistRepository::class.java.classLoader,
+        arrayOf(PlatformPlaylistRepository::class.java)
+    ) { _, method, _ -> throw UnsupportedOperationException(method.name) } as PlatformPlaylistRepository

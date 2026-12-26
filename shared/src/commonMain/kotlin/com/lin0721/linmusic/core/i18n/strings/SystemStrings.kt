@@ -34,6 +34,20 @@ interface SystemStrings {
     val widgetDailyEmpty: String
     val widgetActionTimeout: String
     val widgetHeartModeFailed: String
+    val widgetRecognitionLabel: String
+    val widgetRecognitionDescription: String
+    val widgetRecognitionIdleSubtitle: String
+    val widgetRecognitionTapCapture: String
+    val widgetRecognitionListening: String
+    val widgetRecognitionListeningStatus: String
+    val widgetRecognitionListeningDetail: String
+    val widgetRecognitionCapturing: String
+    val widgetRecognitionStop: String
+    val widgetRecognitionCaptureBtn: String
+    val widgetRecognitionCaptureShort: String
+    val widgetRecognitionMicBtn: String
+    val widgetRecognitionFoundLabel: String
+    val widgetRecognitionSongNotFound: String
 
     val recognitionTileLabel: String
     val recognitionProgressChannelName: String
@@ -87,4 +101,5 @@ interface SystemStrings {
     fun recognitionNotFoundMultiRound(rounds: Int): String
     fun lanLinkConnectedText(peerName: String): String
     fun widgetHeartModeStarted(songName: String): String
+    fun widgetRecognitionLast(songText: String): String
 }

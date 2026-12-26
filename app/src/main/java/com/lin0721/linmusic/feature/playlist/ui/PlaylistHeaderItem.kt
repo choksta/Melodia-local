@@ -78,6 +78,7 @@ import com.lin0721.linmusic.core.ui.components.platformScopedLabel
 @Composable
 fun PlaylistHeaderItem(
     playlist: PlaylistDetail,
+    totalTrackCount: Int,
     coverSize: Dp,
     progressProvider: () -> Float,
     statusBarHeight: Dp,
@@ -307,8 +308,6 @@ fun PlaylistHeaderItem(
                     }
                     Spacer(Modifier.height(MelodiaSpacing.xs))
                     val playCountFormatted = playlist.playCount.takeIf { it > 0 }?.let { p.formatCompactPlayCount(it) }
-                    // trackIds 是完整曲目表，tracks 分页加载中可能少于真实总数；trackIds 为空（专辑/日推等场景）才退回 tracks.size
-                    val totalTrackCount = if (playlist.trackIds.isNotEmpty()) playlist.trackIds.size else playlist.tracks.size
                     Text(p.trackCountSummary(totalTrackCount, playCountFormatted), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
 

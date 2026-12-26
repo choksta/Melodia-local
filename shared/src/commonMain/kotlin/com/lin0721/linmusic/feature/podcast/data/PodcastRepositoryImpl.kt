@@ -103,10 +103,11 @@ class PodcastRepositoryImpl(
         transform = { }
     )
 
-    override fun getRadioPrograms(radioId: Long, offset: Int, asc: Boolean): Flow<Result<List<PodcastProgram>>> = apiFlow(
+    override fun getRadioPrograms(radioId: Long, offset: Int, asc: Boolean): Flow<Result<PodcastPage<PodcastProgram>>> = apiFlow(
         request = { apiService.getRadioPrograms(PodcastProgramListRequest(radioId = radioId, offset = offset, asc = asc)) },
         isSuccess = { it.isSuccess },
         code = { it.code },
-        transform = { it.programs.toPodcastPrograms() }
+        // 无效节目会被过滤，整页都无效时也不能当作到底
+        transform = { PodcastPage(it.programs.toPodcastPrograms(), it.more && it.programs.isNotEmpty()) }
     )
 }

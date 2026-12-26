@@ -5,19 +5,19 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,12 +27,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -46,13 +46,14 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.i18n.S
@@ -64,10 +65,16 @@ import com.lin0721.linmusic.feature.listendata.domain.ListenReport
 import com.lin0721.linmusic.feature.listendata.domain.TimePeriod
 import com.lin0721.linmusic.feature.listendata.domain.YearStat
 import com.lin0721.linmusic.feature.listendata.domain.toHoursText
+import com.lin0721.linmusic.feature.listendata.ui.chartPointX
+import com.lin0721.linmusic.feature.listendata.ui.clampFloatingLabelX
 import com.lin0721.linmusic.feature.listendata.ui.itemProgress
+import com.lin0721.linmusic.feature.listendata.ui.nearestChartIndex
 import kotlin.math.roundToInt
 
 private const val NO_SELECTION = -1
+private val DailyFloatingTrackHeight = 30.dp
+private val DailyChartHeight = 116.dp
+private val DailyChartHorizontalInset = 10.dp
 
 @Composable
 internal fun DailyDurationSection(
@@ -121,7 +128,7 @@ internal fun DailyDurationSection(
                 )
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(8.dp))
         DailyAreaChart(
             days = days,
             peakIndex = peakIdx ?: NO_SELECTION,
@@ -155,10 +162,17 @@ private fun DailyAreaChart(
     val accent = DesktopColors.Accent
     val accentText = DesktopColors.AccentText
     val guideColor = DesktopColors.TextPrimary.copy(alpha = 0.28f)
-    val dotBg = DesktopColors.TextPrimary
+    val dotRing = DesktopColors.Pane
     val tipBg = DesktopColors.TextPrimary
     val tipFg = DesktopColors.Pane
+    val density = LocalDensity.current
+    val horizontalInsetPx = with(density) { DailyChartHorizontalInset.toPx() }
     val maxMinutes = remember(days) { days.maxOfOrNull { it.minutes }?.coerceAtLeast(1) ?: 1 }
+    val labeledEntries = remember(days) {
+        days.mapIndexedNotNull { idx, day ->
+            if (day.label.isNotBlank()) idx to day.label else null
+        }
+    }
 
     var selectedIndex by remember(days) { mutableIntStateOf(NO_SELECTION) }
     var hoveredIndex by remember(days) { mutableIntStateOf(NO_SELECTION) }
@@ -167,54 +181,178 @@ private fun DailyAreaChart(
         selectedIndex in days.indices -> selectedIndex
         else -> NO_SELECTION
     }
+    val currentDays by rememberUpdatedState(days)
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
     val bubbleScale by animateFloatAsState(
         targetValue = if (activeIndex != NO_SELECTION) 1f else 0f,
         animationSpec = uiSpring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
         label = "dailyTipScale"
     )
-    val density = LocalDensity.current
+    val peakAlpha = ((enterProgress - 0.65f) / 0.35f).coerceIn(0f, 1f)
+    val floatingAnchorIndex = when {
+        activeIndex in days.indices -> activeIndex
+        peakIndex in days.indices && days[peakIndex].minutes > 0 -> peakIndex
+        else -> NO_SELECTION
+    }
 
     Column(Modifier.fillMaxWidth()) {
-        BoxWithConstraints(
+        // 顶部独立悬浮轨，避免气泡与峰值标签压线
+        Layout(
+            content = {
+                if (activeIndex in days.indices) {
+                    val day = days[activeIndex]
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                alpha = bubbleScale
+                                scaleX = 0.85f + 0.15f * bubbleScale
+                                scaleY = 0.85f + 0.15f * bubbleScale
+                            }
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(tipBg)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = strings.dailyDetailTrailing(day.fullLabel, day.minutes),
+                            color = tipFg,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = numericTextStyle().copy(
+                                lineHeightStyle = LineHeightStyle(
+                                    alignment = LineHeightStyle.Alignment.Center,
+                                    trim = LineHeightStyle.Trim.Both
+                                )
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                } else if (floatingAnchorIndex in days.indices && enterProgress > 0.65f) {
+                    Text(
+                        text = strings.shortMinutes(days[floatingAnchorIndex].minutes),
+                        color = accentText,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = numericTextStyle().copy(
+                            lineHeightStyle = LineHeightStyle(
+                                alignment = LineHeightStyle.Alignment.Center,
+                                trim = LineHeightStyle.Trim.Both
+                            )
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier.graphicsLayer { alpha = peakAlpha }
+                    )
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(132.dp)
+                .height(DailyFloatingTrackHeight)
+        ) { measurables, constraints ->
+            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val placeables = measurables.map { it.measure(childConstraints) }
+            val containerWidth = constraints.maxWidth.toFloat()
+            val anchorX = if (floatingAnchorIndex in days.indices) {
+                chartPointX(floatingAnchorIndex, days.size, containerWidth, horizontalInsetPx)
+            } else {
+                containerWidth / 2f
+            }
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                placeables.forEach { placeable ->
+                    val x = clampFloatingLabelX(
+                        anchorX = anchorX,
+                        labelWidthPx = placeable.width.toFloat(),
+                        containerWidthPx = containerWidth
+                    )
+                    val y = (constraints.maxHeight - placeable.height).coerceAtLeast(0)
+                    placeable.placeRelative(x.roundToInt(), y)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
                 .pointerHoverIcon(PointerIcon.Hand)
                 .onPointerEvent(PointerEventType.Move) { event ->
                     val x = event.changes.firstOrNull()?.position?.x ?: return@onPointerEvent
-                    val w = size.width.toFloat().coerceAtLeast(1f)
-                    val idx = if (days.size <= 1) 0 else ((x / w) * (days.size - 1)).roundToInt().coerceIn(0, days.lastIndex)
+                    val idx = nearestChartIndex(
+                        xPx = x,
+                        count = currentDays.size,
+                        widthPx = size.width.toFloat(),
+                        horizontalInsetPx = horizontalInsetPx
+                    )
                     hoveredIndex = idx
                 }
                 .onPointerEvent(PointerEventType.Exit) { hoveredIndex = NO_SELECTION }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    if (hoveredIndex in days.indices) {
-                        selectedIndex = if (selectedIndex == hoveredIndex) NO_SELECTION else hoveredIndex
+                .pointerInput(horizontalInsetPx) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            val idx = nearestChartIndex(
+                                xPx = offset.x,
+                                count = currentDays.size,
+                                widthPx = size.width.toFloat(),
+                                horizontalInsetPx = horizontalInsetPx
+                            )
+                            if (idx >= 0) {
+                                hoveredIndex = idx
+                                selectedIndex = idx
+                            }
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val idx = nearestChartIndex(
+                                xPx = change.position.x,
+                                count = currentDays.size,
+                                widthPx = size.width.toFloat(),
+                                horizontalInsetPx = horizontalInsetPx
+                            )
+                            if (idx >= 0) {
+                                hoveredIndex = idx
+                                selectedIndex = idx
+                            }
+                        },
+                        onDragEnd = {
+                            hoveredIndex = NO_SELECTION
+                            selectedIndex = NO_SELECTION
+                        },
+                        onDragCancel = {
+                            hoveredIndex = NO_SELECTION
+                            selectedIndex = NO_SELECTION
+                        }
+                    )
+                }
+                .pointerInput(horizontalInsetPx) {
+                    detectTapGestures { offset ->
+                        val idx = nearestChartIndex(
+                            xPx = offset.x,
+                            count = currentDays.size,
+                            widthPx = size.width.toFloat(),
+                            horizontalInsetPx = horizontalInsetPx
+                        )
+                        if (idx >= 0) {
+                            selectedIndex = if (currentSelectedIndex == idx) NO_SELECTION else idx
+                        }
                     }
                 }
         ) {
-            val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-            val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-
-            fun pointX(index: Int): Float =
-                if (days.size <= 1) widthPx / 2f else index.toFloat() / (days.size - 1) * widthPx
-
-            fun pointY(minutes: Int): Float =
-                heightPx * (0.86f - (minutes.toFloat() / maxMinutes) * 0.66f)
-
             Canvas(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        clipRect(right = size.width * enterProgress) {
-                            this@drawWithContent.drawContent()
-                        }
-                    }
+                    .fillMaxWidth()
+                    .height(DailyChartHeight)
             ) {
-                val points = days.mapIndexed { idx, d -> Offset(pointX(idx), pointY(d.minutes)) }
+                if (days.isEmpty()) return@Canvas
+                val topPaddingPx = 10.dp.toPx()
+                val bottomPaddingPx = 10.dp.toPx()
+                val usableHeight = (size.height - topPaddingPx - bottomPaddingPx).coerceAtLeast(1f)
+                val points = days.mapIndexed { idx, d ->
+                    val x = chartPointX(idx, days.size, size.width, horizontalInsetPx)
+                    val y = topPaddingPx + usableHeight * (1f - d.minutes.toFloat() / maxMinutes)
+                    Offset(x, y)
+                }
                 val linePath = Path().apply {
                     moveTo(points.first().x, points.first().y)
                     for (i in 1 until points.size) {
@@ -230,95 +368,81 @@ private fun DailyAreaChart(
                     lineTo(points.first().x, size.height)
                     close()
                 }
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(
-                        0f to accent.copy(alpha = 0.4f),
-                        1f to accent.copy(alpha = 0f)
+                clipRect(right = size.width * enterProgress) {
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            0f to accent.copy(alpha = 0.4f),
+                            1f to accent.copy(alpha = 0f),
+                            startY = topPaddingPx,
+                            endY = size.height
+                        )
                     )
-                )
-                drawPath(
-                    path = linePath,
-                    color = accentText,
-                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
-
-            if (activeIndex in days.indices) {
-                val x = pointX(activeIndex)
-                val y = pointY(days[activeIndex].minutes)
-                Box(
-                    Modifier
-                        .offset { IntOffset(x.roundToInt(), 0) }
-                        .width(1.dp)
-                        .height(maxHeight)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, guideColor)))
-                )
-                Box(
-                    Modifier
-                        .offset { IntOffset((x - 5.dp.toPx()).roundToInt(), (y - 5.dp.toPx()).roundToInt()) }
-                        .size(10.dp)
-                        .graphicsLayer {
-                            scaleX = bubbleScale
-                            scaleY = bubbleScale
-                        }
-                        .background(dotBg, RoundedCornerShape(999.dp))
-                )
-                val tipX = x.coerceIn(with(density) { 56.dp.toPx() }, (widthPx - with(density) { 56.dp.toPx() }).coerceAtLeast(with(density) { 56.dp.toPx() }))
-                val tipY = (y - with(density) { 36.dp.toPx() }).coerceAtLeast(0f)
-                Box(
-                    Modifier
-                        .offset { IntOffset((tipX - 54.dp.toPx()).roundToInt(), tipY.roundToInt()) }
-                        .graphicsLayer {
-                            alpha = bubbleScale
-                            scaleX = 0.85f + 0.15f * bubbleScale
-                            scaleY = 0.85f + 0.15f * bubbleScale
-                        }
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(tipBg)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    val day = days[activeIndex]
-                    Text(
-                        text = strings.dailyDetailTrailing(day.fullLabel, day.minutes),
-                        color = tipFg,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        style = numericTextStyle(),
-                        maxLines = 1
+                    drawPath(
+                        path = linePath,
+                        color = accentText,
+                        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
-            } else if (peakIndex in days.indices && enterProgress > 0.65f) {
-                val px = pointX(peakIndex)
-                val py = pointY(days[peakIndex].minutes)
-                val labelAlpha = ((enterProgress - 0.65f) / 0.35f).coerceIn(0f, 1f)
-                val clampedX = px.coerceIn(with(density) { 28.dp.toPx() }, (widthPx - with(density) { 28.dp.toPx() }).coerceAtLeast(with(density) { 28.dp.toPx() }))
-                Text(
-                    text = strings.shortMinutes(days[peakIndex].minutes),
-                    color = accentText,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = numericTextStyle(),
-                    modifier = Modifier
-                        .offset { IntOffset((clampedX - 20.dp.toPx()).roundToInt(), (py - 22.dp.toPx()).coerceAtLeast(0f).roundToInt()) }
-                        .graphicsLayer { alpha = labelAlpha }
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(16.dp)) {
-            val widthPx = with(density) { maxWidth.toPx() }
-            days.forEachIndexed { idx, day ->
-                if (day.label.isNotBlank()) {
-                    val x = if (days.size <= 1) widthPx / 2f else idx.toFloat() / (days.size - 1) * widthPx
-                    val offsetPx = (x - with(density) { 12.dp.toPx() }).coerceIn(0f, (widthPx - with(density) { 24.dp.toPx() }).coerceAtLeast(0f))
-                    Text(
-                        text = day.label,
-                        color = DesktopColors.TextTertiary,
-                        fontSize = 11.sp,
-                        style = numericTextStyle(),
-                        modifier = Modifier.offset { IntOffset(offsetPx.roundToInt(), 0) }
+                if (activeIndex in points.indices && bubbleScale > 0.01f) {
+                    val p = points[activeIndex]
+                    drawLine(
+                        color = guideColor,
+                        start = Offset(p.x, 0f),
+                        end = Offset(p.x, size.height),
+                        strokeWidth = 1.dp.toPx()
                     )
+                    drawCircle(
+                        color = accent.copy(alpha = 0.28f),
+                        radius = 9.dp.toPx() * bubbleScale,
+                        center = p
+                    )
+                    drawCircle(
+                        color = dotRing,
+                        radius = 5.dp.toPx() * bubbleScale,
+                        center = p
+                    )
+                    drawCircle(
+                        color = accent,
+                        radius = 3.2.dp.toPx() * bubbleScale,
+                        center = p
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Layout(
+                content = {
+                    labeledEntries.forEach { (idx, label) ->
+                        val active = activeIndex == idx
+                        Text(
+                            text = label,
+                            color = if (active) DesktopColors.TextPrimary else DesktopColors.TextTertiary,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            style = numericTextStyle(),
+                            maxLines = 1
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { measurables, constraints ->
+                val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+                val placeables = measurables.map { it.measure(childConstraints) }
+                val rowHeight = placeables.maxOfOrNull { it.height } ?: 0
+                val containerWidth = constraints.maxWidth.toFloat()
+                layout(constraints.maxWidth, rowHeight) {
+                    placeables.forEachIndexed { idx, placeable ->
+                        val dataIndex = labeledEntries.getOrNull(idx)?.first ?: return@forEachIndexed
+                        val anchorX = chartPointX(dataIndex, days.size, containerWidth, horizontalInsetPx)
+                        val x = clampFloatingLabelX(
+                            anchorX = anchorX,
+                            labelWidthPx = placeable.width.toFloat(),
+                            containerWidthPx = containerWidth
+                        )
+                        placeable.placeRelative(x.roundToInt(), 0)
+                    }
                 }
             }
         }

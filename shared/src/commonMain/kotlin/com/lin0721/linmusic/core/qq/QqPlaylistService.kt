@@ -54,7 +54,9 @@ data class QqPlaylistDetailDto(
     val creator: UnifiedCreator? = null,
     val tracks: List<UnifiedTrack> = emptyList(),
     val songTypesByMid: Map<String, Int> = emptyMap(),
-    val isPrivate: Boolean = false
+    val isPrivate: Boolean = false,
+    // 服务端原始条数，翻页偏移按它推进，避免过滤无效曲目后重复或漏歌
+    val rawCount: Int = tracks.size
 )
 
 data class QqFavPlaylistsPageDto(
@@ -608,7 +610,8 @@ open class QqPlaylistService(
             creator = creator,
             tracks = tracks,
             songTypesByMid = songTypes,
-            isPrivate = dirInfo?.qqSafeInt("dir_show") == DIR_SHOW_PRIVATE
+            isPrivate = dirInfo?.qqSafeInt("dir_show") == DIR_SHOW_PRIVATE,
+            rawCount = rawSongs.size
         )
     }
 

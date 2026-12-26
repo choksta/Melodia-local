@@ -643,6 +643,20 @@ object EnStrings : MelodiaStrings {
         override val widgetDailyEmpty = "No Daily Picks available"
         override val widgetActionTimeout = "Request timed out. Please try again."
         override val widgetHeartModeFailed = "Failed to start Heartbeat Mode"
+        override val widgetRecognitionLabel = "Identify"
+        override val widgetRecognitionDescription = "Identify playing audio or via microphone"
+        override val widgetRecognitionIdleSubtitle = "Identify what is playing nearby"
+        override val widgetRecognitionTapCapture = "Tap to listen"
+        override val widgetRecognitionListening = "Listening…"
+        override val widgetRecognitionListeningStatus = "Listening"
+        override val widgetRecognitionListeningDetail = "Listening to device audio…"
+        override val widgetRecognitionCapturing = "Capturing"
+        override val widgetRecognitionStop = "Stop"
+        override val widgetRecognitionCaptureBtn = "Device Audio"
+        override val widgetRecognitionCaptureShort = "Audio"
+        override val widgetRecognitionMicBtn = "Mic"
+        override val widgetRecognitionFoundLabel = "Match Found"
+        override val widgetRecognitionSongNotFound = "Recognized track not found"
 
         override val recognitionTileLabel = "Identify"
         override val recognitionProgressChannelName = "Song Recognition Progress"
@@ -706,5 +720,6 @@ object EnStrings : MelodiaStrings {
         override fun lanLinkConnectedText(peerName: String) = "Connected to $peerName"
 
         override fun widgetHeartModeStarted(songName: String) = "Heartbeat Mode started from \"$songName\""
+        override fun widgetRecognitionLast(songText: String) = "Last: $songText"
     }
 }

@@ -17,6 +17,7 @@ import com.lin0721.linmusic.feature.podcast.data.PodcastProgressPreferences
 import com.lin0721.linmusic.feature.podcast.data.PodcastRepository
 import com.lin0721.linmusic.feature.podcast.data.PodcastSeenPreferences
 import com.lin0721.linmusic.feature.podcast.data.RADIO_PROGRAM_PAGE_SIZE
+import com.lin0721.linmusic.feature.podcast.domain.PodcastPage
 import com.lin0721.linmusic.feature.podcast.domain.PodcastProgram
 import com.lin0721.linmusic.feature.podcast.domain.PodcastProgressEntry
 import com.lin0721.linmusic.feature.podcast.domain.playPodcastPrograms
@@ -102,7 +103,7 @@ class RadioDetailViewModel(
                 val detailDeferred = async { podcastRepository.getRadioDetail(radioId).first() }
                 val programsDeferred = async {
                     runCatching { podcastRepository.getRadioPrograms(radioId).first() }
-                        .getOrDefault(Result.success(emptyList()))
+                        .getOrDefault(Result.success(PodcastPage(emptyList(), false)))
                 }
 
                 val detailResult = detailDeferred.await()
@@ -116,11 +117,13 @@ class RadioDetailViewModel(
                     return@launch
                 }
 
-                val programs = programsDeferred.await().getOrDefault(emptyList())
+                val firstPage = programsDeferred.await().getOrDefault(PodcastPage(emptyList(), false))
+                val programs = firstPage.items
                 _uiState.value = RadioDetailUiState.Success(
                     detail = detail,
                     programs = programs,
-                    hasMore = programs.size >= PAGE_SIZE,
+                    hasMore = firstPage.hasMore,
+                    nextOffset = PAGE_SIZE,
                     progress = progress,
                     defaultDownloadQuality = defaultDownloadQuality,
                     askDownloadQuality = askDownloadQuality
@@ -143,7 +146,7 @@ class RadioDetailViewModel(
             val result = runCatching {
                 podcastRepository.getRadioPrograms(
                     radioId = currentRadioId,
-                    offset = current.programs.size,
+                    offset = current.nextOffset,
                     asc = current.sortAscending
                 ).first()
             }.getOrElse { Result.failure(it) }
@@ -159,11 +162,11 @@ class RadioDetailViewModel(
                     loadMoreError = result.exceptionOrNull()?.toUserMessage(resourceProvider)
                         ?: resourceProvider.getString(AppString.ErrorBizDefault)
                 )
-                more.isEmpty() -> latest.copy(isLoadingMore = false, hasMore = false)
                 else -> latest.copy(
-                    programs = latest.programs + more,
+                    programs = latest.programs + more.items,
                     isLoadingMore = false,
-                    hasMore = more.size >= PAGE_SIZE
+                    hasMore = more.hasMore,
+                    nextOffset = current.nextOffset + PAGE_SIZE
                 )
             }
         }
@@ -183,8 +186,9 @@ class RadioDetailViewModel(
                 if (state !is RadioDetailUiState.Success || state.sortAscending != ascending) return@update state
                 when (section) {
                     is PodcastSection.Success -> state.copy(
-                        programs = section.data,
-                        hasMore = section.data.size >= PAGE_SIZE,
+                        programs = section.data.items,
+                        hasMore = section.data.hasMore,
+                        nextOffset = PAGE_SIZE,
                         loadMoreError = null,
                         isReloadingPrograms = false
                     )
@@ -314,6 +318,7 @@ class RadioDetailViewModel(
         viewModelScope.launch {
             var accumulated = current.programs
             var hasMore = current.hasMore
+            var nextOffset = current.nextOffset
             var fetchFailed = false
 
             while (accumulated.size < targetCount && hasMore) {
@@ -324,7 +329,7 @@ class RadioDetailViewModel(
                 val result = runCatching {
                     podcastRepository.getRadioPrograms(
                         radioId = snapshotRadioId,
-                        offset = accumulated.size,
+                        offset = nextOffset,
                         asc = snapshotAscending
                     ).first()
                 }.getOrElse { Result.failure(it) }
@@ -334,12 +339,9 @@ class RadioDetailViewModel(
                     fetchFailed = true
                     break
                 }
-                if (page.isEmpty()) {
-                    hasMore = false
-                    break
-                }
-                accumulated = accumulated + page
-                hasMore = page.size >= PAGE_SIZE
+                accumulated = accumulated + page.items
+                hasMore = page.hasMore
+                nextOffset += PAGE_SIZE
             }
 
             val latest = _uiState.value as? RadioDetailUiState.Success ?: return@launch
@@ -348,6 +350,7 @@ class RadioDetailViewModel(
             _uiState.value = latest.copy(
                 programs = accumulated,
                 hasMore = hasMore,
+                nextOffset = nextOffset,
                 isLoadingRange = false,
                 loadMoreError = null
             )

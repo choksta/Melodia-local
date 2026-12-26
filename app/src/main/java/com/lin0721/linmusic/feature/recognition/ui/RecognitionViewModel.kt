@@ -54,6 +54,17 @@ class RecognitionViewModel(
 
     val pendingOpenResult: StateFlow<Boolean> = playbackState.pendingOpenResult
 
+    val pendingStartMicrophone: StateFlow<Boolean> = playbackState.pendingStartMicrophone
+
+    fun consumeStartMicrophone(): Boolean = playbackState.consumeStartMicrophone()
+
+    fun warmUpEngine() {
+        viewModelScope.launch {
+            runCatching { engine.warmUp() }
+                .onFailure { AppLogger.w(TAG, "指纹引擎预热失败，首次识别时重试", it) }
+        }
+    }
+
     val history: StateFlow<List<RecognitionHistoryEntry>> = historyPreferences.history
         .onEach { entries -> songQualityCache?.prefetchIds(entries.map { it.songId }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -72,10 +83,7 @@ class RecognitionViewModel(
 
     // 从通知进入或后台内录仍在进行时，直接展示内录状态，否则弹出方式选择
     fun onOpened() {
-        viewModelScope.launch {
-            runCatching { engine.warmUp() }
-                .onFailure { AppLogger.w(TAG, "指纹引擎预热失败，首次识别时重试", it) }
-        }
+        warmUpEngine()
         if (playbackState.consumeOpenResult() || playbackState.isRunning) {
             showPlaybackState()
             return

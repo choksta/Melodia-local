@@ -194,6 +194,35 @@ class HomeSectionsTest {
     }
 
     @Test
+    fun `网易首页最近播放按时间混排歌单与专辑`() = runTest(scheduler) {
+        val recentRepo = object : SimpleRecentRepo() {
+            override fun getRecentPlaylists() = flowOf(
+                Result.success(
+                    listOf(
+                        RecentPlaylist(1L, "新歌单", "", "", 3000L, ""),
+                        RecentPlaylist(2L, "旧歌单", "", "", 1000L, "")
+                    )
+                )
+            )
+            override fun getRecentAlbums() = flowOf(
+                Result.success(listOf(RecentAlbum(1L, "专辑", "https://p/a.jpg", "歌手", 2000L, "")))
+            )
+        }
+        val vm = buildHomeViewModel(
+            UserPreferences(InMemoryPreferencesStore()),
+            SettingsPreferences(InMemoryPreferencesStore()),
+            PlaybackPreferences(InMemoryPreferencesStore()),
+            RecordingPlaybackController(),
+            recentRepository = recentRepo
+        )
+        scheduler.advanceUntilIdle()
+
+        val cards = vm.sections.value.filterIsInstance<HomeSection.Quick>().single().items
+        assertEquals(listOf("新歌单", "专辑", "旧歌单"), cards.map { it.title })
+        assertEquals(HomeCardTarget.PlaylistEntity("1", "专辑", isAlbum = true), vm.openTargetOf(cards[1]))
+    }
+
+    @Test
     fun `网易货架歌曲卡片映射和播放时保留歌手名到队列`() = runTest(scheduler) {
         val prefs = UserPreferences(InMemoryPreferencesStore())
         val settings = SettingsPreferences(InMemoryPreferencesStore())

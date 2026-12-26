@@ -21,23 +21,15 @@ class QqPlatformAlbumRepository(
             emit(Result.failure(it))
             return@flow
         }
-        val firstPage = albumService.getAlbumSongs(albumId.rawId, offset = 0, limit = QQ_ALBUM_PAGE_SIZE).getOrElse {
+        val songs = fetchAllAlbumTracks("QqPlatformAlbumRepository", QQ_ALBUM_PAGE_SIZE) { pageIndex ->
+            albumService.getAlbumSongs(
+                albumId.rawId,
+                offset = pageIndex * QQ_ALBUM_PAGE_SIZE,
+                limit = QQ_ALBUM_PAGE_SIZE
+            ).map { AlbumTrackPage(it.songs, it.totalCount) }
+        }.getOrElse {
             emit(Result.failure(it))
             return@flow
-        }
-        val songs = firstPage.songs.toMutableList()
-        var fetched = firstPage.songs.size
-        var page = 1
-        while (fetched < firstPage.totalCount && page < QQ_ALBUM_MAX_PAGES) {
-            val next = albumService.getAlbumSongs(
-                albumId.rawId,
-                offset = page * QQ_ALBUM_PAGE_SIZE,
-                limit = QQ_ALBUM_PAGE_SIZE
-            ).getOrNull()?.songs.orEmpty()
-            if (next.isEmpty()) break
-            songs += next
-            fetched += next.size
-            page++
         }
         val canonicalId = detail.mid.ifBlank { albumId.rawId }
         emit(
@@ -49,8 +41,8 @@ class QqPlatformAlbumRepository(
                     description = detail.description,
                     publishTimeMs = detail.publishTimeMs,
                     artists = detail.artists,
-                    tracks = songs,
-                    trackCount = firstPage.totalCount.takeIf { it > 0 } ?: songs.size,
+                    tracks = songs.tracks,
+                    trackCount = songs.totalCount,
                     language = detail.language
                 )
             )
@@ -76,4 +68,3 @@ class QqPlatformAlbumRepository(
 }
 
 private const val QQ_ALBUM_PAGE_SIZE = 50
-private const val QQ_ALBUM_MAX_PAGES = 20

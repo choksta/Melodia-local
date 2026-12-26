@@ -51,12 +51,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -228,6 +230,10 @@ fun RadioDetailScreen(
                     if (state.isReloadingPrograms) {
                         item(key = "reloading") { SectionLoading() }
                     } else {
+                        val serialDigits = maxOf(
+                            state.detail.programCount,
+                            state.programs.maxOfOrNull { it.serialNum } ?: 0
+                        ).toString().length
                         itemsIndexed(
                             items = state.programs,
                             key = { index, program -> "${program.id}_$index" }
@@ -238,6 +244,7 @@ fun RadioDetailScreen(
                                 selection.anchorId != program.songId
                             RadioProgramRow(
                                 program = program,
+                                serialDigits = serialDigits,
                                 progress = state.progress[program.songId],
                                 downloadRecord = recordsById[program.songId],
                                 selectionActive = selection.active,
@@ -646,6 +653,7 @@ private fun RadioDetailHeader(
 @Composable
 private fun RadioProgramRow(
     program: PodcastProgram,
+    serialDigits: Int,
     progress: PodcastProgressEntry?,
     downloadRecord: DownloadRecord?,
     selectionActive: Boolean,
@@ -690,13 +698,17 @@ private fun RadioProgramRow(
                     .size(20.dp)
             )
         } else {
+            // 按 sp 换算，系统字号放大时期号列跟着变宽
+            val serialWidth = with(LocalDensity.current) { max(26.dp, (serialDigits * 9 + 8).sp.toDp()) }
             Text(
                 text = program.serialNum.takeIf { it > 0 }?.toString().orEmpty(),
                 color = MelodiaColors.TextSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.size(width = 26.dp, height = 20.dp)
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(serialWidth)
             )
         }
         SubcomposeAsyncImage(

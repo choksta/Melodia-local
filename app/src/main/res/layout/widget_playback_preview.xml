@@ -20,6 +20,7 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="10dp"
+        android:layout_marginEnd="4dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -31,6 +32,7 @@
             android:textColor="@color/widget_foreground"
             android:textSize="14sp"
             android:textStyle="bold" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -41,27 +43,29 @@
     </LinearLayout>
 
     <ImageView
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
         android:importantForAccessibility="no"
-        android:padding="8dp"
+        android:padding="6dp"
         android:src="@drawable/ic_media_previous"
         android:tint="@color/widget_foreground" />
 
     <ImageView
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
         android:background="@drawable/widget_preview_button"
         android:importantForAccessibility="no"
-        android:padding="8dp"
+        android:padding="9dp"
         android:src="@drawable/ic_media_play"
-        android:tint="@color/widget_preview_start" />
+        android:tint="@color/widget_preview_end" />
 
     <ImageView
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
         android:importantForAccessibility="no"
-        android:padding="8dp"
+        android:padding="6dp"
         android:src="@drawable/ic_media_next"
         android:tint="@color/widget_foreground" />
 </LinearLayout>

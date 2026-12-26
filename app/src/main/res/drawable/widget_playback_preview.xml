@@ -17,6 +17,19 @@
                 android:type="linear" />
         </aapt:attr>
     </path>
+    <!-- 右侧柔和封面水印渐隐占位 -->
+    <path android:pathData="M160 0h136a24 24 0 0 1 24 24v28a24 24 0 0 1 -24 24h-136z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endColor="#29FFFFFF"
+                android:endX="320"
+                android:endY="38"
+                android:startColor="#00FFFFFF"
+                android:startX="160"
+                android:startY="38"
+                android:type="linear" />
+        </aapt:attr>
+    </path>
     <path
         android:fillColor="@color/widget_foreground_chip"
         android:pathData="M22 14h32a8 8 0 0 1 8 8v32a8 8 0 0 1 -8 8h-32a8 8 0 0 1 -8 -8v-32a8 8 0 0 1 8 -8z" />
@@ -28,14 +41,14 @@
         android:pathData="M78.0 44h52.0a4.0 4.0 0 0 1 4.0 4.0v0.0a4.0 4.0 0 0 1 -4.0 4.0h-52.0a4.0 4.0 0 0 1 -4.0 -4.0v-0.0a4.0 4.0 0 0 1 4.0 -4.0z" />
     <path
         android:fillColor="@color/widget_foreground"
-        android:pathData="M202 31v14l-10 -7zM189 31h3v14h-3z" />
+        android:pathData="M206 32v12l-9 -6zM194 32h2.5v12h-2.5z" />
     <path
         android:fillColor="@color/widget_foreground"
-        android:pathData="M220 38a16 16 0 1 0 32 0a16 16 0 1 0 -32 0z" />
+        android:pathData="M219 38a17 17 0 1 0 34 0a17 17 0 1 0 -34 0z" />
     <path
-        android:fillColor="@color/widget_preview_start"
-        android:pathData="M232 31l11 7l-11 7z" />
+        android:fillColor="@color/widget_preview_end"
+        android:pathData="M232 32l10 6l-10 6z" />
     <path
         android:fillColor="@color/widget_foreground"
-        android:pathData="M272 31v14l10 -7zM282 31h3v14h-3z" />
+        android:pathData="M268 32v12l9 -6zM277.5 32h2.5v12h-2.5z" />
 </vector>

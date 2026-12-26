@@ -183,7 +183,8 @@ class KugouPlaylistService(
             listVer = dataObj?.long("list_ver") ?: 0L,
             tracks = tracks,
             totalCount = totalCount,
-            hasMore = hasMore
+            hasMore = hasMore,
+            rawCount = rawItems.size
         )
     }
 
@@ -244,7 +245,8 @@ class KugouPlaylistService(
             listVer = listVer,
             tracks = tracks,
             totalCount = totalCount,
-            hasMore = hasMore
+            hasMore = hasMore,
+            rawCount = rawItems.size
         )
     }
 

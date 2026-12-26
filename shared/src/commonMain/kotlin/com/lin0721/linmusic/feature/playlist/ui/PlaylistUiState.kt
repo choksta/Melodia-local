@@ -4,6 +4,7 @@ import com.lin0721.linmusic.core.model.PlaylistDetail
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserPlaylist
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.userplaylist.UserPlaylist
 import com.lin0721.linmusic.feature.home.data.DailySong
@@ -30,9 +31,18 @@ sealed interface PlaylistUiState {
         val listVer: Long = 0L,
         val isKugouDiscover: Boolean = false,
         val overlayLikedHeart: Boolean = false,
-        val trackIdByLegacyId: Map<Long, TrackId> = emptyMap()
+        val trackIdByLegacyId: Map<Long, TrackId> = emptyMap(),
+        val platformNextPageCursor: String? = null
     ) : PlaylistUiState {
-        val hasMoreTracks: Boolean get() = pendingTrackIds.isNotEmpty()
+        val hasMoreTracks: Boolean get() = pendingTrackIds.isNotEmpty() || platformNextPageCursor != null
+        // 平台歌单的 trackIds 只含已加载曲目，总数以服务端返回为准
+        val totalTrackCount: Int
+            get() = when {
+                platform.usesPlatformRepository && playlist.trackCount > 0 -> playlist.trackCount
+                playlist.trackIds.isNotEmpty() -> playlist.trackIds.size
+                playlist.trackCount > 0 -> playlist.trackCount
+                else -> playlist.tracks.size
+            }
         val isReadOnlyKugou: Boolean get() = isKugouDiscover
     }
     data class Error(val message: String) : PlaylistUiState

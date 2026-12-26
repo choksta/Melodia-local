@@ -35,6 +35,7 @@ internal object WidgetColors {
     val Faint = Color.White.copy(alpha = 0.5f)
     val Track = Color.White.copy(alpha = 0.25f)
     val Chip = Color.White.copy(alpha = 0.18f)
+    val Divider = Color.White.copy(alpha = 0.16f)
 }
 
 // 浅色封面按播放页的中调明度压制，保证白字可读

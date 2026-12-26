@@ -107,6 +107,7 @@ internal object ZhCnDesktopStrings : DesktopStrings {
     override val hotkeyVolumeDown = "音量减"
     override val hotkeyToggleDesktopLyric = "桌面歌词开关"
     override val hotkeyToggleDesktopLyricLock = "锁定/解锁桌面歌词"
+    override val hotkeyToggleMainWindow = "显示/隐藏主窗口"
     override val hotkeyOccupiedSubtitle = "已被其他程序占用，未生效"
     override val hotkeyPromptPressKeys = "请按下组合键…"
     override val hotkeyUnset = "未设置"

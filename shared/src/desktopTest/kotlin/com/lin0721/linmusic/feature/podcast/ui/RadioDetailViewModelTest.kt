@@ -9,6 +9,7 @@ import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.feature.podcast.data.PodcastProgressPreferences
 import com.lin0721.linmusic.feature.podcast.data.PodcastSeenPreferences
 import com.lin0721.linmusic.feature.podcast.data.RADIO_PROGRAM_PAGE_SIZE
+import com.lin0721.linmusic.feature.podcast.domain.PodcastPage
 import com.lin0721.linmusic.feature.podcast.domain.PodcastProgram
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -204,6 +205,62 @@ class RadioDetailViewModelTest {
 
         assertEquals(false, vm.success().hasMore)
         assertNull(vm.success().loadMoreError)
+    }
+
+    // 模拟服务端 total 期节目，invalid 中的期数会被过滤
+    private fun pagesWithInvalid(total: Int, invalid: Set<Int>) {
+        repository.radioProgramPages = { _, offset, _ ->
+            val end = minOf(offset + PAGE, total)
+            val items = (offset until end).filterNot { it in invalid }.map { testProgram(it.toLong() + 1) }
+            Result.success(PodcastPage(items, end < total))
+        }
+    }
+
+    @Test
+    fun `页内有无效节目时继续翻页且不重复不遗漏`() {
+        val total = PAGE * 2 + 20
+        val invalid = setOf(5, PAGE + 3)
+        pagesWithInvalid(total, invalid)
+        val vm = viewModel()
+        vm.load(7)
+
+        vm.loadMore()
+        vm.loadMore()
+
+        assertEquals(
+            (0 until total).filterNot { it in invalid }.map { it.toLong() + 1 },
+            vm.success().programs.map { it.id }
+        )
+        assertEquals(false, vm.success().hasMore)
+    }
+
+    @Test
+    fun `整页都是无效节目时不视为到底`() {
+        val total = PAGE * 2 + 20
+        pagesWithInvalid(total, (PAGE until PAGE * 2).toSet())
+        val vm = viewModel()
+        vm.load(7)
+
+        vm.loadMore()
+        assertTrue(vm.success().hasMore)
+
+        vm.loadMore()
+        assertEquals(PAGE + 20, vm.success().programs.size)
+    }
+
+    @Test
+    fun `区间多选补页时跳过无效节目不重复`() {
+        val total = PAGE * 3
+        repository.radioDetail = { Result.success(testRadioDetail(7).copy(programCount = total)) }
+        pagesWithInvalid(total, setOf(5))
+        val vm = viewModel()
+        vm.load(7)
+
+        vm.selectEpisodeRange(1, PAGE + 50)
+
+        val ids = vm.success().programs.map { it.id }
+        assertEquals(ids.distinct(), ids)
+        assertEquals(PAGE + 50, vm.selection.value.selectedIds.size)
     }
 
     @Test

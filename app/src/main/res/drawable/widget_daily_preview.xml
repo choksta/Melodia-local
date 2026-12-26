@@ -1,53 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="320dp"
     android:height="150dp"
     android:viewportWidth="320"
     android:viewportHeight="150">
-    <path android:pathData="M24 0h272a24 24 0 0 1 24 24v102a24 24 0 0 1 -24 24h-272a24 24 0 0 1 -24 -24v-102a24 24 0 0 1 24 -24z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endColor="@color/widget_preview_end"
-                android:endX="320"
-                android:endY="150"
-                android:startColor="@color/widget_preview_start"
-                android:startX="0"
-                android:startY="0"
-                android:type="linear" />
-        </aapt:attr>
-    </path>
+    <!-- 随系统深浅色切换卡片底 -->
     <path
-        android:fillColor="@color/widget_foreground_chip"
-        android:pathData="M18 14h22a4 4 0 0 1 4 4v22a4 4 0 0 1 -4 4h-22a4 4 0 0 1 -4 -4v-22a4 4 0 0 1 4 -4z" />
+        android:fillColor="@color/widget_daily_surface"
+        android:pathData="M24 0h272a24 24 0 0 1 24 24v102a24 24 0 0 1 -24 24h-272a24 24 0 0 1 -24 -24v-102a24 24 0 0 1 24 -24z"
+        android:strokeColor="@color/widget_daily_border"
+        android:strokeWidth="1" />
+    <!-- 顶部红字日签与标签 -->
     <path
-        android:fillColor="@color/widget_foreground_chip"
-        android:pathData="M50 14h22a4 4 0 0 1 4 4v22a4 4 0 0 1 -4 4h-22a4 4 0 0 1 -4 -4v-22a4 4 0 0 1 4 -4z" />
+        android:fillColor="@color/widget_daily_accent"
+        android:pathData="M22 16h44a5 5 0 0 1 5 5v0a5 5 0 0 1 -5 5h-44a5 5 0 0 1 -5 -5v0a5 5 0 0 1 5 -5z" />
     <path
-        android:fillColor="@color/widget_foreground_chip"
-        android:pathData="M18 46h22a4 4 0 0 1 4 4v22a4 4 0 0 1 -4 4h-22a4 4 0 0 1 -4 -4v-22a4 4 0 0 1 4 -4z" />
+        android:fillColor="@color/widget_daily_text_secondary"
+        android:pathData="M248 17h48a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-48a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
+    <!-- 四宫格拼图 -->
     <path
-        android:fillColor="@color/widget_foreground_chip"
-        android:pathData="M50 46h22a4 4 0 0 1 4 4v22a4 4 0 0 1 -4 4h-22a4 4 0 0 1 -4 -4v-22a4 4 0 0 1 4 -4z" />
+        android:fillColor="@color/widget_daily_chip"
+        android:pathData="M22 40h18a4 4 0 0 1 4 4v18a4 4 0 0 1 -4 4h-18a4 4 0 0 1 -4 -4v-18a4 4 0 0 1 4 -4z" />
     <path
-        android:fillColor="@color/widget_foreground"
-        android:pathData="M94.5 18h181.0a4.5 4.5 0 0 1 4.5 4.5v0.0a4.5 4.5 0 0 1 -4.5 4.5h-181.0a4.5 4.5 0 0 1 -4.5 -4.5v-0.0a4.5 4.5 0 0 1 4.5 -4.5z" />
+        android:fillColor="@color/widget_daily_chip"
+        android:pathData="M50 40h18a4 4 0 0 1 4 4v18a4 4 0 0 1 -4 4h-18a4 4 0 0 1 -4 -4v-18a4 4 0 0 1 4 -4z" />
     <path
-        android:fillColor="@color/widget_foreground"
-        android:pathData="M94.5 40h151.0a4.5 4.5 0 0 1 4.5 4.5v0.0a4.5 4.5 0 0 1 -4.5 4.5h-151.0a4.5 4.5 0 0 1 -4.5 -4.5v-0.0a4.5 4.5 0 0 1 4.5 -4.5z" />
+        android:fillColor="@color/widget_daily_chip"
+        android:pathData="M22 68h18a4 4 0 0 1 4 4v18a4 4 0 0 1 -4 4h-18a4 4 0 0 1 -4 -4v-18a4 4 0 0 1 4 -4z" />
     <path
-        android:fillColor="@color/widget_foreground"
-        android:pathData="M94.5 62h167.0a4.5 4.5 0 0 1 4.5 4.5v0.0a4.5 4.5 0 0 1 -4.5 4.5h-167.0a4.5 4.5 0 0 1 -4.5 -4.5v-0.0a4.5 4.5 0 0 1 4.5 -4.5z" />
+        android:fillColor="@color/widget_daily_chip"
+        android:pathData="M50 68h18a4 4 0 0 1 4 4v18a4 4 0 0 1 -4 4h-18a4 4 0 0 1 -4 -4v-18a4 4 0 0 1 4 -4z" />
+    <!-- 3 行曲目 -->
     <path
-        android:fillColor="@color/widget_foreground_chip"
-        android:pathData="M34 96h102a20 20 0 0 1 20 20v0a20 20 0 0 1 -20 20h-102a20 20 0 0 1 -20 -20v-0a20 20 0 0 1 20 -20z" />
+        android:fillColor="@color/widget_daily_text_primary"
+        android:pathData="M88 45h164a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-164a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
     <path
-        android:fillColor="@color/widget_foreground_chip"
-        android:pathData="M184 96h102a20 20 0 0 1 20 20v0a20 20 0 0 1 -20 20h-102a20 20 0 0 1 -20 -20v-0a20 20 0 0 1 20 -20z" />
+        android:fillColor="@color/widget_daily_text_primary"
+        android:pathData="M88 63h136a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-136a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
     <path
-        android:fillColor="@color/widget_foreground"
-        android:pathData="M60.0 112h50.0a4.0 4.0 0 0 1 4.0 4.0v0.0a4.0 4.0 0 0 1 -4.0 4.0h-50.0a4.0 4.0 0 0 1 -4.0 -4.0v-0.0a4.0 4.0 0 0 1 4.0 -4.0z" />
+        android:fillColor="@color/widget_daily_text_primary"
+        android:pathData="M88 81h152a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-152a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
+    <!-- 双胶囊按钮 -->
     <path
-        android:fillColor="@color/widget_foreground"
-        android:pathData="M210.0 112h50.0a4.0 4.0 0 0 1 4.0 4.0v0.0a4.0 4.0 0 0 1 -4.0 4.0h-50.0a4.0 4.0 0 0 1 -4.0 -4.0v-0.0a4.0 4.0 0 0 1 4.0 -4.0z" />
+        android:fillColor="@color/widget_daily_accent_soft"
+        android:pathData="M34 102h102a17 17 0 0 1 17 17v0a17 17 0 0 1 -17 17h-102a17 17 0 0 1 -17 -17v0a17 17 0 0 1 17 -17z" />
+    <path
+        android:fillColor="@color/widget_daily_accent"
+        android:pathData="M62 115h46a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-46a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
+    <path
+        android:fillColor="@color/widget_daily_chip"
+        android:pathData="M184 102h102a17 17 0 0 1 17 17v0a17 17 0 0 1 -17 17h-102a17 17 0 0 1 -17 -17v0a17 17 0 0 1 17 -17z" />
+    <path
+        android:fillColor="@color/widget_daily_text_primary"
+        android:pathData="M212 115h46a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-46a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
 </vector>

@@ -109,6 +109,7 @@ interface DesktopStrings {
     val hotkeyVolumeDown: String
     val hotkeyToggleDesktopLyric: String
     val hotkeyToggleDesktopLyricLock: String
+    val hotkeyToggleMainWindow: String
     val hotkeyOccupiedSubtitle: String
     val hotkeyPromptPressKeys: String
     val hotkeyUnset: String

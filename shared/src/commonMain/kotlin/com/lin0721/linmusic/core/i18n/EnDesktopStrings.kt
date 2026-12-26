@@ -107,6 +107,7 @@ internal object EnDesktopStrings : DesktopStrings {
     override val hotkeyVolumeDown = "Volume Down"
     override val hotkeyToggleDesktopLyric = "Toggle Desktop Lyrics"
     override val hotkeyToggleDesktopLyricLock = "Lock / Unlock Desktop Lyrics"
+    override val hotkeyToggleMainWindow = "Show / Hide Main Window"
     override val hotkeyOccupiedSubtitle = "In use by another app; inactive"
     override val hotkeyPromptPressKeys = "Press shortcut…"
     override val hotkeyUnset = "Not set"

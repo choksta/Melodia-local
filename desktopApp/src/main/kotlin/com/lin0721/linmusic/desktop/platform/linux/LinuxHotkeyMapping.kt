@@ -99,6 +99,7 @@ internal fun toPortalShortcutId(action: HotkeyAction): String = when (action) {
     HotkeyAction.VolumeDown -> "melodia-volume-down"
     HotkeyAction.ToggleDesktopLyric -> "melodia-toggle-desktop-lyric"
     HotkeyAction.ToggleDesktopLyricLock -> "melodia-toggle-desktop-lyric-lock"
+    HotkeyAction.ToggleMainWindow -> "melodia-toggle-main-window"
 }
 
 internal fun portalActionFromId(id: String): HotkeyAction? =

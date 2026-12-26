@@ -16,4 +16,9 @@
     <string name="widget_daily_description">NetEase Daily Picks and Heartbeat Mode</string>
     <string name="widget_daily_play">Play Daily</string>
     <string name="widget_daily_heart">Heartbeat</string>
+    <string name="widget_recognition_label">Identify</string>
+    <string name="widget_recognition_description">Identify playing audio or via microphone</string>
+    <string name="widget_recognition_subtitle">Identify what is playing nearby</string>
+    <string name="widget_recognition_capture">Device Audio</string>
+    <string name="widget_recognition_mic">Mic</string>
 </resources>

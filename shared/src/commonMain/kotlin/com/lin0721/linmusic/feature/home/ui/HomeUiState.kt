@@ -10,6 +10,7 @@ import com.lin0721.linmusic.core.player.LocalRecentPlaylist
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.home.data.PersonalizedPlaylist
 import com.lin0721.linmusic.feature.home.data.DailySong
+import com.lin0721.linmusic.feature.recent.domain.RecentAlbum
 import com.lin0721.linmusic.feature.recent.domain.RecentPlaylist
 import com.lin0721.linmusic.feature.home.domain.HomeShelf
 import com.lin0721.linmusic.feature.home.domain.ToplistInfo
@@ -45,6 +46,7 @@ data class HomeFeedData(
     val shelves: List<HomeShelf> = emptyList(),
     val recommendPlaylists: List<PersonalizedPlaylist> = emptyList(),
     val recentPlaylists: List<RecentPlaylist> = emptyList(),
+    val recentAlbums: List<RecentAlbum> = emptyList(),
     val dailySongs: List<DailySong> = emptyList(),
     val toplistItems: List<ToplistInfo> = emptyList(),
     // 翻页游标，null 表示服务端已无更多货架

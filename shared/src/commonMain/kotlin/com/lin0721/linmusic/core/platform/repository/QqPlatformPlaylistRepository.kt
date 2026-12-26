@@ -53,6 +53,19 @@ class QqPlatformPlaylistRepository(
     override fun loadMoreTracks(trackIds: List<TrackId>): Flow<Result<List<UnifiedTrack>>> =
         flowOf(Result.success(emptyList()))
 
+    override fun loadTrackPage(playlistId: PlaylistId, cursor: String): Flow<Result<PlaylistTrackPage>> = flow {
+        if (!isEnabled()) {
+            emit(Result.failure(IllegalStateException("QQ 音乐平台已关闭")))
+            return@flow
+        }
+        val target = parseQqPlaylistTarget(playlistId.rawId)
+        if (target is QqPlaylistTarget.Unknown) {
+            emit(Result.failure(IllegalArgumentException("无效 QQ 歌单 ID: ${playlistId.canonical}")))
+            return@flow
+        }
+        emit(loadTrackPageInternal(target, cursor))
+    }
+
     override fun loadAllTracks(detail: UnifiedPlaylist): Flow<Result<List<UnifiedTrack>>> = flow {
         if (!isEnabled()) {
             emit(Result.failure(IllegalStateException("QQ 音乐平台已关闭")))
@@ -63,40 +76,47 @@ class QqPlatformPlaylistRepository(
             emit(Result.failure(IllegalArgumentException("无效 QQ 歌单 ID: ${detail.id.canonical}")))
             return@flow
         }
-        val collected = ArrayList<UnifiedTrack>()
-        var offset = 0
-        var page = 0
-        while (page < MAX_TRACK_PAGES) {
-            val res = when (target) {
-                is QqPlaylistTarget.DirId -> if (target.dirId == QQ_LIKED_DIRID) {
-                    playlistService.getLikedPlaylist(offset = offset, limit = QQ_TRACK_PAGE_SIZE)
-                } else {
-                    playlistService.getPlaylistDetail(
-                        songlistId = 0L,
-                        dirId = target.dirId,
-                        offset = offset,
-                        limit = QQ_TRACK_PAGE_SIZE
-                    )
-                }
-                is QqPlaylistTarget.Tid -> playlistService.getPlaylistDetail(
-                    songlistId = target.tid,
-                    dirId = 0,
+        emit(
+            collectTracksByCursor(
+                initialCursor = formatOffsetCursor(0),
+                maxPages = MAX_TRACK_PAGES,
+                logTag = "QqPlatformPlaylistRepository"
+            ) { cursor -> loadTrackPageInternal(target, cursor) }
+        )
+    }
+
+    private suspend fun loadTrackPageInternal(
+        target: QqPlaylistTarget,
+        cursor: String
+    ): Result<PlaylistTrackPage> {
+        val offset = parseOffsetCursor(cursor)
+            ?: return Result.failure(IllegalArgumentException("无效 QQ 歌单分页游标: $cursor"))
+        val res = when (target) {
+            is QqPlaylistTarget.DirId -> if (target.dirId == QQ_LIKED_DIRID) {
+                playlistService.getLikedPlaylist(offset = offset, limit = QQ_TRACK_PAGE_SIZE)
+            } else {
+                playlistService.getPlaylistDetail(
+                    songlistId = 0L,
+                    dirId = target.dirId,
                     offset = offset,
                     limit = QQ_TRACK_PAGE_SIZE
                 )
-                is QqPlaylistTarget.Unknown -> break
             }
-            val pageData = res.getOrElse { err ->
-                emit(if (collected.isEmpty()) Result.failure(err) else Result.success(collected))
-                return@flow
-            }
-            if (pageData.tracks.isEmpty()) break
-            collected += pageData.tracks
-            offset += pageData.tracks.size
-            if (!pageData.hasMore || offset >= pageData.totalCount) break
-            page++
+            is QqPlaylistTarget.Tid -> playlistService.getPlaylistDetail(
+                songlistId = target.tid,
+                dirId = 0,
+                offset = offset,
+                limit = QQ_TRACK_PAGE_SIZE
+            )
+            is QqPlaylistTarget.Unknown -> return Result.failure(IllegalArgumentException("无效 QQ 歌单目标"))
         }
-        emit(Result.success(collected))
+        return res.map { pageData ->
+            PlaylistTrackPage(
+                tracks = pageData.tracks,
+                totalCount = pageData.totalCount,
+                nextPageCursor = pageData.nextCursorFrom(offset)
+            )
+        }
     }
 
     override fun createPlaylist(
@@ -320,14 +340,14 @@ class QqPlatformPlaylistRepository(
                 )
             }.getOrElse { return Result.failure(it) }
             totalCount = detail.totalCount
-            if (detail.tracks.isEmpty()) break
+            if (detail.rawCount <= 0) break
             detail.tracks.forEach { track ->
                 pendingMids.remove(track.id.rawId)
                 track.qqSongId?.takeIf { it > 0L }?.let { songIdsByMid[track.id.rawId] = it }
             }
             songTypesByMid.putAll(detail.songTypesByMid)
-            offset += detail.tracks.size
-            if (!detail.hasMore) break
+            offset += detail.rawCount
+            if (!detail.hasMore || (detail.totalCount > 0 && offset >= detail.totalCount)) break
             page++
         }
         return Result.success(SongMetadata(songIdsByMid, songTypesByMid, totalCount))
@@ -353,6 +373,13 @@ class QqPlatformPlaylistRepository(
         return Result.success(inputs)
     }
 
+    private fun QqPlaylistDetailDto.nextCursorFrom(offset: Int): String? {
+        if (rawCount <= 0) return null
+        val nextOffset = offset + rawCount
+        if (!hasMore || (totalCount > 0 && nextOffset >= totalCount)) return null
+        return formatOffsetCursor(nextOffset)
+    }
+
     private fun QqPlaylistDetailDto.toUnifiedPlaylist(requestedId: PlaylistId): UnifiedPlaylist =
         UnifiedPlaylist(
             id = if (tid > 0L) PlaylistId.of(MusicPlatform.QQ, tid.toString()) else requestedId,
@@ -365,11 +392,21 @@ class QqPlatformPlaylistRepository(
             trackCount = totalCount.takeIf { it > 0 } ?: tracks.size,
             trackIds = tracks.map { it.id },
             isPublic = !isPrivate,
-            hasCustomCover = coverUrl.isNotBlank()
+            hasCustomCover = coverUrl.isNotBlank(),
+            nextPageCursor = nextCursorFrom(offset = 0),
+            pagingInitialized = true
         )
 
     private companion object {
         private const val QQ_TRACK_PAGE_SIZE = 100
-        private const val MAX_TRACK_PAGES = 30
+        private const val MAX_TRACK_PAGES = 200
+        private const val OFFSET_CURSOR_PREFIX = "offset:"
+
+        private fun formatOffsetCursor(offset: Int): String = "$OFFSET_CURSOR_PREFIX$offset"
+
+        private fun parseOffsetCursor(cursor: String): Int? {
+            if (!cursor.startsWith(OFFSET_CURSOR_PREFIX)) return null
+            return cursor.removePrefix(OFFSET_CURSOR_PREFIX).toIntOrNull()?.takeIf { it >= 0 }
+        }
     }
 }

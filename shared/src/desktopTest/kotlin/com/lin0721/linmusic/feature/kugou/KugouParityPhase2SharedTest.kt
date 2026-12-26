@@ -905,12 +905,23 @@ class KugouParityPhase2SharedTest {
             name = "分页酷狗歌单",
             coverUrl = "https://kg/paged.jpg",
             tracks = listOf(plTrack1),
-            trackCount = 2
+            trackCount = 2,
+            nextPageCursor = "public:kpl_paged:2",
+            pagingInitialized = true
         )
         var loadAllCalled = 0
         val kugouPlaylistRepo = object : PlatformPlaylistRepository {
             override fun getPlaylistDetail(playlistId: PlaylistId) = flowOf(Result.success(pagedPlaylist))
             override fun loadMoreTracks(trackIds: List<TrackId>) = flowOf(Result.success(emptyList<UnifiedTrack>()))
+            override fun loadTrackPage(playlistId: PlaylistId, cursor: String) = flowOf(
+                Result.success(
+                    com.lin0721.linmusic.core.platform.repository.PlaylistTrackPage(
+                        tracks = listOf(plTrack2),
+                        totalCount = 2,
+                        nextPageCursor = null
+                    )
+                )
+            ).also { loadAllCalled++ }
             override fun loadAllTracks(detail: UnifiedPlaylist): kotlinx.coroutines.flow.Flow<Result<List<UnifiedTrack>>> {
                 loadAllCalled++
                 return flowOf(Result.success(listOf(plTrack1, plTrack2)))

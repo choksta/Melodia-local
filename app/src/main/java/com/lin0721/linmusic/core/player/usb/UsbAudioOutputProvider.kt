@@ -10,7 +10,7 @@ import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.audio.AudioOutputProvider
 import java.util.concurrent.CopyOnWriteArraySet
 
-private const val BUFFER_MS = 200
+private const val BUFFER_MS = 500
 
 // DAC 能原样播放的 PCM 走 USB 直出，其余（未开独占、未授权、采样率不支持等）交给系统输出
 @OptIn(UnstableApi::class)

@@ -205,7 +205,8 @@ class DesktopPreferences(private val dataStore: DataStore<Preferences>) {
     val hotkeys: Flow<Map<HotkeyAction, HotkeyCombo?>> = dataStore.data.map { prefs ->
         val saved = parseHotkeys(prefs[KEY_HOTKEYS].orEmpty())
         HotkeyAction.entries.associateWith { action ->
-            if (saved.containsKey(action)) saved[action] else HotkeyCombo.defaults[action]
+            // 新增动作的默认键可能已被用户配给其他动作
+            if (saved.containsKey(action)) saved[action] else HotkeyCombo.defaults[action]?.takeIf { it !in saved.values }
         }
     }.distinctUntilChanged()
 

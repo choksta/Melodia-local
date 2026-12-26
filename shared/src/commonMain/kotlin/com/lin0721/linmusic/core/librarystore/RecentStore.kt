@@ -139,7 +139,11 @@ class RecentStore(
                     content.playlists
                 }
                 val updatedAlbums = if (album != null) {
-                    (listOf(album) + content.albums.filterNot { it.id == album.id })
+                    // 播放来源不带歌手名，沿用已有记录
+                    val artistName = album.artistName.ifBlank {
+                        content.albums.firstOrNull { it.id == album.id }?.artistName.orEmpty()
+                    }
+                    (listOf(album.copy(artistName = artistName)) + content.albums.filterNot { it.id == album.id })
                         .take(MAX_RECENT_ITEMS)
                 } else {
                     content.albums

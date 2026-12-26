@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -65,10 +66,27 @@ public:
     bool highSpeed() const { return highSpeed_; }
 
 private:
+    struct DataTransfer {
+        UsbAudioStream* stream;
+        libusb_transfer* transfer;
+        // 本次携带的有效帧数，发送完成后计入进度
+        int64_t frames;
+    };
+
+    struct Diagnostics {
+        std::chrono::steady_clock::duration maxCallbackGap{};
+        int lateCallbacks = 0;
+        int starvations = 0;
+        int64_t starvedFrames = 0;
+        int packetErrors = 0;
+    };
+
     UsbAudioStream() = default;
 
     void eventLoop();
-    void fillAndSubmit(libusb_transfer* transfer);
+    void fillAndSubmit(DataTransfer& data);
+    void onDataCompleted(const DataTransfer& data);
+    void resetDiagnostics();
     void onFeedback(libusb_transfer* transfer);
     int framesForNextPacket();
     void stopTransfers();
@@ -105,9 +123,17 @@ private:
     std::atomic<int> inFlight_{0};
     std::atomic<int64_t> framesPlayed_{0};
 
-    std::vector<libusb_transfer*> dataTransfers_;
+    std::vector<std::unique_ptr<DataTransfer>> dataTransfers_;
     libusb_transfer* feedbackTransfer_ = nullptr;
     std::vector<uint8_t> feedbackBuffer_;
+
+    // 以下由 fillMutex_ 保护
+    Diagnostics diagnostics_;
+    std::chrono::steady_clock::time_point diagnosticsStart_;
+    std::chrono::steady_clock::time_point lastCallback_;
+    bool starving_ = false;
+    bool hasPlayedData_ = false;
+    std::mutex fillMutex_;
 
     std::thread eventThread_;
     std::atomic<bool> eventRunning_{false};

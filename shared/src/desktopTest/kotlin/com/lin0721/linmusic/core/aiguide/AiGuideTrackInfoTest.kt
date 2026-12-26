@@ -60,6 +60,20 @@ class AiGuideTrackInfoTest {
         AiGuidePrompt.build(track, lang, info).last().content
 
     @Test
+    fun promptPutsListeningCuesFirst() {
+        fun headings(lang: ResolvedLanguage) = AiGuidePrompt.build(track, lang).first().content.lines()
+            .filter { it.startsWith("## ") }
+        assertEquals(
+            listOf("## 聆听线索", "## 创作背景", "## 作曲家", "## 关于这个录音"),
+            headings(ResolvedLanguage.ZH_CN)
+        )
+        assertEquals(
+            listOf("## What to Listen For", "## Background", "## Composer", "## About This Recording"),
+            headings(ResolvedLanguage.EN)
+        )
+    }
+
+    @Test
     fun promptSkipsEmptyFields() {
         assertEquals("请为以下音乐作品撰写导听：\n曲名：Partita\n艺人：Bach\n专辑：Solo", userPrompt(AiGuideTrackInfo()))
     }

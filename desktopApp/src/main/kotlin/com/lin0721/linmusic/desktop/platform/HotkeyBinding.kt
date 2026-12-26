@@ -11,7 +11,8 @@ enum class HotkeyAction(private val labelProvider: () -> String) {
     VolumeUp({ AppI18n.current.desktop.hotkeyVolumeUp }),
     VolumeDown({ AppI18n.current.desktop.hotkeyVolumeDown }),
     ToggleDesktopLyric({ AppI18n.current.desktop.hotkeyToggleDesktopLyric }),
-    ToggleDesktopLyricLock({ AppI18n.current.desktop.hotkeyToggleDesktopLyricLock });
+    ToggleDesktopLyricLock({ AppI18n.current.desktop.hotkeyToggleDesktopLyricLock }),
+    ToggleMainWindow({ AppI18n.current.desktop.hotkeyToggleMainWindow });
     val label: String get() = labelProvider()
 
     fun localizedLabel(strings: DesktopStrings = AppI18n.current.desktop): String = when (this) {
@@ -22,6 +23,7 @@ enum class HotkeyAction(private val labelProvider: () -> String) {
         VolumeDown -> strings.hotkeyVolumeDown
         ToggleDesktopLyric -> strings.hotkeyToggleDesktopLyric
         ToggleDesktopLyricLock -> strings.hotkeyToggleDesktopLyricLock
+        ToggleMainWindow -> strings.hotkeyToggleMainWindow
     }
 }
 
@@ -81,7 +83,8 @@ data class HotkeyCombo(val modifiers: Int, val vk: Int) {
                 HotkeyAction.VolumeUp to HotkeyCombo(ctrlAlt, VK_UP),
                 HotkeyAction.VolumeDown to HotkeyCombo(ctrlAlt, VK_DOWN),
                 HotkeyAction.ToggleDesktopLyric to HotkeyCombo(ctrlAlt, 'L'.code),
-                HotkeyAction.ToggleDesktopLyricLock to HotkeyCombo(ctrlAlt, 'K'.code)
+                HotkeyAction.ToggleDesktopLyricLock to HotkeyCombo(ctrlAlt, 'K'.code),
+                HotkeyAction.ToggleMainWindow to HotkeyCombo(ctrlAlt, 'M'.code)
             )
         }
 

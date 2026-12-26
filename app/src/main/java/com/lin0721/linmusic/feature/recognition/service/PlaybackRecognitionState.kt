@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 
+const val ACTION_OPEN_RECOGNITION_PAGE = "com.lin0721.linmusic.action.OPEN_RECOGNITION_PAGE"
+const val ACTION_START_MIC_RECOGNITION = "com.lin0721.linmusic.action.START_MIC_RECOGNITION"
+
 // 后台内录会话的唯一状态源：服务写入，识别页订阅；保留最后一次结局供通知正文点开时展示
 class PlaybackRecognitionState {
 
@@ -19,6 +22,9 @@ class PlaybackRecognitionState {
 
     private val _pendingOpenPage = MutableStateFlow(false)
     val pendingOpenPage: StateFlow<Boolean> = _pendingOpenPage.asStateFlow()
+
+    private val _pendingStartMicrophone = MutableStateFlow(false)
+    val pendingStartMicrophone: StateFlow<Boolean> = _pendingStartMicrophone.asStateFlow()
 
     internal fun update(state: RecognitionUiState) {
         _state.value = state
@@ -36,4 +42,11 @@ class PlaybackRecognitionState {
     }
 
     fun consumeOpenPage(): Boolean = _pendingOpenPage.getAndUpdate { false }
+
+    fun requestStartMicrophone() {
+        _pendingStartMicrophone.value = true
+        _pendingOpenPage.value = true
+    }
+
+    fun consumeStartMicrophone(): Boolean = _pendingStartMicrophone.getAndUpdate { false }
 }

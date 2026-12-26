@@ -1671,7 +1671,7 @@ class LibraryViewModel(
     fun playLibraryItem(item: LibraryItem) {
         if (item.platform.usesPlatformRepository || item.entityId == PlatformSpecialIds.KUGOU_RECENT_PLAYLIST_ID) {
             viewModelScope.launch {
-                val (queueItems, source) = resolveKugouLibraryItemQueue(item) ?: return@launch
+                val (queueItems, source) = resolveKugouLibraryItemQueue(item, allowPartial = true) ?: return@launch
                 playerManager.playQueue(queueItems, 0, item.title, source)
             }
             return
@@ -1781,7 +1781,10 @@ class LibraryViewModel(
         }
     }
 
-    private suspend fun resolveKugouLibraryItemQueue(item: LibraryItem): Pair<List<QueueItem>, PlaySource?>? {
+    private suspend fun resolveKugouLibraryItemQueue(
+        item: LibraryItem,
+        allowPartial: Boolean = false
+    ): Pair<List<QueueItem>, PlaySource?>? {
         val targetPlatform = item.platform
         val enabled = platformEnablement.isEnabled(targetPlatform)
         if (!enabled) {
@@ -1814,8 +1817,12 @@ class LibraryViewModel(
                     _toastEvent.emit(it.toUserMessage(resourceProvider))
                     return null
                 }
-                val tracks = if (detail.trackIds.size > detail.tracks.size) {
-                    router.loadAllTracks(detail).first().getOrElse { detail.tracks }
+                val tracks = if (detail.nextPageCursor != null) {
+                    router.loadAllTracks(detail).first().getOrElse {
+                        _toastEvent.emit(it.toUserMessage(resourceProvider))
+                        if (!allowPartial) return null
+                        detail.tracks
+                    }
                 } else {
                     detail.tracks
                 }

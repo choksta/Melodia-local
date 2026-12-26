@@ -636,6 +636,20 @@ object ZhCnStrings : MelodiaStrings {
         override val widgetDailyEmpty = "每日推荐暂无歌曲"
         override val widgetActionTimeout = "操作超时，请稍后重试"
         override val widgetHeartModeFailed = "获取心动推荐失败"
+        override val widgetRecognitionLabel = "听歌识曲"
+        override val widgetRecognitionDescription = "快速内录或麦克风识曲"
+        override val widgetRecognitionIdleSubtitle = "一键识别正在播放的歌曲"
+        override val widgetRecognitionTapCapture = "点击内录"
+        override val widgetRecognitionListening = "识别中…"
+        override val widgetRecognitionListeningStatus = "正在识别"
+        override val widgetRecognitionListeningDetail = "正在聆听手机声音…"
+        override val widgetRecognitionCapturing = "内录中"
+        override val widgetRecognitionStop = "停止识别"
+        override val widgetRecognitionCaptureBtn = "内录识曲"
+        override val widgetRecognitionCaptureShort = "内录"
+        override val widgetRecognitionMicBtn = "麦克风"
+        override val widgetRecognitionFoundLabel = "识别成功"
+        override val widgetRecognitionSongNotFound = "未找到该识别曲目"
 
         override val recognitionTileLabel = "识曲"
         override val recognitionProgressChannelName = "识曲进度"
@@ -699,5 +713,6 @@ object ZhCnStrings : MelodiaStrings {
         override fun lanLinkConnectedText(peerName: String) = "已连接 $peerName"
 
         override fun widgetHeartModeStarted(songName: String) = "已从《$songName》开启心动模式"
+        override fun widgetRecognitionLast(songText: String) = "上次：$songText"
     }
 }

@@ -150,6 +150,44 @@ class HeaderInterceptorTest {
     }
 
     @Test
+    fun deviceIdCookieAttachedToWeapiAndEapiRequests() = runTest {
+        val userPrefs = UserPreferences(InMemoryPreferencesStore())
+        userPrefs.upsertAccount(StoredAccount(uid = 1L, nickname = "A", cookies = "MUSIC_U=active_cookie"))
+        val settings = SettingsPreferences(InMemoryPreferencesStore(), userPreferences = userPrefs)
+        val harness = CapturingClient(userPrefs, settings)
+        val expected = "deviceId=${NeteaseDeviceId.current()}"
+
+        listOf(
+            "https://music.163.com/weapi/artist/albums/6452" to "os=pc",
+            "https://music.163.com/eapi/song/enhance/player/url/v1" to "os=android",
+            "https://music.163.com/eapi/feedback/weblog" to "os=osx"
+        ).forEach { (url, os) ->
+            harness.execute(Request.Builder().url(url).build())
+            val cookies = harness.capturedRequest!!.header("Cookie").orEmpty().split("; ")
+            assertEquals(url, 1, cookies.count { it == expected })
+            assertTrue(url, os in cookies)
+            assertTrue(url, "MUSIC_U=active_cookie" in cookies)
+        }
+    }
+
+    @Test
+    fun deviceIdCookieSkippedForCleanLoginAndForeignHosts() = runTest {
+        val userPrefs = UserPreferences(InMemoryPreferencesStore())
+        val settings = SettingsPreferences(InMemoryPreferencesStore(), userPreferences = userPrefs)
+        val harness = CapturingClient(userPrefs, settings)
+
+        listOf(
+            Request.Builder().url("https://music.163.com/weapi/login/qrcode/unikey").build(),
+            Request.Builder().url("https://music.163.com/eapi/login/token")
+                .header(HeaderInterceptor.HEADER_NO_SESSION_COOKIE, "true").build(),
+            Request.Builder().url("https://example.com/api/test").build()
+        ).forEach { request ->
+            harness.execute(request)
+            assertFalse(harness.capturedRequest!!.header("Cookie").orEmpty().contains("deviceId="))
+        }
+    }
+
+    @Test
     fun realIpValidationAcceptsOnlyIpv4() {
         assertTrue(RealIpProvider.isValidIpv4(" 116.25.1.1 "))
         assertFalse(RealIpProvider.isValidIpv4("256.1.1.1"))

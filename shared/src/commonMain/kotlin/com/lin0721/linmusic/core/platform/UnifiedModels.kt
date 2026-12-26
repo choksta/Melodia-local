@@ -174,7 +174,10 @@ data class UnifiedPlaylist(
     val isAlbum: Boolean = false,
     val tags: List<String> = emptyList(),
     val listVer: Long = 0L,
-    val hasCustomCover: Boolean = false
+    val hasCustomCover: Boolean = false,
+    val nextPageCursor: String? = null,
+    // 区分未携带分页信息的旧缓存与已取完但含无效曲目的歌单
+    val pagingInitialized: Boolean = false
 ) {
     val platform: MusicPlatform
         get() = id.platform

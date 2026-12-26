@@ -39,7 +39,7 @@ data class QueueState(
     val playSource: PlaySource? = null
 )
 
-// 本地维护的最近播放歌单，服务端不会记录本客户端的歌单播放
+// 本地维护的最近播放歌单与专辑，服务端不会记录本客户端的歌单播放
 @Serializable
 data class LocalRecentPlaylist(
     val id: Long,
@@ -55,10 +55,14 @@ data class LocalRecentPlaylist(
         get() = rawId.trim().takeIf { it.isNotEmpty() } ?: id.toString()
 
     val dedupeKey: String
-        get() = if (accountKey.isNullOrBlank()) {
-            "${platform.key}:$effectiveRawId"
-        } else {
-            "$accountKey:${platform.key}:$effectiveRawId"
+        get() {
+            // 专辑与歌单的数字 id 可能相同
+            val typedId = if (kind == PlaySource.Kind.ALBUM) "album:$effectiveRawId" else effectiveRawId
+            return if (accountKey.isNullOrBlank()) {
+                "${platform.key}:$typedId"
+            } else {
+                "$accountKey:${platform.key}:$typedId"
+            }
         }
 }
 
@@ -103,7 +107,7 @@ class PlaybackPreferences(private val dataStore: DataStore<Preferences>) {
         private val KEY_RECENT_PLAYLISTS = stringPreferencesKey("local_recent_playlists")
         private val KEY_RECENT_FM_TRACKS = stringPreferencesKey("recent_fm_tracks")
         private val KEY_INTELLIGENCE_PREFERRED = booleanPreferencesKey("intelligence_preferred")
-        private const val MAX_LOCAL_RECENT_PLAYLISTS = 20
+        private const val MAX_LOCAL_RECENT_PLAYLISTS = 40
         private const val MAX_RECENT_FM_TRACKS = 3
         private val json = Json { ignoreUnknownKeys = true }
     }
@@ -116,7 +120,7 @@ class PlaybackPreferences(private val dataStore: DataStore<Preferences>) {
         decodeRecentFmTracks(prefs[KEY_RECENT_FM_TRACKS])
     }.distinctUntilChanged()
 
-    // 同一歌单只留最新一条，按播放时间倒序保留最近 20 个（兼容多平台 rawId 去重）
+    // 同一歌单或专辑只留最新一条，按播放时间倒序保留最近 40 个（兼容多平台 rawId 去重）
     suspend fun recordRecentPlaylist(item: LocalRecentPlaylist) {
         dataStore.edit { prefs ->
             val merged = (listOf(item) + decodeRecentPlaylists(prefs[KEY_RECENT_PLAYLISTS]))

@@ -737,7 +737,7 @@ private fun RecentGridContent(
             maxItemsInEachRow = columns
         ) {
             shown.forEach { card ->
-                key("${card.platform}_${card.entityId}") {
+                key("${card.platform}_${card.kind}_${card.entityId}") {
                     val neteaseId = if (card.platform == MusicPlatform.NETEASE) card.entityId.toLongOrNull() else null
                     val isSubscribed = neteaseId != null && neteaseId in subscribedPlaylistIds
                     val playCard: () -> Unit = { viewModel.playCard(card, section.items, AppI18n.current.explore.recent.title) }
@@ -789,6 +789,7 @@ private fun RecentTile(
     onHover: (Boolean) -> Unit = {}
 ) {
     val isFmHighlighted = false
+    val isAlbum = card.kind == HomeCardKind.ALBUM
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
 
@@ -866,7 +867,7 @@ private fun RecentTile(
                     viewModel.addCardToPlayNext(card)
                 })
                 if (neteaseId != null) {
-                    if (!isSubscribed) {
+                    if (!isAlbum && !isSubscribed) {
                         MenuItem(S.desktop.collectPlaylistAction, icon = MelodiaIcons.PlaylistAdd, onClick = {
                             contextMenuOffset = null
                             if (navigator.isLoggedIn) {
@@ -878,11 +879,11 @@ private fun RecentTile(
                     }
                     DownloadQualitySubMenu(
                         onDismissParent = { contextMenuOffset = null },
-                        onSelectQuality = { level -> viewModel.downloadCollection(neteaseId, isAlbum = false, level = level) }
+                        onSelectQuality = { level -> viewModel.downloadCollection(neteaseId, isAlbum = isAlbum, level = level) }
                     )
                     MenuItem(S.player.share.copyLinkChip, icon = MelodiaIcons.Link, onClick = {
                         contextMenuOffset = null
-                        val ok = copyTextToClipboard("https://music.163.com/playlist?id=$neteaseId")
+                        val ok = copyTextToClipboard("https://music.163.com/${if (isAlbum) "album" else "playlist"}?id=$neteaseId")
                         navigator.showMessage(if (ok) AppI18n.current.player.share.linkCopiedToast else AppI18n.current.desktop.copyFailedToast)
                     })
                 }

@@ -76,6 +76,7 @@ private val COVER_MAX_SIZE = 260.dp
 @Composable
 fun PlaylistContent(
     playlist: PlaylistDetail,
+    totalTrackCount: Int,
     currentTrackId: String?,
     isPlaying: Boolean,
     likedSongIds: Set<Long>,
@@ -312,6 +313,7 @@ fun PlaylistContent(
                     ) {
                         PlaylistHeaderItem(
                             playlist            = playlist,
+                            totalTrackCount     = totalTrackCount,
                             coverSize           = coverSize,
                             progressProvider    = { progress },
                             statusBarHeight     = statusBarHeight,

@@ -18,6 +18,7 @@ import com.lin0721.linmusic.feature.home.data.HomeRepository
 import com.lin0721.linmusic.feature.home.domain.IntelligenceStartResult
 import com.lin0721.linmusic.feature.home.domain.StartIntelligenceModeUseCase
 import com.lin0721.linmusic.feature.home.domain.toIntelligenceSeed
+import com.lin0721.linmusic.feature.recognition.service.PlaybackRecognitionLauncher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -39,7 +40,9 @@ class WidgetCommandHandler(
     private val homeRepository: HomeRepository,
     private val userPreferences: UserPreferences,
     private val startIntelligenceMode: StartIntelligenceModeUseCase,
-    private val resourceProvider: ResourceProvider
+    private val resourceProvider: ResourceProvider,
+    private val recognitionLauncher: PlaybackRecognitionLauncher,
+    private val recognitionWidgetUpdater: RecognitionWidgetUpdater
 ) {
 
     suspend fun togglePlay() = onCurrentTrack { controller.togglePlayPause() }
@@ -74,8 +77,45 @@ class WidgetCommandHandler(
                 toast(AppI18n.current.system.widgetHeartModeStarted(first.name))
                 null
             }
-            is IntelligenceStartResult.Failed -> result.error.toUserMessage(resourceProvider)
-            else -> AppI18n.current.system.widgetHeartModeFailed
+            is IntelligenceStartResult.Failed -> {
+                AppLogger.w(TAG, "小组件启动心动模式失败", result.error)
+                result.error.toUserMessage(resourceProvider)
+            }
+            else -> {
+                AppLogger.w(TAG, "小组件启动心动模式返回空结果")
+                AppI18n.current.system.widgetHeartModeFailed
+            }
+        }
+    }
+
+    suspend fun stopRecognition() = guarded {
+        recognitionLauncher.cancel()
+    }
+
+    suspend fun playRecognizedSong(songId: Long) {
+        var pendingForeground = false
+        var started = false
+        try {
+            guarded {
+                val system = AppI18n.current.system
+                val song = recognitionWidgetUpdater.latestRecognizedSong(songId)
+                if (song == null) {
+                    toast(system.widgetRecognitionSongNotFound)
+                    return@guarded
+                }
+                if (controller.activeTarget.value !is PlaybackTarget.Remote && !controller.isPlaying.value) {
+                    MelodiaPlaybackService.startForPendingPlay(context, song.title, song.artist)
+                    pendingForeground = true
+                }
+                playerManager.awaitQueueRestored()
+                controller.initController()
+                // 非破坏性插播，保留用户原有播放队列
+                val item = QueueItem(song.songId, song.title, song.artist, song.coverUrl)
+                controller.playNextNow(item)
+                started = true
+            }
+        } finally {
+            if (pendingForeground && !started) MelodiaPlaybackService.stopPendingForeground(context)
         }
     }
 
@@ -105,9 +145,12 @@ class WidgetCommandHandler(
                 val result = homeRepository.getDailyRecommendSongs().firstOrNull()
                 val songs = result?.getOrNull().orEmpty()
                 val error = if (songs.isNotEmpty()) {
+                    controller.initController()
                     start(songs)
                 } else {
-                    result?.exceptionOrNull()?.toUserMessage(resourceProvider) ?: system.widgetDailyEmpty
+                    val cause = result?.exceptionOrNull()
+                    AppLogger.w(TAG, "小组件拉取日推为空或失败", cause)
+                    cause?.toUserMessage(resourceProvider) ?: system.widgetDailyEmpty
                 }
                 if (error == null) started = true else toast(error)
             }

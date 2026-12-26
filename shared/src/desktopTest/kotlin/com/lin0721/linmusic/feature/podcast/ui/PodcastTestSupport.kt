@@ -11,6 +11,7 @@ import com.lin0721.linmusic.core.player.PlaySource
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.feature.podcast.data.PodcastRepository
+import com.lin0721.linmusic.feature.podcast.data.RADIO_PROGRAM_PAGE_SIZE
 import com.lin0721.linmusic.feature.podcast.domain.PodcastCategory
 import com.lin0721.linmusic.feature.podcast.domain.PodcastCategoryGroup
 import com.lin0721.linmusic.feature.podcast.domain.PodcastPage
@@ -155,6 +156,11 @@ class FakePodcastRepository : PodcastRepository {
     var setSubscribed: suspend (Long, Boolean) -> Result<Unit> = { _, _ -> Result.success(Unit) }
     var radioPrograms: suspend (Long, Int, Boolean) -> Result<List<PodcastProgram>> =
         { _, _, _ -> Result.success(emptyList()) }
+    // 需要自定 hasMore 时使用，默认按是否取满一页推断
+    var radioProgramPages: suspend (Long, Int, Boolean) -> Result<PodcastPage<PodcastProgram>> =
+        { radioId, offset, asc ->
+            radioPrograms(radioId, offset, asc).map { PodcastPage(it, it.size >= RADIO_PROGRAM_PAGE_SIZE) }
+        }
 
     fun count(prefix: String): Int = calls.count { it.startsWith(prefix) }
 
@@ -183,7 +189,7 @@ class FakePodcastRepository : PodcastRepository {
         record("subscribe:$radioId:$subscribe") { setSubscribed(radioId, subscribe) }
 
     override fun getRadioPrograms(radioId: Long, offset: Int, asc: Boolean) =
-        record("programs:$radioId:$offset:$asc") { radioPrograms(radioId, offset, asc) }
+        record("programs:$radioId:$offset:$asc") { radioProgramPages(radioId, offset, asc) }
 
     private fun <T> record(call: String, block: suspend () -> Result<T>): Flow<Result<T>> = flow {
         calls += call

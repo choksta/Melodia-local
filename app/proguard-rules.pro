@@ -76,6 +76,15 @@
     <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
+# ===== Glance 小组件回调与提供者 =====
+# RunCallbackAction 通过反射按类名与无参构造实例化 ActionCallback
+-keep class * implements androidx.glance.appwidget.action.ActionCallback {
+    <init>();
+    *** onAction(...);
+}
+# GlanceAppWidgetManager 按子类 canonicalName 持久化并反查实例，禁止混淆改名与 R8 水平合并
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget
+
 # ===== Android Parcelable & AIDL =====
 # 跨进程传输时依赖 CREATOR 反射实例化
 -keepclassmembers class * implements android.os.Parcelable {

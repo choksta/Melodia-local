@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="150dp"
+    android:viewportWidth="320"
+    android:viewportHeight="150">
+    <path
+        android:fillColor="@color/widget_daily_surface"
+        android:pathData="M24 0h272a24 24 0 0 1 24 24v102a24 24 0 0 1 -24 24h-272a24 24 0 0 1 -24 -24v-102a24 24 0 0 1 24 -24z"
+        android:strokeColor="@color/widget_daily_border"
+        android:strokeWidth="1" />
+    <!-- 顶行图标与标题 -->
+    <path
+        android:fillColor="@color/widget_daily_accent"
+        android:pathData="M22 18a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z" />
+    <path
+        android:fillColor="@color/widget_daily_text_primary"
+        android:pathData="M40 15h56a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-56a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
+    <path
+        android:fillColor="@color/widget_daily_text_secondary"
+        android:pathData="M254 16h44a3 3 0 0 1 3 3v0a3 3 0 0 1 -3 3h-44a3 3 0 0 1 -3 -3v0a3 3 0 0 1 3 -3z" />
+    <!-- 声波圆底与文案 -->
+    <path
+        android:fillColor="@color/widget_daily_accent_soft"
+        android:pathData="M20 64a22 22 0 1 0 44 0a22 22 0 1 0 -44 0z" />
+    <path
+        android:fillColor="@color/widget_daily_accent"
+        android:pathData="M34 59h3v10h-3zM40.5 53h3v22h-3zM47 58h3v12h-3z" />
+    <path
+        android:fillColor="@color/widget_daily_text_primary"
+        android:pathData="M80 52h168a5 5 0 0 1 5 5v0a5 5 0 0 1 -5 5h-168a5 5 0 0 1 -5 -5v0a5 5 0 0 1 5 -5z" />
+    <path
+        android:fillColor="@color/widget_daily_text_secondary"
+        android:pathData="M80 71h124a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-124a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
+    <!-- 双胶囊按钮 -->
+    <path
+        android:fillColor="@color/widget_daily_accent_soft"
+        android:pathData="M34 102h102a17 17 0 0 1 17 17v0a17 17 0 0 1 -17 17h-102a17 17 0 0 1 -17 -17v0a17 17 0 0 1 17 -17z" />
+    <path
+        android:fillColor="@color/widget_daily_accent"
+        android:pathData="M62 115h46a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-46a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
+    <path
+        android:fillColor="@color/widget_daily_chip"
+        android:pathData="M184 102h102a17 17 0 0 1 17 17v0a17 17 0 0 1 -17 17h-102a17 17 0 0 1 -17 -17v0a17 17 0 0 1 17 -17z" />
+    <path
+        android:fillColor="@color/widget_daily_text_primary"
+        android:pathData="M212 115h46a4 4 0 0 1 4 4v0a4 4 0 0 1 -4 4h-46a4 4 0 0 1 -4 -4v0a4 4 0 0 1 4 -4z" />
+</vector>

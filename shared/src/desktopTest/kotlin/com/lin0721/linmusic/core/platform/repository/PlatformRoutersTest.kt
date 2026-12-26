@@ -624,17 +624,29 @@ class PlatformRoutersTest {
 
         val kugouRepo = KugouPlatformPlaylistRepository(KugouPlaylistService(config, gatewayClient, userPreferences)) { true }
 
-        // 缺失 playlistFileId 的曲目会跨页刷新并补全第 2 页 fileid=2301
-        val track1 = UnifiedTrack(TrackId.kugou("h_301"), "第301首")
-        val track2 = UnifiedTrack(TrackId.kugou("h_1"), "曲1")
-        kugouRepo.sortPlaylistTracks(PlaylistId.kugou("3001"), listOf(track1, track2), listVer = 0L).first().getOrThrow()
+        // 缺失 playlistFileId 的曲目会跨页刷新并补全第 2 页 fileid=2301；提交完整 301 首才允许排序
+        val track301 = UnifiedTrack(TrackId.kugou("h_301"), "第301首")
+        val fullOrdered = listOf(track301) + (1..300).map { idx -> UnifiedTrack(TrackId.kugou("h_$idx"), "曲$idx") }
+        kugouRepo.sortPlaylistTracks(PlaylistId.kugou("3001"), fullOrdered, listVer = 0L).first().getOrThrow()
         assertEquals(1, sortRequests.size)
         assertEquals(15L, sortRequests.single().first)
-        assertEquals(listOf(2301L to 1, 1001L to 2), sortRequests.single().second)
+        assertEquals(301, sortRequests.single().second.size)
+        assertEquals(2301L to 1, sortRequests.single().second.first())
+        assertEquals(1001L to 2, sortRequests.single().second[1])
+
+        // 数量不完整时必须拒绝提交
+        val partialFail = kugouRepo.sortPlaylistTracks(
+            PlaylistId.kugou("3001"),
+            listOf(track301, UnifiedTrack(TrackId.kugou("h_1"), "曲1")),
+            listVer = 15L
+        ).first()
+        assertTrue(partialFail.isFailure)
+        assertEquals(1, sortRequests.size)
 
         // 若刷新后仍有曲目缺失 fileid，必须失败而不静默丢弃并提交残缺列表
         val ghost = UnifiedTrack(TrackId.kugou("missing_hash"), "幽灵曲")
-        val failRes = kugouRepo.sortPlaylistTracks(PlaylistId.kugou("3001"), listOf(track1, ghost), listVer = 15L).first()
+        val withGhost = listOf(track301, ghost) + (2..300).map { idx -> UnifiedTrack(TrackId.kugou("h_$idx"), "曲$idx") }
+        val failRes = kugouRepo.sortPlaylistTracks(PlaylistId.kugou("3001"), withGhost, listVer = 15L).first()
         assertTrue(failRes.isFailure)
         assertEquals(1, sortRequests.size)
     }
