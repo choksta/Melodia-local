@@ -1888,13 +1888,6 @@ private fun FullPlayerScreenContent(
             onOutputDeviceDismiss = { showOutputDeviceSheet = false }
         )
 
-        val commentSuccess = commentsState as? CommentsState.Success
-        val commentPlatform = commentSuccess?.platform ?: MusicPlatform.NETEASE
-        val currentCommentUserId = commentViewerId(commentPlatform, userProfile?.uid, platformAccounts)
-        val requireCommentLogin = {
-            ToastManager.showToast(PlatformMessages.loginPlatformFirstHomeToast(commentPlatform))
-        }
-
         // 音效调节：从「更多」菜单进来，不离开播放页就能调（本地定制）
         if (showAudioEffectSheet) {
             AudioEffectSheet(
@@ -1903,75 +1896,22 @@ private fun FullPlayerScreenContent(
             )
         }
 
-        AnimatedVisibility(
-            visible = showCommentsSheet,
-            enter = slideInVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeIn(uiTween(ScreenSlideDurationMs)),
-            exit = slideOutVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeOut(uiTween(ScreenSlideDurationMs))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .backDismissPreview(commentsBackDismissState, TransformOrigin(0.5f, 1f))
-            ) {
-                CommentFullScreen(
-                    commentsState = commentsState,
-                    currentUserId = currentCommentUserId,
-                    composerState = composerState,
-                    onBack = { showCommentsSheet = false },
-                    onSortChange = viewModel::changeCommentSort,
-                    onLikeComment = viewModel::likeComment,
-                    onUserClick = { uid ->
-                        showCommentsSheet = false
-                        onNavigateToProfile(uid)
-                    },
-                    onExpandFloor = { comment ->
-                        showCommentFloor = true
-                        viewModel.openCommentFloor(comment)
-                    },
-                    onDeleteClick = { comment -> viewModel.deleteCommentItem(comment) },
-                    onSubmitComment = { content, target ->
-                        if (target != null) {
-                            viewModel.submitCommentReply(target.commentId, content)
-                        } else {
-                            viewModel.submitComment(content)
-                        }
-                    },
-                    onRequireLogin = requireCommentLogin,
-                    onLoadMore = viewModel::loadMoreComments,
-                    onRetry = { viewModel.retryComments() }
-                )
-            }
-        }
-
-        AnimatedVisibility(
-            visible = showCommentFloor,
-            enter = slideInVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeIn(uiTween(ScreenSlideDurationMs)),
-            exit = slideOutVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeOut(uiTween(ScreenSlideDurationMs))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .backDismissPreview(commentFloorBackDismissState, TransformOrigin(0.5f, 1f))
-            ) {
-                CommentFloorScreen(
-                    floorState = floorState,
-                    commentsState = commentSuccess,
-                    currentUserId = currentCommentUserId,
-                    composerState = composerState,
-                    onBack = { showCommentFloor = false },
-                    onLoadMore = viewModel::loadMoreCommentFloor,
-                    onSubmitReply = { parentCommentId, content ->
-                        viewModel.submitCommentReply(parentCommentId, content)
-                    },
-                    onRequireLogin = requireCommentLogin,
-                    onDeleteClick = { comment -> viewModel.deleteCommentItem(comment) },
-                    onLikeClick = { comment -> viewModel.likeComment(comment) },
-                    onRetry = { (floorState as? CommentFloorState.Success)?.ownerComment?.let(viewModel::openCommentFloor) },
-                    onUserClick = onNavigateToProfile,
-                    isLikeClickable = commentSuccess?.canLike ?: true
-                )
-            }
-        }
+        // 评论面板与评论楼层弹层抽成独立 Composable，避免本方法超过 JVM 64KB 方法体上限
+        FullPlayerCommentsHost(
+            viewModel = viewModel,
+            showCommentsSheet = showCommentsSheet,
+            onShowCommentsSheetChange = { showCommentsSheet = it },
+            showCommentFloor = showCommentFloor,
+            onShowCommentFloorChange = { showCommentFloor = it },
+            commentsState = commentsState,
+            composerState = composerState,
+            floorState = floorState,
+            userProfile = userProfile,
+            platformAccounts = platformAccounts,
+            commentsBackDismissState = commentsBackDismissState,
+            commentFloorBackDismissState = commentFloorBackDismissState,
+            onNavigateToProfile = onNavigateToProfile
+        )
 
         if (showDownloadQualitySheet) {
             DownloadQualityPickerSheet(
@@ -2065,6 +2005,102 @@ private fun FullPlayerScreenContent(
             )
         }
     }
+}
+
+// 播放页的评论面板 + 评论楼层弹层（从 FullPlayerScreenContent 拆出，控制方法体体积）
+@Composable
+private fun FullPlayerCommentsHost(
+    viewModel: PlayerViewModel,
+    showCommentsSheet: Boolean,
+    onShowCommentsSheetChange: (Boolean) -> Unit,
+    showCommentFloor: Boolean,
+    onShowCommentFloorChange: (Boolean) -> Unit,
+    commentsState: CommentsState,
+    composerState: com.lin0721.linmusic.core.comment.domain.CommentComposerState,
+    floorState: CommentFloorState,
+    userProfile: com.lin0721.linmusic.core.auth.UserProfile?,
+    platformAccounts: Map<MusicPlatform, com.lin0721.linmusic.core.auth.StoredAccount?>,
+    commentsBackDismissState: com.lin0721.linmusic.core.ui.back.BackDismissState,
+    commentFloorBackDismissState: com.lin0721.linmusic.core.ui.back.BackDismissState,
+    onNavigateToProfile: (Long) -> Unit
+) {
+
+        val commentSuccess = commentsState as? CommentsState.Success
+        val commentPlatform = commentSuccess?.platform ?: MusicPlatform.NETEASE
+        val currentCommentUserId = commentViewerId(commentPlatform, userProfile?.uid, platformAccounts)
+        val requireCommentLogin = {
+            ToastManager.showToast(PlatformMessages.loginPlatformFirstHomeToast(commentPlatform))
+        }
+
+        AnimatedVisibility(
+            visible = showCommentsSheet,
+            enter = slideInVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeIn(uiTween(ScreenSlideDurationMs)),
+            exit = slideOutVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeOut(uiTween(ScreenSlideDurationMs))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .backDismissPreview(commentsBackDismissState, TransformOrigin(0.5f, 1f))
+            ) {
+                CommentFullScreen(
+                    commentsState = commentsState,
+                    currentUserId = currentCommentUserId,
+                    composerState = composerState,
+                    onBack = { onShowCommentsSheetChange(false) },
+                    onSortChange = viewModel::changeCommentSort,
+                    onLikeComment = viewModel::likeComment,
+                    onUserClick = { uid ->
+                        onShowCommentsSheetChange(false)
+                        onNavigateToProfile(uid)
+                    },
+                    onExpandFloor = { comment ->
+                        onShowCommentFloorChange(true)
+                        viewModel.openCommentFloor(comment)
+                    },
+                    onDeleteClick = { comment -> viewModel.deleteCommentItem(comment) },
+                    onSubmitComment = { content, target ->
+                        if (target != null) {
+                            viewModel.submitCommentReply(target.commentId, content)
+                        } else {
+                            viewModel.submitComment(content)
+                        }
+                    },
+                    onRequireLogin = requireCommentLogin,
+                    onLoadMore = viewModel::loadMoreComments,
+                    onRetry = { viewModel.retryComments() }
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showCommentFloor,
+            enter = slideInVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeIn(uiTween(ScreenSlideDurationMs)),
+            exit = slideOutVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeOut(uiTween(ScreenSlideDurationMs))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .backDismissPreview(commentFloorBackDismissState, TransformOrigin(0.5f, 1f))
+            ) {
+                CommentFloorScreen(
+                    floorState = floorState,
+                    commentsState = commentSuccess,
+                    currentUserId = currentCommentUserId,
+                    composerState = composerState,
+                    onBack = { onShowCommentFloorChange(false) },
+                    onLoadMore = viewModel::loadMoreCommentFloor,
+                    onSubmitReply = { parentCommentId, content ->
+                        viewModel.submitCommentReply(parentCommentId, content)
+                    },
+                    onRequireLogin = requireCommentLogin,
+                    onDeleteClick = { comment -> viewModel.deleteCommentItem(comment) },
+                    onLikeClick = { comment -> viewModel.likeComment(comment) },
+                    onRetry = { (floorState as? CommentFloorState.Success)?.ownerComment?.let(viewModel::openCommentFloor) },
+                    onUserClick = onNavigateToProfile,
+                    isLikeClickable = commentSuccess?.canLike ?: true
+                )
+            }
+        }
 }
 
 internal fun shouldKeepScreenOn(
