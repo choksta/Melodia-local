@@ -14,11 +14,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
 import java.util.Collections
+
+// 对端断开时若正在写出，run 会抛 IO 异常，与两端正式调用方一样视为正常结束
+internal suspend fun LanLinkSession.runUntilClosed() {
+    try {
+        run()
+    } catch (_: IOException) {
+    }
+}
 
 class LanLinkSessionLifecycleTest {
 
@@ -77,8 +86,8 @@ class LanLinkSessionLifecycleTest {
                         onMessageReceived = { clientReceived.complete(it) }
                     )
 
-                    val hostJob = launch(Dispatchers.IO) { hostSession.run() }
-                    val clientJob = launch(Dispatchers.IO) { clientSession.run() }
+                    val hostJob = launch(Dispatchers.IO) { hostSession.runUntilClosed() }
+                    val clientJob = launch(Dispatchers.IO) { clientSession.runUntilClosed() }
 
                     val hello = LanLinkMessage.RemotePlaybackHello(
                         deviceId = "client-1",
@@ -152,8 +161,8 @@ class LanLinkSessionLifecycleTest {
                         onSyncStateChanged = { _, _ -> }
                     )
 
-                    val hostJob = launch(Dispatchers.IO) { hostSession.run() }
-                    val clientJob = launch(Dispatchers.IO) { clientSession.run() }
+                    val hostJob = launch(Dispatchers.IO) { hostSession.runUntilClosed() }
+                    val clientJob = launch(Dispatchers.IO) { clientSession.runUntilClosed() }
 
                     val cmd = LanLinkMessage.RemoteCommand(RemoteCommandAction.TOGGLE_PLAY_PAUSE)
                     clientSession.sendMessage(cmd)

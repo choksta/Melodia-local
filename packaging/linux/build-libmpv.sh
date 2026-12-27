@@ -42,7 +42,7 @@ fi
     --enable-demuxer=aac,ac3,aiff,ape,asf,caf,dsf,dts,eac3,flac,hls,iff,loas,matroska,mov,mp3,mpegts,ogg,tak,truehd,w64,wav,wv \
     --enable-decoder=aac,aac_latm,ac3,alac,ape,dca,dsd_lsbf,dsd_lsbf_planar,dsd_msbf,dsd_msbf_planar,eac3,flac,mlp,mp1,mp2,mp3,mp3float,opus,pcm_alaw,pcm_f32be,pcm_f32le,pcm_f64be,pcm_f64le,pcm_mulaw,pcm_s16be,pcm_s16le,pcm_s24be,pcm_s24le,pcm_s32be,pcm_s32le,pcm_s8,pcm_u8,tak,truehd,vorbis,wavpack,wmalossless,wmapro,wmav1,wmav2 \
     --enable-parser=aac,aac_latm,ac3,dca,flac,mlp,mpegaudio,opus,vorbis \
-    --enable-muxer=matroska \
+    --enable-muxer=matroska,matroska_audio \
     --enable-filter=abuffer,abuffersink,aformat,anull,aresample,alimiter,equalizer,highshelf,lowshelf,volume \
     --extra-ldflags='-Wl,-rpath,$$ORIGIN'
   make -j"$JOBS"

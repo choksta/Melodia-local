@@ -9,8 +9,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -138,7 +140,8 @@ class AiGuideClient(
         .readTimeout(WEB_SEARCH_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
-    fun stream(config: AiGuideConfig, messages: List<AiGuideMessage>): Flow<String> = flow {
+    // 错误须在切线程前转为普通值，否则会先取消下游作用域，收集端的 catch 可能拦不住
+    fun stream(config: AiGuideConfig, messages: List<AiGuideMessage>): Flow<Result<String>> = flow {
         if (!config.isConfigured) throw AiGuideError.NotConfigured
         val endpoint = config.endpointUrl() ?: throw AiGuideError.NotFound
         val webSearch = config.isWebSearchActive
@@ -171,7 +174,9 @@ class AiGuideClient(
         } catch (e: Exception) {
             throw AiGuideError.Network(e)
         }
-    }.flowOn(Dispatchers.IO)
+    }.map { Result.success(it) }
+        .catch { emit(Result.failure(it)) }
+        .flowOn(Dispatchers.IO)
 
     // Kimi 没有内置联网参数，先单独搜索；失败返回空列表，由调用方退回不联网生成
     suspend fun searchKimi(config: AiGuideConfig, query: String): List<String> = withContext(Dispatchers.IO) {

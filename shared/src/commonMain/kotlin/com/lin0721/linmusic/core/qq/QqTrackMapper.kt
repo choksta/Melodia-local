@@ -25,6 +25,8 @@ import java.util.TimeZone
 // QQ 音乐公共模型转换与封面/音质推算，统一供播放、搜索、歌手、专辑与后续模块复用
 object QqTrackMapper {
 
+    private const val PLAY_SWITCH_MASK = 1L shl 1
+
     fun albumCoverUrl(albumMid: String, size: Int = 300): String {
         val mid = albumMid.trim()
         if (mid.isEmpty() || mid == "0") return ""
@@ -153,8 +155,6 @@ object QqTrackMapper {
             payObj.qqSafeInt("pay_play") > 0 || payObj.qqSafeInt("pay_month") > 0 -> 1
             else -> 0
         }
-        val status = raw.qqSafeInt("status", 0)
-        val playable = status == 0 || status == 2
         val qqSongId = raw.qqSafeLong("id").takeIf { it > 0L }
             ?: raw.qqSafeLong("songid").takeIf { it > 0L }
         val publishTimeMs = parsePublishDateMs(raw.qqSafeString("time_public"))
@@ -170,9 +170,16 @@ object QqTrackMapper {
             publishTimeMs = publishTimeMs,
             maxQuality = maxQuality,
             fee = fee,
-            playable = playable,
+            playable = isPlayable(raw),
             qqSongId = qqSongId
         )
+    }
+
+    // status 与能否播放无关；付费歌曲的播放位通常为 0，需结合 pay_play 判断
+    private fun isPlayable(raw: JsonObject): Boolean {
+        if ((raw["pay"] as? JsonObject)?.qqSafeInt("pay_play") == 1) return true
+        val switch = (raw["action"] as? JsonObject)?.qqSafeLong("switch", -1L) ?: -1L
+        return switch < 0L || switch and PLAY_SWITCH_MASK != 0L
     }
 
     fun toUnifiedArtist(raw: JsonObject): UnifiedArtist? {

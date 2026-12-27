@@ -158,7 +158,7 @@ private val LyricLineGap = 10.dp
 private val LyricBaseWidth = 332.dp
 private val PortraitPadding = 14.dp
 // 大封面显示尺寸随拖动连续变化，固定请求尺寸，否则每帧换缩略图地址、拖动中封面一直在重新加载
-private val LargeCoverRequest = 320.dp
+private val LargeCoverRequest = 480.dp
 private val WindowShape = RoundedCornerShape(14.dp)
 private val ChromeShape = RoundedCornerShape(8.dp)
 private val ChromeBackground: Color @Composable @ReadOnlyComposable get() = LocalImmersiveColors.current.scrim.copy(alpha = 0.35f)
@@ -362,7 +362,7 @@ private fun BarLayout(info: MiniTrackInfo, hovered: Boolean, actions: MiniPlayer
         val wide = maxWidth >= BarWideWidth
         val narrow = maxWidth < BarNarrowWidth
         Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(info.track?.artworkUri, 48.dp, shape = RoundedCornerShape(8.dp))
+            Cover(info.track?.artworkUri, 48.dp, shape = RoundedCornerShape(8.dp), holdPrevious = true)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 TrackTitle(info, 13.sp)
                 if (!narrow) TrackArtist(info)
@@ -398,7 +398,7 @@ private fun TimeText(ms: Long) {
 private fun CardLayout(info: MiniTrackInfo, hovered: Boolean, actions: MiniPlayerActions) {
     val overlayAlpha by animateFloatAsState(if (hovered) 1f else 0f, uiTween(OVERLAY_ANIM_MS), label = "miniCardOverlay")
     Box(Modifier.fillMaxSize()) {
-        Cover(info.track?.artworkUri, MiniPlayerStyle.CARD.width.dp, shape = RectangleShape, requestSize = LargeCoverRequest)
+        Cover(info.track?.artworkUri, MiniPlayerStyle.CARD.width.dp, shape = RectangleShape, requestSize = LargeCoverRequest, holdPrevious = true)
         Box(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp)
                 .graphicsLayer { alpha = 1f - overlayAlpha }
@@ -448,7 +448,7 @@ private fun LyricLayout(
             val coverSize = minOf(maxWidth - PortraitPadding * 2, maxHeight * PORTRAIT_COVER_MAX_FRACTION)
             Column(Modifier.fillMaxSize().padding(PortraitPadding)) {
                 Box(Modifier.align(Alignment.CenterHorizontally)) {
-                    Cover(info.track?.artworkUri, coverSize, shape = RoundedCornerShape(10.dp), requestSize = LargeCoverRequest)
+                    Cover(info.track?.artworkUri, coverSize, shape = RoundedCornerShape(10.dp), requestSize = LargeCoverRequest, holdPrevious = true)
                     HoverReveal(revealed = hovered, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
                         WindowButtons(actions, onOpenLyricSettings = actions.onOpenLyricSettings)
                     }
@@ -475,7 +475,7 @@ private fun LyricLayout(
         } else {
             Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Cover(info.track?.artworkUri, 44.dp, shape = RoundedCornerShape(8.dp))
+                    Cover(info.track?.artworkUri, 44.dp, shape = RoundedCornerShape(8.dp), holdPrevious = true)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         TrackTitle(info, 14.sp)
                         TrackArtist(info)

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import com.lin0721.linmusic.core.download.CLOUD_ORIGINAL_LEVEL
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.ui.icons.Edit
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -62,6 +63,7 @@ import com.lin0721.linmusic.core.platform.toDisplayTrack
 import com.lin0721.linmusic.core.player.PlayMode
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.desktop.data.DesktopResourceProvider
 import com.lin0721.linmusic.desktop.data.cloud.CloudLibraryState
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
@@ -308,7 +310,7 @@ private fun KugouCloudSongList(
         onToggleLike = { songId, like ->
             scope.launch {
                 songActions.likes.likeSong(songId, like).collect { result ->
-                    result.onFailure { navigator.showMessage(AppI18n.current.home.dailyActionFailed) }
+                    result.onFailure { navigator.showMessage(it.toUserMessage(DesktopResourceProvider())) }
                 }
             }
         },
@@ -663,7 +665,7 @@ private fun CloudSongList(
         onToggleLike = { songId, like ->
             scope.launch {
                 songActions.likes.likeSong(songId, like).collect { result ->
-                    result.onFailure { navigator.showMessage(AppI18n.current.home.dailyActionFailed) }
+                    result.onFailure { navigator.showMessage(it.toUserMessage(DesktopResourceProvider())) }
                 }
             }
         },

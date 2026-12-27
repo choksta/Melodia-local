@@ -315,8 +315,8 @@ class PlayerManager(
     override val sleepTimerRemaining: StateFlow<Long> = sleepTimer.remaining
     override val playContext: StateFlow<String?> = playbackQueue.playContext
     override val playSource: StateFlow<PlaySource?> = playbackQueue.playSource
-    private val _intelligencePreferred = MutableStateFlow(false)
-    override val intelligencePreferred: StateFlow<Boolean> = _intelligencePreferred.asStateFlow()
+    // 播放「我喜欢的音乐」时是否自动进入心动
+    private var intelligencePreferred = false
     private var intelligenceRequestSeq = 0L
     override val currentIndex: StateFlow<Int> = playbackQueue.currentIndex
     override val playMode: StateFlow<PlayMode> = playbackQueue.playMode
@@ -354,6 +354,9 @@ class PlayerManager(
 
     // 取新歌播放地址期间已暂停旧歌：此时底层 playWhenReady=false 是自己造成的，不能当作用户暂停同步出去
     private var pausedForPendingPlay = false
+
+    // 待播歌曲因网络失败正在重试或等待恢复
+    private var awaitingNetwork = false
 
     // 已对该曲目做过一次"换新链接原地续播"的错误恢复，恢复后真正播起来才清空，防止同一首反复重试
     private var streamErrorRecoverySongId: Long? = null
@@ -543,7 +546,7 @@ class PlayerManager(
         controllerHolder.onDisconnected = ::onControllerDisconnected
 
         scope.launch {
-            playbackPreferences.intelligencePreferred.collect { _intelligencePreferred.value = it }
+            playbackPreferences.intelligencePreferred.collect { intelligencePreferred = it }
         }
 
         scope.launch {
@@ -610,7 +613,7 @@ class PlayerManager(
         }
 
         progress.start(
-            isPlaying = { _isPlaying.value },
+            isPlaying = isPlaying,
             onTick = { positionMs ->
                 val dur = progress.duration.value
                 val songId = _currentTrack.value?.mediaId?.toLongOrNull() ?: -1L
@@ -767,14 +770,14 @@ class PlayerManager(
         if (items.isEmpty()) return
         val seq = ++intelligenceRequestSeq
         playQueueInternal(items, startIndex, playContext, source, startPositionMs)
-        if (playContext == null && _intelligencePreferred.value &&
+        if (playContext == null && intelligencePreferred &&
             IntelligenceModePolicy.isNeteaseLikedPlaylistSource(source)
         ) {
             val seedItem = items.getOrNull(startIndex.coerceIn(items.indices)) ?: return
             scope.launch {
                 val likedId = repository.getLikedPlaylistId().getOrNull() ?: return@launch
                 if (!IntelligenceModePolicy.canAutoEnter(
-                        intelligencePreferred = _intelligencePreferred.value,
+                        intelligencePreferred = intelligencePreferred,
                         playContext = playContext,
                         source = source,
                         likedPlaylistId = likedId,
@@ -820,8 +823,8 @@ class PlayerManager(
             SimilarRoamingController.CONTEXT_ROAMING -> roaming.prepare()
             PlaybackController.CONTEXT_PERSONAL_FM -> personalFm.prepare()
             CONTEXT_INTELLIGENCE -> {
-                // 备份进入心动模式前的队列，供关闭时还原
-                playbackQueue.takeSnapshot()
+                // 备份进入心动模式前的队列，心动中重复开启时保留最初的备份
+                if (playbackQueue.playContext.value != CONTEXT_INTELLIGENCE) playbackQueue.takeSnapshot()
             }
         }
 
@@ -1153,15 +1156,10 @@ class PlayerManager(
     }
 
     override fun pause() {
+        // 等待网络恢复期间按暂停，恢复后不再自动续播
+        networkGuard.cancelRecoveryWait()
         // 播放地址尚未返回时按暂停，取消拉链并还原待播状态
-        if (pendingSkipFromIndex != null) {
-            activePlayJob?.cancel()
-            pendingSkipFromIndex = null
-            pausedForPendingPlay = false
-            clearPendingTrack(restorePlayWhenReady = false)
-            restorePlaybackQualityOnPendingCancel()
-            MelodiaPlaybackService.stopPendingForeground(context)
-        }
+        if (pendingSkipFromIndex != null) cancelPendingPlay()
         flushCurrentPodcastProgress(markFinished = false)
         _playWhenReady.value = false
         externalInterruptionResumeController.onExplicitUserPause()
@@ -1172,6 +1170,32 @@ class PlayerManager(
             controllerHolder.pause()
         }
         saveState()
+    }
+
+    private fun cancelPendingPlay() {
+        activePlayJob?.cancel()
+        pendingSkipFromIndex = null
+        pausedForPendingPlay = false
+        clearPendingTrack(restorePlayWhenReady = false)
+        restorePlaybackQualityOnPendingCancel()
+        MelodiaPlaybackService.stopPendingForeground(context)
+    }
+
+    // 通知栏、锁屏和耳机直接操作播放器里的旧歌，不经过 pause()；断网重试或等待恢复的新歌在此放弃
+    fun cancelPlayAwaitingNetwork() {
+        if (!awaitingNetwork || pendingSkipFromIndex == null) return
+        networkGuard.cancelRecoveryWait()
+        cancelPendingPlay()
+        _playWhenReady.value = false
+        // 队列已指向新歌，退回播放器里的旧歌
+        val songId = _currentTrack.value?.mediaId?.toLongOrNull()
+        val index = playbackQueue.items.value.indexOfFirst { it.songId == songId }
+        if (index >= 0) {
+            playbackQueue.setCurrentIndex(index)
+            saveQueueState()
+        }
+        progress.setPosition(controllerHolder.currentPosition)
+        progress.updateDurationFromController()
     }
 
     override fun resume() {
@@ -1461,6 +1485,7 @@ class PlayerManager(
         pendingSkipFromIndex = null
         roaming.cancel()
         networkGuard.cancelRecoveryWait()
+        awaitingNetwork = networkRetryAttempt > 0
         _ffmpegInstallPrompt.value = null
         _decryptInstallPrompt.value = null
         lastRendererErrorMime = null
@@ -2306,7 +2331,7 @@ class PlayerManager(
                 val positionMs = controllerHolder.currentPosition
                 if (positionMs >= effectiveEndMs) return@launch
                 if (!_isPlaying.value) {
-                    delay(500L)
+                    _isPlaying.first { it }
                     continue
                 }
                 val waitMs = triggerMs - positionMs
@@ -2515,6 +2540,7 @@ class PlayerManager(
 
     // 网络类失败原地重试同一首（退避延迟），重试耗尽后不放弃，转为等待网络恢复自动续播
     private fun handleNetworkFailure(index: Int, startPosition: Long, attempt: Int, playWhenReady: Boolean, autoTransition: Boolean) {
+        awaitingNetwork = true
         if (attempt < NETWORK_RETRY_DELAYS_MS.size) {
             val delayMs = NETWORK_RETRY_DELAYS_MS[attempt]
             activePlayJob = scope.launch {
@@ -2735,6 +2761,8 @@ class PlayerManager(
 
     // 关闭心动模式并还原进入前备份的队列数据
     override fun disableIntelligence() {
+        // 作废进行中的推荐请求，避免关闭后又被切回心动队列
+        intelligenceRequestSeq++
         setIntelligencePreferred(false)
         if (playbackQueue.playContext.value != CONTEXT_INTELLIGENCE) return
         playbackQueue.exitSpecialContext()
@@ -2742,14 +2770,12 @@ class PlayerManager(
     }
 
     override fun setIntelligencePreferred(enabled: Boolean) {
-        _intelligencePreferred.value = enabled
+        intelligencePreferred = enabled
         scope.launch { playbackPreferences.saveIntelligencePreferred(enabled) }
     }
 
     override fun toggleIntelligence() {
-        // 旧版本遗留的心动队列没有偏好记录，同样视为开启
-        if (_intelligencePreferred.value || playbackQueue.playContext.value == CONTEXT_INTELLIGENCE) {
-            setIntelligencePreferred(false)
+        if (playbackQueue.playContext.value == CONTEXT_INTELLIGENCE) {
             disableIntelligence()
             return
         }
@@ -2769,7 +2795,6 @@ class PlayerManager(
                 }
                 return@launch
             }
-            setIntelligencePreferred(true)
             val source = playbackQueue.playSource.value
             // 手动开启不限歌单，以当前歌为种子立即进入；playlistId 传 0 由仓库取红心歌单
             if (currentItem != null) {
@@ -2784,6 +2809,7 @@ class PlayerManager(
                             coverUrl = track.al.picUrl
                         )
                     }
+                    setIntelligencePreferred(true)
                     playQueueInternal(intelligenceItems, 0, CONTEXT_INTELLIGENCE, source, 0L)
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, AppI18n.current.player.core.heartModeEnabledToast, Toast.LENGTH_SHORT).show()
@@ -2794,6 +2820,7 @@ class PlayerManager(
                     }
                 }
             } else {
+                setIntelligencePreferred(true)
                 withContext(Dispatchers.Main) {
                     Toast.makeText(context, AppI18n.current.player.core.heartModeLikedOnlyToast, Toast.LENGTH_SHORT).show()
                 }
@@ -2894,7 +2921,10 @@ class PlayerManager(
         if (pendingStartOffset?.first != newSongId) pendingStartOffset = null
         setCurrentTrack(mediaItem)
         refreshPlaybackQuality(mediaItem, controllerHolder.currentTracks)
-        playbackQueue.setPlayContext(mediaItem?.mediaMetadata?.extras?.getString("playContext"))
+        // 单曲循环沿用旧媒体项，其上下文可能早于心动/漫游的无缝切换
+        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+            playbackQueue.setPlayContext(mediaItem?.mediaMetadata?.extras?.getString("playContext"))
+        }
         if (mediaItem != null) {
             reportStartPlay(mediaItem)
             // 切歌过渡时：若存在断点续播位置则恢复断点，否则重置为 0

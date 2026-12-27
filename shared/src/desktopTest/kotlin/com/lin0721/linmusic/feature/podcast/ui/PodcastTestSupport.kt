@@ -31,9 +31,12 @@ class InMemoryPreferencesStore : DataStore<Preferences> {
     override val data: Flow<Preferences> = state
 
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
-        val updated = transform(state.value)
-        state.value = updated
-        return updated
+        // 不同线程同时写入时，直接覆盖会丢掉其中一次
+        while (true) {
+            val current = state.value
+            val updated = transform(current)
+            if (state.compareAndSet(current, updated)) return updated
+        }
     }
 }
 

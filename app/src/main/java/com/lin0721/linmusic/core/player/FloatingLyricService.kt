@@ -188,6 +188,15 @@ class FloatingLyricService : Service() {
         val isPlaying by playerManager.isPlaying.collectAsState()
         val lines by session.lines.collectAsState()
         val index by session.primaryIndex.collectAsState()
+        val sampledPosition = playerManager.currentPosition.collectAsState()
+        val positionProvider = remember(sampledPosition) {
+            {
+                // 暂停时没有逐帧重绘，靠读取采样进度让拖动触发重绘
+                @Suppress("UNUSED_EXPRESSION")
+                sampledPosition.value
+                session.positionNow()
+            }
+        }
         val frame = remember(lines, index, nowPlaying, style.secondary) {
             FloatingLyricFrames.of(lines, index, nowPlaying, style.secondary)
         }
@@ -210,7 +219,7 @@ class FloatingLyricService : Service() {
             style = style,
             locked = locked,
             isPlaying = isPlaying,
-            positionProvider = session::positionNow,
+            positionProvider = positionProvider,
             actions = actions
         )
     }

@@ -91,7 +91,6 @@ interface HomeStrings {
     val dailyNoMatchingSongs: String
     val dailyEmptySongs: String
     val dailyAddedToLiked: String
-    val dailyActionFailed: String
     val dailyMoreActionsDesc: String
     val dailyMoreDesc: String
     val dailyAddToPlaylist: String

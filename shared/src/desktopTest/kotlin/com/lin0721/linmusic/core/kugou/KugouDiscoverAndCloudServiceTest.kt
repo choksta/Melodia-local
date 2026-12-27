@@ -2,16 +2,22 @@ package com.lin0721.linmusic.core.kugou
 
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.platform.KugouTrackMeta
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedAudioQuality
+import com.lin0721.linmusic.core.platform.UnifiedTrack
+import com.lin0721.linmusic.core.platform.repository.KugouPlatformDiscoverRepository
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPrivateKey
 import java.util.Base64
 import javax.crypto.Cipher
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -141,33 +147,27 @@ class KugouDiscoverAndCloudServiceTest {
                         val bodyObj = json.parseToJsonElement(request.body.readUtf8()).jsonObject
                         val expectedKey = KugouSigner.signParamsKey(clockMs.toString(), mode = KugouClientMode.LITE)
                         assertEquals(expectedKey, bodyObj["key"]?.jsonPrimitive?.content)
-                        if (bodyObj["action"]?.jsonPrimitive?.content == "dislike") {
-                            assertEquals("fmhash1", bodyObj["hash"]?.jsonPrimitive?.content)
-                            assertEquals(50L, bodyObj["playtime"]?.jsonPrimitive?.long)
-                            MockResponse().setResponseCode(200).setBody("""{"status": 1, "error_code": 0, "data": {}}""")
-                        } else {
-                            MockResponse().setResponseCode(200).setBody(
-                                """
-                                {
-                                  "status": 1,
-                                  "error_code": 0,
-                                  "data": {
-                                    "song_pool_id": 77,
-                                    "cur_mark": "mark_1",
-                                    "song_list": [
-                                      {
-                                        "hash": "FMHASH1",
-                                        "songname": "夜曲",
-                                        "author_name": "周杰伦",
-                                        "timelen": 226000,
-                                        "mixsongid": 92001
-                                      }
-                                    ]
+                        MockResponse().setResponseCode(200).setBody(
+                            """
+                            {
+                              "status": 1,
+                              "error_code": 0,
+                              "data": {
+                                "song_pool_id": 77,
+                                "cur_mark": "mark_1",
+                                "song_list": [
+                                  {
+                                    "hash": "FMHASH1",
+                                    "songname": "夜曲",
+                                    "author_name": "周杰伦",
+                                    "timelen": 226000,
+                                    "mixsongid": 92001
                                   }
-                                }
-                                """.trimIndent()
-                            )
-                        }
+                                ]
+                              }
+                            }
+                            """.trimIndent()
+                        )
                     }
                     "/homediscoverrec/v1/client/home_discover_rec" -> {
                         assertEquals("POST", request.method)
@@ -226,7 +226,6 @@ class KugouDiscoverAndCloudServiceTest {
         val fm = discoverService.getPersonalFm().getOrThrow()
         assertEquals(77L, fm.songPoolId)
         assertEquals("fmhash1", fm.tracks.single().hash)
-        discoverService.getPersonalFm(action = "dislike", hash = "FMHASH1", playTime = 50L).getOrThrow()
 
         // 即使 LITE 模式默认 clientver=11440，home_discover_rec 也必须显式覆盖为 20809
         val discover = discoverService.getHomeDiscover(pageSize = 2).getOrThrow()
@@ -250,6 +249,41 @@ class KugouDiscoverAndCloudServiceTest {
         val rankTracks = discoverService.getRankTracks(rankId = 6666L).getOrThrow()
         assertEquals("rankhash1", rankTracks.tracks.single().hash)
         assertEquals("稻香", rankTracks.tracks.single().name)
+    }
+
+    @Test
+    fun `私人 FM 不喜欢使用服务端认可的动作名并带上歌曲与已播时长`() = runTest {
+        val bodies = mutableListOf<JsonObject>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = json.parseToJsonElement(request.body.readUtf8()).jsonObject
+                bodies += body
+                // 未知动作名服务端返回 200103
+                return MockResponse().setResponseCode(200).setBody(
+                    if (body["action"]?.jsonPrimitive?.content == "garbage") {
+                        """{"status": 1, "error_code": 0, "data": {"song_list": []}}"""
+                    } else {
+                        """{"status": 0, "error_code": 200103, "data": ""}"""
+                    }
+                )
+            }
+        }
+
+        val result = KugouPlatformDiscoverRepository(discoverService).trashFmSong(
+            platform = MusicPlatform.KUGOU,
+            track = UnifiedTrack(
+                id = TrackId.kugou("FMHASH1"),
+                name = "夜曲",
+                kugouMeta = KugouTrackMeta(hash = "FMHASH1", mixSongId = 92001L)
+            ),
+            playedSeconds = 50L
+        ).first()
+
+        assertTrue(result.isSuccess)
+        val body = bodies.single()
+        assertEquals("fmhash1", body["hash"]?.jsonPrimitive?.content)
+        assertEquals(92001L, body["songid"]?.jsonPrimitive?.long)
+        assertEquals(50L, body["playtime"]?.jsonPrimitive?.long)
     }
 
     @Test

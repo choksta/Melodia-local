@@ -276,7 +276,6 @@ fun PlayerBar(
     val playContext by controller.playContext.collectAsState()
     val personalFmMode by playerViewModel.personalFmMode.collectAsState()
     val playerButtonLayout by playerViewModel.playerButtonLayout.collectAsState()
-    val intelligencePreferred by controller.intelligencePreferred.collectAsState()
     val sleepTimerRemaining by controller.sleepTimerRemaining.collectAsState()
     val currentQueueItem by controller.currentQueueItem.collectAsState()
     val userProfile by playerViewModel.userProfile.collectAsState()
@@ -294,7 +293,7 @@ fun PlayerBar(
         isPersonalFm = playContext == PlaybackController.CONTEXT_PERSONAL_FM,
         personalFmMode = personalFmMode,
         playerButtonLayout = playerButtonLayout,
-        isHeartModeActive = intelligencePreferred || playContext == PlaybackController.CONTEXT_INTELLIGENCE,
+        isHeartModeActive = playContext == PlaybackController.CONTEXT_INTELLIGENCE,
         isHeartModeAvailable = isHeartModeAvailable,
         sleepTimerRemaining = sleepTimerRemaining,
         volume = volume,
@@ -1309,7 +1308,6 @@ internal fun rememberPlaybackParts(controller: PlaybackController, playerViewMod
     val playContext by controller.playContext.collectAsState()
     val personalFmMode by playerViewModel.personalFmMode.collectAsState()
     val playerButtonLayout by playerViewModel.playerButtonLayout.collectAsState()
-    val intelligencePreferred by controller.intelligencePreferred.collectAsState()
     val sleepTimerRemaining by controller.sleepTimerRemaining.collectAsState()
     val currentQueueItem by controller.currentQueueItem.collectAsState()
     val userProfile by playerViewModel.userProfile.collectAsState()
@@ -1327,7 +1325,7 @@ internal fun rememberPlaybackParts(controller: PlaybackController, playerViewMod
         isPersonalFm = playContext == PlaybackController.CONTEXT_PERSONAL_FM,
         personalFmMode = personalFmMode,
         playerButtonLayout = playerButtonLayout,
-        isHeartModeActive = intelligencePreferred || playContext == PlaybackController.CONTEXT_INTELLIGENCE,
+        isHeartModeActive = playContext == PlaybackController.CONTEXT_INTELLIGENCE,
         isHeartModeAvailable = isHeartModeAvailable,
         sleepTimerRemaining = sleepTimerRemaining,
         volume = null,

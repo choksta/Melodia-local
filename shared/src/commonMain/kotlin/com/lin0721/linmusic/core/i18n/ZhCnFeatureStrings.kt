@@ -90,7 +90,6 @@ internal val ZhCnHomeStrings: HomeStrings = object : HomeStrings {
     override val dailyNoMatchingSongs = "没有匹配的歌曲"
     override val dailyEmptySongs = "暂无推荐歌曲"
     override val dailyAddedToLiked = "已添加到我喜欢的音乐"
-    override val dailyActionFailed = "操作失败"
     override val dailyMoreActionsDesc = "更多操作"
     override val dailyMoreDesc = "更多"
     override val dailyAddToPlaylist = "添加到播放列表"

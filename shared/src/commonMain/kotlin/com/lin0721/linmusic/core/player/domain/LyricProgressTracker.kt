@@ -6,10 +6,13 @@ class LyricProgressTracker {
         private set
 
     private var lastPositionMs: Long? = null
+    private var lastLines: List<LyricLine>? = null
+    private var nextBoundaryMs = Long.MIN_VALUE
 
     fun reset() {
         state = LyricPlaybackState()
         lastPositionMs = null
+        lastLines = null
     }
 
     fun update(lines: List<LyricLine>, positionMs: Long, isSeek: Boolean = false): LyricPlaybackState {
@@ -26,13 +29,18 @@ class LyricProgressTracker {
         // 仅保持已接受的位置下限，不外推时间；真实跳转仍立即对齐目标位置。
         val stablePosition = if (seek || previousPosition == null) positionMs
             else maxOf(previousPosition, positionMs)
+        // 进度采样远密于换行。命中缓存仍要更新位置，避免把连续播放误判为跳转。
+        lastPositionMs = stablePosition
+        if (!seek && lines === lastLines && stablePosition < nextBoundaryMs) return state
+
         state = LyricTimeline.advance(
             lines = lines,
             positionMs = stablePosition,
             previous = state,
             isSeek = seek
         )
-        lastPositionMs = stablePosition
+        lastLines = lines
+        nextBoundaryMs = LyricTimeline.nextBoundaryAfter(lines, stablePosition)
         return state
     }
 

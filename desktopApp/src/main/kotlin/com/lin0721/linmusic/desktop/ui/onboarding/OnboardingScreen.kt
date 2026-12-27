@@ -312,7 +312,7 @@ private fun CoverCollage(coverUrls: List<String>, modifier: Modifier) {
 @Composable
 private fun CollageTile(url: String?, index: Int, size: Dp) {
     if (url != null) {
-        Cover(url, size, shape = RoundedCornerShape(6.dp), requestSize = 75.dp)
+        Cover(url, size, shape = RoundedCornerShape(6.dp), requestSize = 150.dp)
     } else {
         val (start, end) = FallbackGradients[index % FallbackGradients.size]
         Spacer(

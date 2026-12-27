@@ -7,6 +7,8 @@ import com.lin0721.linmusic.core.localmusic.data.LocalMatchService
 import com.lin0721.linmusic.core.localmusic.data.LocalPlaylistRepository
 import com.lin0721.linmusic.core.localmusic.db.LocalMusicDatabase
 import com.lin0721.linmusic.core.localmusic.db.LocalMusicDatabaseFactory
+import com.lin0721.linmusic.core.localmusic.db.LocalTrackDao
+import com.lin0721.linmusic.core.localmusic.db.LocalTrackEntity
 import com.lin0721.linmusic.core.localmusic.domain.LocalPlaylist as SharedLocalPlaylist
 import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.Track
@@ -22,6 +24,8 @@ import com.lin0721.linmusic.feature.search.domain.SearchPageResult
 import com.lin0721.linmusic.feature.search.domain.SearchResultItem
 import com.lin0721.linmusic.feature.search.domain.SearchSuggestion
 import com.lin0721.linmusic.feature.search.domain.SearchType
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,10 +48,13 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicReference
 import javax.sound.sampled.AudioFileFormat
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 class LocalLibraryRepositoryTest {
 
@@ -98,10 +105,12 @@ class LocalLibraryRepositoryTest {
     private fun repository(
         search: SearchRepository,
         legacyJson: File? = null,
-        downloads: DesktopDownloadPreferences = downloadPreferences()
+        downloads: DesktopDownloadPreferences = downloadPreferences(),
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        syncDao: (LocalTrackDao) -> LocalTrackDao = { it }
     ): LocalLibraryRepository {
         val db = LocalMusicDatabase.build(LocalMusicDatabaseFactory(dir).createBuilder())
-        val sharedLib = SharedLocalLibraryRepository(db.localTrackDao())
+        val sharedLib = SharedLocalLibraryRepository(syncDao(db.localTrackDao()))
         val sharedPlaylists = LocalPlaylistRepository(db.localPlaylistDao(), sharedLib)
         return LocalLibraryRepository(
             sharedLibrary = sharedLib,
@@ -114,7 +123,8 @@ class LocalLibraryRepositoryTest {
             downloadPreferences = downloads,
             onlineState = Online,
             scope = scope,
-            legacyJsonFile = legacyJson
+            legacyJsonFile = legacyJson,
+            ioDispatcher = ioDispatcher
         )
     }
 
@@ -280,6 +290,63 @@ class LocalLibraryRepositoryTest {
         withTimeout(10_000) {
             while (repo.playlists.value.none { it.name == "新歌单" && it.tracks.size == 1 }) delay(50)
         }
+    }
+
+    // 首次派发来自启动扫描，此时曲库快照已读完
+    private class FirstDispatchGate : CoroutineDispatcher() {
+        val reached = CompletableDeferred<Unit>()
+        private val held = AtomicReference<Runnable?>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (reached.isCompleted) {
+                Dispatchers.IO.dispatch(context, block)
+            } else {
+                held.set(block)
+                reached.complete(Unit)
+            }
+        }
+
+        fun release() {
+            held.getAndSet(null)?.let { Dispatchers.IO.dispatch(EmptyCoroutineContext, it) }
+        }
+    }
+
+    private class SyncSignalDao(
+        private val dao: LocalTrackDao,
+        private val synced: CompletableDeferred<Unit>
+    ) : LocalTrackDao by dao {
+        override suspend fun applySync(upserts: List<LocalTrackEntity>, deleteLocations: Collection<String>) {
+            dao.applySync(upserts, deleteLocations)
+            synced.complete(Unit)
+        }
+    }
+
+    @Test
+    fun trackAddedDuringScanSurvivesPrune() = runBlocking {
+        val song = File(dir, "music/a.wav").also(::silentWav)
+        val gate = FirstDispatchGate()
+        val synced = CompletableDeferred<Unit>()
+        val repo = repository(FakeSearch(emptyList()), ioDispatcher = gate, syncDao = { SyncSignalDao(it, synced) })
+        withTimeout(10_000) { gate.reached.await() }
+
+        repo.createPlaylistWithTrack("新歌单", song.path).getOrThrow()
+        gate.release()
+        withTimeout(10_000) { synced.await() }
+
+        val playlist = repo.sharedPlaylists.observePlaylists().first().single { it.name == "新歌单" }
+        assertEquals(1, playlist.tracks.size)
+    }
+
+    @Test
+    fun addFilesIndexesBeforeJoiningPlaylist() = runBlocking {
+        val song = File(dir, "music/a.wav").also(::silentWav)
+        val repo = repository(FakeSearch(emptyList()))
+        val id = repo.createPlaylist("歌单")
+
+        repo.addFiles(id, listOf(song))
+
+        awaitPlaylist(repo, id) { it.tracks.size == 1 }
+        Unit
     }
 
     @Test

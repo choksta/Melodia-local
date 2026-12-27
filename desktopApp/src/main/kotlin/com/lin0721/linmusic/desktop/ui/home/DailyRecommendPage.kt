@@ -81,6 +81,7 @@ import coil3.request.ImageRequest
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.ui.icons.Checklist
@@ -92,6 +93,7 @@ import com.lin0721.linmusic.core.ui.icons.PlaylistAdd
 import com.lin0721.linmusic.core.ui.icons.Queue
 import com.lin0721.linmusic.core.ui.icons.Shuffle
 import com.lin0721.linmusic.core.ui.icons.Tune
+import com.lin0721.linmusic.desktop.data.DesktopResourceProvider
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DesktopDialog
 import com.lin0721.linmusic.desktop.ui.components.DesktopMenu
@@ -257,7 +259,7 @@ private fun DailyRecommendReadyContent(
         onToggleLike = { songId, like ->
             scope.launch {
                 songActions.likes.likeSong(songId, like).collect { res ->
-                    res.onFailure { navigator.showMessage(AppI18n.current.home.dailyActionFailed) }
+                    res.onFailure { navigator.showMessage(it.toUserMessage(DesktopResourceProvider())) }
                 }
             }
         },

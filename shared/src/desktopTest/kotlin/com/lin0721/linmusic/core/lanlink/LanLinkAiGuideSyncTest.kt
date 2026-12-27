@@ -38,6 +38,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 
 private const val OLD = 1_600_000_000_000L
 private const val NEW = 1_700_000_000_000L
@@ -86,7 +87,7 @@ class LanLinkAiGuideSyncTest {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { listener ->
             val accept = async(Dispatchers.IO) { listener.accept() }
             val clientSocket = Socket(listener.inetAddress, listener.localPort)
-            val forwarded = Collections.synchronizedList(mutableListOf<LanLinkMessage>())
+            val forwarded = CopyOnWriteArrayList<LanLinkMessage>()
             fun session(socket: Socket, isHost: Boolean, device: Device, users: UserPreferences) = LanLinkSession(
                 socket = socket,
                 sessionKey = key,
@@ -106,8 +107,8 @@ class LanLinkAiGuideSyncTest {
             val hostSession = session(accept.await(), true, host, hostUsers)
             val clientSession = session(clientSocket, false, client, clientUsers)
             val jobs = listOf(
-                launch(Dispatchers.IO) { hostSession.run() },
-                launch(Dispatchers.IO) { clientSession.run() }
+                launch(Dispatchers.IO) { hostSession.runUntilClosed() },
+                launch(Dispatchers.IO) { clientSession.runUntilClosed() }
             )
             try {
                 block(hostSession, clientSession, forwarded)
@@ -205,7 +206,7 @@ class LanLinkAiGuideSyncTest {
 
     @Test
     fun peerWithoutCapabilityGetsNothing() = runBlocking {
-        val sent = Collections.synchronizedList(mutableListOf<LanLinkMessage>())
+        val sent = CopyOnWriteArrayList<LanLinkMessage>()
         val source = device("source")
         source.put("ne_1_zh", "正文", OLD)
         val sync = LanLinkAiGuideSync(source.repository) { sent += it }
@@ -240,7 +241,7 @@ class LanLinkAiGuideSyncTest {
                     onUnpairedByPeer = {},
                     onSyncStateChanged = { _, _ -> }
                 )
-                val job = launch(Dispatchers.IO) { session.run() }
+                val job = launch(Dispatchers.IO) { session.runUntilClosed() }
                 val cipher = LanLinkSessionCipher(key, isHost = false)
                 val pongs = mutableListOf<Long>()
                 withContext(Dispatchers.IO) {
@@ -264,7 +265,7 @@ class LanLinkAiGuideSyncTest {
 
     @Test
     fun batchesStayWithinByteLimit() = runBlocking {
-        val sent = Collections.synchronizedList(mutableListOf<LanLinkMessage>())
+        val sent = CopyOnWriteArrayList<LanLinkMessage>()
         val source = device("source")
         repeat(12) { source.put("ne_${it + 1}_zh", "导".repeat(20_000), OLD) }
         val sync = LanLinkAiGuideSync(source.repository) { sent += it }

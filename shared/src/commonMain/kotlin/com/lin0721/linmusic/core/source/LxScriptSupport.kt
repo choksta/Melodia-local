@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.core.source
 
+import java.util.Locale
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -41,7 +42,7 @@ object LxScriptSupport {
         val totalSec = durationMs / 1000
         val m = totalSec / 60
         val s = totalSec % 60
-        return "%02d:%02d".format(m, s)
+        return String.format(Locale.ROOT, "%02d:%02d", m, s)
     }
 
     // source 为目标平台代号；songId 必须是该平台自己的歌曲标识，酷狗的 hash 与 songmid 取同一个值

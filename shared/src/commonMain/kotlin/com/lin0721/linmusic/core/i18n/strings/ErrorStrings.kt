@@ -11,4 +11,5 @@ interface ErrorStrings {
     val parse: String
     val bizDefault: String
     val kugouVerifyRequired: String
+    val playlistWriteDenied: String
 }

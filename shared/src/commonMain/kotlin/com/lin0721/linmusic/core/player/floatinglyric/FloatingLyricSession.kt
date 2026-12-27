@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -29,7 +30,8 @@ class FloatingLyricSession(
     private val controller: PlaybackController,
     private val lyricsResolver: LyricsResolver,
     // 歌词来源开关变化时重新拉取，与播放页保持一致
-    private val reloadSignal: Flow<Any> = flowOf(Unit)
+    private val reloadSignal: Flow<Any> = flowOf(Unit),
+    private val timeSource: TimeSource = TimeSource.Monotonic
 ) {
     private val _lines = MutableStateFlow<List<LyricLine>>(emptyList())
     val lines: StateFlow<List<LyricLine>> = _lines.asStateFlow()
@@ -40,7 +42,8 @@ class FloatingLyricSession(
     private val progress = LyricProgressTracker()
 
     private var anchorPositionMs = Long.MIN_VALUE
-    private var anchorMark = TimeSource.Monotonic.markNow()
+    private var anchorMediaId: String? = null
+    private var anchorMark = timeSource.markNow()
 
     fun start(scope: CoroutineScope) {
         scope.launch {
@@ -51,25 +54,35 @@ class FloatingLyricSession(
             }
         }
         scope.launch {
-            controller.currentPosition.collect { advance(positionNow(), isSeek = false) }
+            controller.currentPosition.collect {
+                // 暂停时没有连续播放采样，短距离回拖也要跨过防抖窗口对齐目标行。
+                advance(positionNow(), isSeek = !controller.isPlaying.value)
+            }
+        }
+        scope.launch {
+            // 即使暂停期间没有进度回调，也要废弃旧锚点。恢复后从当前采样重新计时。
+            controller.isPlaying.collect { positionNow() }
         }
         // 进度两次更新之间按外推时间推进，换行不必等下一次轮询
         scope.launch {
-            while (true) {
-                if (controller.isPlaying.value) advance(positionNow(), isSeek = false)
-                delay(TICK_INTERVAL_MS)
-            }
+            runLyricTicker(controller.isPlaying, lines) { advance(positionNow(), isSeek = false) }
         }
     }
 
     // 以最近一次进度为锚点按真实时间外推，暂停时停在锚点；只在主线程调用
     fun positionNow(): Long {
         val current = controller.currentPosition.value
-        if (current != anchorPositionMs) {
-            anchorPositionMs = current
-            anchorMark = TimeSource.Monotonic.markNow()
+        if (!controller.isPlaying.value) {
+            anchorPositionMs = Long.MIN_VALUE
+            return current
         }
-        if (!controller.isPlaying.value) return current
+        // 浮窗绘制可能先于状态收集协程读取新曲目的相同进度。
+        val mediaId = controller.nowPlaying.value?.mediaId
+        if (current != anchorPositionMs || mediaId != anchorMediaId) {
+            anchorPositionMs = current
+            anchorMediaId = mediaId
+            anchorMark = timeSource.markNow()
+        }
         return current + anchorMark.elapsedNow().inWholeMilliseconds.coerceIn(0L, MAX_AHEAD_MS)
     }
 
@@ -93,8 +106,26 @@ class FloatingLyricSession(
     }
 
     private fun clear() {
+        anchorPositionMs = Long.MIN_VALUE
         _lines.value = emptyList()
         progress.reset()
         _primaryIndex.value = -1
     }
+}
+
+// 保留真实进度与拖动事件的订阅，仅在播放且有歌词时外推换行。
+internal suspend fun runLyricTicker(
+    isPlaying: StateFlow<Boolean>,
+    lines: StateFlow<List<LyricLine>>,
+    tick: () -> Unit
+) {
+    combine(isPlaying, lines) { playing, current -> playing && current.isNotEmpty() }
+        .distinctUntilChanged()
+        .collectLatest { active ->
+            if (!active) return@collectLatest
+            while (true) {
+                delay(TICK_INTERVAL_MS)
+                tick()
+            }
+        }
 }

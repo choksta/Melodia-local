@@ -171,6 +171,24 @@ class SessionMonitor(
         }
     }
 
+    // 业务接口因凭据失去权限被拒时主动续期；返回可用于重试的账号，账号已更换或续期失败返回 null
+    suspend fun renewPlatformSession(rejected: StoredAccount): StoredAccount? =
+        platformMutexFor(rejected.platform).withLock {
+            val current = userPreferences.activeAccountOf(rejected.platform).first()
+                ?.takeIf { it.isSameLogin(rejected) }
+                ?: return@withLock null
+            // 等锁期间凭据已被其他流程续期
+            if (current.credentials != rejected.credentials) return@withLock current
+            val provider = platformSessionRegistry?.providerOf(rejected.platform) ?: return@withLock null
+            provider.refreshSession(current).fold(
+                onSuccess = { saveRefreshed(current, it.account) },
+                onFailure = {
+                    AppLogger.w(TAG, "${rejected.platform.displayName}凭据被拒后续期失败 accountId=${current.accountId.canonical}", it)
+                    null
+                }
+            )
+        }
+
     private suspend fun platformMutexFor(platform: MusicPlatform): Mutex =
         platformMutexGuard.withLock {
             platformMutexes.getOrPut(platform) { Mutex() }

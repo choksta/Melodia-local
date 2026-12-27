@@ -345,7 +345,7 @@ class KugouPlatformDiscoverRepository(
         }
         emit(
             discoverService.getPersonalFm(
-                action = "dislike",
+                action = "garbage",
                 hash = hash,
                 songId = track.kugouMeta?.mixSongId,
                 playTime = playedSeconds.coerceAtLeast(0L)

@@ -37,6 +37,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -327,11 +328,14 @@ class CloudStoreTest {
             scope = storeScope
         )
 
+        // 正式环境中都在主线程操作，多线程会互相覆盖状态
+        val uiDispatcher = Dispatchers.Default.limitedParallelism(1)
+        val holderScope = CoroutineScope(storeScope.coroutineContext + uiDispatcher)
         val holder1 = PlatformCloudStateHolder(
             cloudRouter = router,
             settingsPreferences = settings,
             resourceProvider = testResourceProvider,
-            scope = storeScope,
+            scope = holderScope,
             cloudStore = store,
             userPreferences = prefs
         )
@@ -343,7 +347,7 @@ class CloudStoreTest {
             cloudRouter = router,
             settingsPreferences = settings,
             resourceProvider = testResourceProvider,
-            scope = storeScope,
+            scope = holderScope,
             cloudStore = store,
             userPreferences = prefs
         )
@@ -353,7 +357,7 @@ class CloudStoreTest {
         assertEquals(2, s2.tracks.size)
 
         // 删除乐观移除 + 失败回滚
-        holder2.delete(listOf(t1))
+        withContext(uiDispatcher) { holder2.delete(listOf(t1)) }
         waitUntil { (holder2.uiState.value as? PlatformCloudUiState.Success)?.takeIf { it.tracks.size == 1 } }
         deleteGate.complete(Result.failure(RuntimeException("fail")))
         waitUntil { (holder2.uiState.value as? PlatformCloudUiState.Success)?.takeIf { it.tracks.size == 2 && !it.isDeleting } }

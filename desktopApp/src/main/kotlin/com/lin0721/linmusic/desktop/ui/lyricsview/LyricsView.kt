@@ -190,6 +190,8 @@ private val EdgeFade = 48.dp
 private val LightTopTintHeight = 360.dp
 private val HeaderButtonSize = 32.dp
 private val HeaderTopPadding = 16.dp
+// 封面随窗口连续变化，固定请求尺寸避免反复换缩略图
+private val LyricsCoverRequest = 640.dp
 // 歌名行底边：阴影到此为止，歌词区也从这里起算（与顶栏下半部分重叠）
 private val HeaderTitleRowBottom = HeaderTopPadding + HeaderButtonSize
 private val InactiveColor: Color @Composable @ReadOnlyComposable get() = LocalImmersiveColors.current.let { if (it.onLight) it.inactive else it.content.copy(alpha = 0.55f) }
@@ -1374,7 +1376,7 @@ private fun PluginLyricsContent(
                             size,
                             modifier = coverModifier,
                             shape = shape,
-                            requestSize = DesktopDimens.NowPlayingMaxWidth,
+                            requestSize = LyricsCoverRequest,
                             holdPrevious = true,
                             onClick = track.artworkUri?.takeIf { it.isNotBlank() }?.let { url ->
                                 { bounds -> navigator.openCoverPreview(url, track.title, bounds) }

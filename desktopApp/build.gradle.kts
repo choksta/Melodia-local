@@ -6,6 +6,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
+import java.util.jar.Attributes
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -576,6 +579,7 @@ afterEvaluate {
     tasks.matching { it.name == "createReleaseDistributable" }.configureEach { dependsOn(verifyReleaseAotCache) }
     tasks.withType<AbstractJPackageTask>().matching { it.name == "createReleaseDistributableImpl" }.configureEach {
         doLast {
+            if (isLinux) collapseLauncherClasspath(destinationDir.get().asFile.resolve("Melodia/lib/app"))
             destinationDir.get().asFile.walkTopDown().filter { it.extension == "jar" }.forEach { jar ->
                 if (!jar.setLastModified(aotJarTime * 1_000)) throw GradleException("无法设置修改时间：${jar.absolutePath}")
             }
@@ -630,15 +634,18 @@ afterEvaluate {
             )
             // 覆盖 jpackage 默认桌面文件，启动时限制 glibc 内存池数量并补充 StartupWMClass
             val desktopTemplate = layout.projectDirectory.file("packaging/linux/Melodia.desktop")
+            // JDK 25 的 jpackage 打 deb 时忽略 --icon，需以同名资源覆盖默认图标
+            val desktopIcon = layout.projectDirectory.file("icons/melodia-256.png")
             val targetDir = layout.buildDirectory.dir("compose/tmp/deb-resources").get()
             val customProvider = project.provider {
-                val template = desktopTemplate.asFile
-                if (!template.isFile) {
-                    throw GradleException("打包 deb 缺少文件：${template.absolutePath}")
+                val missing = listOf(desktopTemplate, desktopIcon).map { it.asFile }.filterNot { it.isFile }
+                if (missing.isNotEmpty()) {
+                    throw GradleException("打包 deb 缺少文件：${missing.joinToString { it.absolutePath }}")
                 }
                 val dir = targetDir.asFile
                 dir.mkdirs()
-                template.copyTo(File(dir, template.name), overwrite = true)
+                desktopTemplate.asFile.copyTo(File(dir, "Melodia.desktop"), overwrite = true)
+                desktopIcon.asFile.copyTo(File(dir, "Melodia.png"), overwrite = true)
                 targetDir
             }
             // Compose 1.13 起打安装包时不再传 --resource-dir，改为显式追加
@@ -878,4 +885,31 @@ fun processReleaseJar(jar: File, target: NativeTarget = resolveNativeTarget()) {
     if (!jar.delete() || !temp.renameTo(jar)) {
         throw GradleException("处理 release jar 失败：${jar.absolutePath}")
     }
+}
+
+// Linux 启动器经管道传递启动参数且只读一次，超过 4 KB 可能读不全而崩溃（JDK-8380085），类路径收进清单 jar 以缩短参数
+fun collapseLauncherClasspath(appDir: File) {
+    val cfg = File(appDir, "Melodia.cfg")
+    if (!cfg.isFile) throw GradleException("未找到启动配置：${cfg.absolutePath}")
+    val key = "app.classpath="
+    val (classpath, others) = cfg.readLines().partition { it.startsWith(key) }
+    val jars = classpath.map { it.removePrefix("$key\$APPDIR/") }
+    val missing = jars.filterNot { File(appDir, it).isFile }
+    if (jars.isEmpty() || missing.isNotEmpty()) {
+        throw GradleException("启动配置的类路径无法识别：${missing.ifEmpty { listOf(cfg.absolutePath) }}")
+    }
+
+    val manifest = Manifest().apply {
+        mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
+        mainAttributes[Attributes.Name.CLASS_PATH] = jars.joinToString(" ")
+    }
+    JarOutputStream(File(appDir, "classpath.jar").outputStream(), manifest).close()
+    cfg.writeText(
+        others.joinToString("\n", postfix = "\n") {
+            if (it == "[Application]") "$it\n$key\$APPDIR/classpath.jar" else it
+        }
+    )
+
+    // 展开安装路径与指针开销后约翻倍，留足余量
+    if (cfg.length() > 2048) throw GradleException("Linux 启动参数过长（${cfg.length()} 字节），启动时可能崩溃")
 }

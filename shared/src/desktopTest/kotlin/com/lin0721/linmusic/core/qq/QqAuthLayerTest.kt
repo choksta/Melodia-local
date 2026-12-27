@@ -347,6 +347,26 @@ class QqAuthLayerTest {
     }
 
     @Test
+    fun `QQ 登录以安卓标识续期，微信登录仍用网页标识`() = runTest {
+        val body = """{"code":0,"req_0":{"code":0,"data":{"musicid":123,"musickey":"NEW"}}}"""
+        repeat(2) { server.enqueue(MockResponse().setBody(body)) }
+        val credential = QqCredential(musicid = 123L, strMusicid = "123", musickey = "MK", refreshKey = "RK")
+
+        authService.refreshToken(credential.copy(loginType = QqConfig.LOGIN_TYPE_QQ)).getOrThrow()
+        authService.refreshToken(credential.copy(loginType = QqConfig.LOGIN_TYPE_WECHAT)).getOrThrow()
+
+        val qqRequest = server.takeRequest()
+        val qqComm = Json.parseToJsonElement(qqRequest.body.readUtf8()).jsonObject["comm"]!!.jsonObject
+        assertEquals(QqConfig.ANDROID_USER_AGENT, qqRequest.getHeader("User-Agent"))
+        assertEquals("11", qqComm["ct"]!!.jsonPrimitive.content)
+        assertEquals("2", qqComm["tmeLoginType"]!!.jsonPrimitive.content)
+
+        val wxComm = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["comm"]!!.jsonObject
+        assertEquals("24", wxComm["ct"]!!.jsonPrimitive.content)
+        assertEquals("1", wxComm["tmeLoginType"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `续期三种 loginType 的 param 字段精确匹配`() {
         val base = QqCredential(
             musicid = 123L,
@@ -380,6 +400,8 @@ class QqAuthLayerTest {
         assertEquals(AppError.Unauthorized, QqCgiClient.mapQqBizError(1000, notifyUnauthorized = false))
         assertEquals(AppError.Unauthorized, QqCgiClient.mapQqBizError(104400, notifyUnauthorized = false))
         assertEquals(AppError.Unauthorized, QqCgiClient.mapQqBizError(104401, notifyUnauthorized = false))
+        assertEquals(AppError.PlaylistWriteDenied, QqCgiClient.mapQqBizError(80105, notifyUnauthorized = false))
+        assertFalse(isExplicitQqTokenInvalid(AppError.PlaylistWriteDenied))
         assertTrue(isExplicitQqTokenInvalid(AppError.BizError(1000, "expired")))
         assertTrue(isExplicitQqTokenInvalid(AppError.Unauthorized))
         assertFalse(isExplicitQqTokenInvalid(AppError.NetworkError()))

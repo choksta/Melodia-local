@@ -210,6 +210,7 @@ object ZhCnStrings : MelodiaStrings {
         override val parse = "数据解析失败"
         override val bizDefault = "操作失败，请重试"
         override val kugouVerifyRequired = "账号需要安全验证，请在酷狗官方 App 中完成后重试"
+        override val playlistWriteDenied = "当前 QQ 登录状态无法修改歌单，请重新登录 QQ 音乐"
     }
 
     override val nav: NavStrings = object : NavStrings {

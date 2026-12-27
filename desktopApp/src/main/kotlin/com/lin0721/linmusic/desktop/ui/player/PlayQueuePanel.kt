@@ -60,6 +60,7 @@ import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Album
 import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlayMode
 import com.lin0721.linmusic.core.player.PlaybackController
@@ -69,6 +70,7 @@ import com.lin0721.linmusic.core.player.resolveQueueSourceDestination
 import com.lin0721.linmusic.core.share.SongShareLink
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.theme.themedShadow
+import com.lin0721.linmusic.desktop.data.DesktopResourceProvider
 import com.lin0721.linmusic.desktop.ui.track.DISABLED_ROW_ALPHA
 import com.lin0721.linmusic.desktop.ui.track.PlatformBadge
 import com.lin0721.linmusic.desktop.ui.track.rememberQueueItemUnavailable
@@ -195,7 +197,7 @@ fun PlayQueuePanel(
         onToggleLike = { songId, like ->
             scope.launch {
                 songLikeRepository.likeSong(songId, like).collect { result ->
-                    result.onFailure { navigator.showMessage(AppI18n.current.home.dailyActionFailed) }
+                    result.onFailure { navigator.showMessage(it.toUserMessage(DesktopResourceProvider())) }
                 }
             }
         },

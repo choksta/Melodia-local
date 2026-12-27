@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
@@ -140,11 +141,8 @@ class LanLinkKeepaliveStabilityTest {
     fun sessionSendFailureImmediatelyClosesSocket(): Unit = runBlocking {
         val tempDir = Files.createTempDirectory("melodia-lanlink-sendfail").toFile()
         try {
-            val hostStore = PlaylistExternalTrackStore(PreferencesStores.get(File(tempDir, "host_ext.preferences_pb")))
             val clientStore = PlaylistExternalTrackStore(PreferencesStores.get(File(tempDir, "client_ext.preferences_pb")))
-            val hostUsers = UserPreferences(PreferencesStores.get(File(tempDir, "host_user.preferences_pb")))
             val clientUsers = UserPreferences(PreferencesStores.get(File(tempDir, "client_user.preferences_pb")))
-            hostUsers.upsertAccount(StoredAccount(uid = 4001L, nickname = "Host"))
             clientUsers.upsertAccount(StoredAccount(uid = 4001L, nickname = "Client"))
 
             val deviceKey = LanLinkCrypto.randomBytes(LanLinkCrypto.AES_KEY_BYTES)
@@ -161,17 +159,6 @@ class LanLinkKeepaliveStabilityTest {
                 }
                 val hostSocket = hostAccept.await()
 
-                val hostSession = LanLinkSession(
-                    socket = hostSocket,
-                    sessionKey = sessionKey,
-                    isHost = true,
-                    peerDeviceId = "client-1",
-                    peerDeviceName = "Pixel",
-                    store = hostStore,
-                    userPreferences = hostUsers,
-                    onUnpairedByPeer = {},
-                    onSyncStateChanged = { _, _ -> }
-                )
                 val clientSession = LanLinkSession(
                     socket = clientSocket,
                     sessionKey = sessionKey,
@@ -184,11 +171,13 @@ class LanLinkKeepaliveStabilityTest {
                     onSyncStateChanged = { _, _ -> }
                 )
 
-                val hostJob = launch(Dispatchers.IO) { runCatching { hostSession.run() } }
                 val clientJob = launch(Dispatchers.IO) { runCatching { clientSession.run() } }
 
-                // 发送一帧确认双方已进入读循环，再主动关闭客户端输出流制造写失败
-                clientSession.sendMessage(LanLinkMessage.Ping(123L))
+                // 对端只收不关，读到客户端首帧后再关闭输出流制造写失败，否则首帧失败或对端断开会提前关闭套接字
+                withContext(Dispatchers.IO) {
+                    hostSocket.soTimeout = 5_000
+                    LanLinkFrameCodec.readFrame(hostSocket.getInputStream())
+                }
                 clientSocket.shutdownOutput()
                 assertFalse(clientSocket.isClosed)
 
@@ -198,10 +187,8 @@ class LanLinkKeepaliveStabilityTest {
                 assertTrue(sendError is IOException)
                 assertTrue(clientSocket.isClosed)
 
-                withTimeout(5_000L) {
-                    clientJob.join()
-                    hostJob.join()
-                }
+                withTimeout(5_000L) { clientJob.join() }
+                hostSocket.close()
             }
         } finally {
             tempDir.deleteRecursively()

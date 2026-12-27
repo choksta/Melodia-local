@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // 进度轮询：按可调间隔从控制器读取播放进度，并维护当前时长
@@ -51,12 +52,13 @@ class PlaybackProgressTracker(
         }
     }
 
-    fun start(isPlaying: () -> Boolean, onTick: suspend (positionMs: Long) -> Unit) {
+    fun start(isPlaying: StateFlow<Boolean>, onTick: suspend (positionMs: Long) -> Unit) {
         scope.launch {
             while (true) {
+                // 暂停时等 Media3 的状态通知，不取消正在执行的存档等业务。
+                if (!isPlaying.value) isPlaying.first { it }
                 // 只有当播放器处于就绪播放状态时，才去轮询更新当前进度，防止在切歌缓冲时读到残留或脏进度值
-                val isReady = controller.playbackState == Player.STATE_READY
-                if (isPlaying() && isReady) {
+                if (controller.playbackState == Player.STATE_READY) {
                     val curPos = controller.currentPosition
                     _currentPosition.value = curPos
                     onTick(curPos)

@@ -85,6 +85,8 @@ import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.i18n.strings.HomeStrings
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.network.ResourceProvider
+import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
@@ -274,6 +276,7 @@ private fun DailyRecommendReadyContent(
     val showTrackIndex by settingsPreferences.playlistTrackIndexEnabled.collectAsStateWithLifecycle(false)
     val showLikedBadge = rememberShowLikedBadge()
     val scope = rememberCoroutineScope()
+    val resourceProvider: ResourceProvider = koinInject()
     val h = S.home
 
     var collectSongId by remember { mutableStateOf<Long?>(null) }
@@ -536,7 +539,7 @@ private fun DailyRecommendReadyContent(
                                                             val homeStrings = AppI18n.current.home
                                                             songLikeRepository.likeSong(song.id, true).first()
                                                                 .onSuccess { ToastManager.showToast(homeStrings.dailyAddedToLiked) }
-                                                                .onFailure { ToastManager.showToast(homeStrings.dailyActionFailed) }
+                                                                .onFailure { ToastManager.showToast(it.toUserMessage(resourceProvider)) }
                                                         }
                                                     }
                                                 },
@@ -714,9 +717,8 @@ private fun DailyRecommendReadyContent(
             },
             onToggleLike = { songId, like ->
                 scope.launch {
-                    val homeStrings = AppI18n.current.home
                     songLikeRepository.likeSong(songId, like).first()
-                        .onFailure { ToastManager.showToast(homeStrings.dailyActionFailed) }
+                        .onFailure { ToastManager.showToast(it.toUserMessage(resourceProvider)) }
                 }
             },
             onCollectClick = { songId ->

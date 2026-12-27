@@ -51,7 +51,8 @@ class LocalLibraryRepository(
         return syncEntries(entries)
     }
 
-    suspend fun syncEntries(entries: List<LocalMediaEntry>): Int {
+    // prunable 限定可清理的旧条目，避免删掉扫描期间新入库的歌曲；为空时不限定
+    suspend fun syncEntries(entries: List<LocalMediaEntry>, prunable: Set<String>? = null): Int {
         val existingByLocation = trackDao.getAll().associateBy { it.location }
         val incomingLocations = HashSet<String>(entries.size)
         val upserts = ArrayList<LocalTrackEntity>(entries.size)
@@ -61,7 +62,9 @@ class LocalLibraryRepository(
             buildUpsertEntity(entry, existingByLocation[entry.location])?.let(upserts::add)
         }
 
-        val toDelete = existingByLocation.keys.filter { it !in incomingLocations }
+        val toDelete = existingByLocation.keys.filter {
+            it !in incomingLocations && (prunable == null || it in prunable)
+        }
         trackDao.applySync(upserts, toDelete)
         return upserts.size
     }

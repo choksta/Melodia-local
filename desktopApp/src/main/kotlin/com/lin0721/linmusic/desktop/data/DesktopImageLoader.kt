@@ -10,12 +10,18 @@ import com.lin0721.linmusic.desktop.app.DesktopPaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import okio.Path.Companion.toOkioPath
+import java.awt.GraphicsEnvironment
+import java.awt.HeadlessException
 import java.io.File
 
 private const val TAG = "DesktopImageLoader"
 
 // 位图像素在 Skia 原生内存里，按堆比例会随最大堆放大，改为固定上限
-private const val MEMORY_CACHE_MAX_BYTES = 48L * 1024 * 1024
+private const val MEMORY_CACHE_MAX_BYTES = 24L * 1024 * 1024
+
+// 高缩放屏按 1.5～2 倍解码，单张封面更大，上限太小会在来回滚动时反复解码
+private const val HIGH_DENSITY_MEMORY_CACHE_MAX_BYTES = 48L * 1024 * 1024
+private const val HIGH_DENSITY_SCALE = 1.5
 private const val DECODER_PARALLELISM = 4
 private const val FETCHER_PARALLELISM = 8
 
@@ -34,11 +40,20 @@ object DesktopImageLoader {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun create(context: PlatformContext, cacheDir: File = DesktopPaths.imageCacheDir, maxBytes: Long = DISK_CACHE_MAX_BYTES): ImageLoader =
         ImageLoader.Builder(context)
-            .memoryCache { MemoryCache.Builder().maxSizeBytes(MEMORY_CACHE_MAX_BYTES).build() }
+            .memoryCache { MemoryCache.Builder().maxSizeBytes(memoryCacheMaxBytes(maxScreenScale())).build() }
             .diskCache { DiskCache.Builder().directory(cacheDir.toOkioPath()).maxSizeBytes(maxBytes).build() }
             .decoderCoroutineContext(Dispatchers.IO.limitedParallelism(DECODER_PARALLELISM))
             .fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(FETCHER_PARALLELISM))
             .build()
+
+    internal fun memoryCacheMaxBytes(screenScale: Double): Long =
+        if (screenScale >= HIGH_DENSITY_SCALE) HIGH_DENSITY_MEMORY_CACHE_MAX_BYTES else MEMORY_CACHE_MAX_BYTES
+
+    private fun maxScreenScale(): Double = try {
+        GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.maxOfOrNull { it.defaultConfiguration.defaultTransform.scaleX } ?: 1.0
+    } catch (_: HeadlessException) {
+        1.0
+    }
 
     fun diskCacheSize(): Long = SingletonImageLoader.get(PlatformContext.INSTANCE).diskCache?.size ?: 0L
 

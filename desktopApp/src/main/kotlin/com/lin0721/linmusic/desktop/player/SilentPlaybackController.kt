@@ -257,8 +257,6 @@ class SilentPlaybackController : DesktopPlaybackController {
 
     override fun disableIntelligence() = Unit
 
-    override val intelligencePreferred: StateFlow<Boolean> = MutableStateFlow(false)
-
     override fun toggleIntelligence() = Unit
 
     override fun startPersonalFm(items: List<QueueItem>) {

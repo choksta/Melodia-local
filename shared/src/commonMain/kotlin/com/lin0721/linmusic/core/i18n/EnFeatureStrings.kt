@@ -95,7 +95,6 @@ internal val EnHomeStrings: HomeStrings = object : HomeStrings {
     override val dailyNoMatchingSongs = "No matching songs"
     override val dailyEmptySongs = "No recommended songs"
     override val dailyAddedToLiked = "Added to Liked Songs"
-    override val dailyActionFailed = "Action failed"
     override val dailyMoreActionsDesc = "More options"
     override val dailyMoreDesc = "More"
     override val dailyAddToPlaylist = "Add to Queue"

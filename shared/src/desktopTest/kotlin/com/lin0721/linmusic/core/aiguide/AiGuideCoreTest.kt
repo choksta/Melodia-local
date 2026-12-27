@@ -147,7 +147,7 @@ class AiGuideCoreTest {
                 apiKey = "sk-secret",
                 model = "gpt-test"
             )
-            val chunks = client.stream(config, AiGuidePrompt.build(AiGuideTrack(1L, "G弦上的咏叹调", "巴赫", ""), ResolvedLanguage.ZH_CN)).toList()
+            val chunks = client.stream(config, AiGuidePrompt.build(AiGuideTrack(1L, "G弦上的咏叹调", "巴赫", ""), ResolvedLanguage.ZH_CN)).toList().map { it.getOrThrow() }
             assertEquals(listOf("## 作曲家\n", "巴赫"), chunks)
             assertNull(interceptedHeader)
 
@@ -412,7 +412,7 @@ class AiGuideCoreTest {
                 MockResponse().setBody("""data: {"choices":[{"delta":{"content":"巴赫"}}]}""" + "\n\ndata: [DONE]\n")
             )
             val config = AiGuideConfig(baseUrl, " ", "qwen3", provider = AiGuideProvider.CUSTOM)
-            assertEquals(listOf("巴赫"), client.stream(config, listOf(AiGuideMessage("user", "hi"))).toList())
+            assertEquals(listOf("巴赫"), client.stream(config, listOf(AiGuideMessage("user", "hi"))).toList().map { it.getOrThrow() })
             assertNull(server.takeRequest().getHeader("Authorization"))
         }
     }

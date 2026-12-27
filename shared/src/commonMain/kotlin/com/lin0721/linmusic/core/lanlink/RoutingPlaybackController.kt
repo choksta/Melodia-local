@@ -59,7 +59,6 @@ open class RoutingPlaybackController(
     override val sleepTimerRemaining: StateFlow<Long> = routeFlow(localController.sleepTimerRemaining, remoteController.sleepTimerRemaining)
     override val playContext: StateFlow<String?> = routeFlow(localController.playContext, remoteController.playContext)
     override val playSource: StateFlow<PlaySource?> = routeFlow(localController.playSource, remoteController.playSource)
-    override val intelligencePreferred: StateFlow<Boolean> = routeFlow(localController.intelligencePreferred, remoteController.intelligencePreferred)
     override val currentIndex: StateFlow<Int> = routeFlow(localController.currentIndex, remoteController.currentIndex)
     override val playMode: StateFlow<PlayMode> = routeFlow(localController.playMode, remoteController.playMode)
     override val queue: StateFlow<List<QueueItem>> = routeFlow(localController.queue, remoteController.queue)

@@ -38,6 +38,14 @@ class DesktopImageLoaderTest {
     }
 
     @Test
+    fun memoryCacheGrowsOnHighDensityScreens() {
+        assertEquals(24L * 1024 * 1024, DesktopImageLoader.memoryCacheMaxBytes(1.0))
+        assertEquals(24L * 1024 * 1024, DesktopImageLoader.memoryCacheMaxBytes(1.25))
+        assertEquals(48L * 1024 * 1024, DesktopImageLoader.memoryCacheMaxBytes(1.5))
+        assertEquals(48L * 1024 * 1024, DesktopImageLoader.memoryCacheMaxBytes(2.0))
+    }
+
+    @Test
     fun defaultCapacityIs500Mb() {
         assertEquals(500L * 1024 * 1024, DesktopImageLoader.DISK_CACHE_MAX_BYTES)
     }

@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.feature.settings.ui
 
+import androidx.lifecycle.viewModelScope
 import com.lin0721.linmusic.core.i18n.AppLanguage
 import com.lin0721.linmusic.core.lanlink.LanLinkPlaybackMode
 import com.lin0721.linmusic.core.log.AppLogger
@@ -11,8 +12,10 @@ import com.lin0721.linmusic.core.ui.skin.SkinRepository
 import com.lin0721.linmusic.core.ui.skin.SkinStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -45,6 +48,8 @@ class CommonSettingsViewModelTest {
 
     @After
     fun tearDown() {
+        // 等后台写入全部结束再重置，否则恢复到主线程时会与重置冲突
+        runBlocking { vm.viewModelScope.coroutineContext.job.cancelAndJoin() }
         Dispatchers.resetMain()
         AppLogger.setLevel(AppLogger.LogLevel.WARN)
         dir.deleteRecursively()

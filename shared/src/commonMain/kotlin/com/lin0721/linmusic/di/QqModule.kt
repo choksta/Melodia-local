@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.di
 
+import com.lin0721.linmusic.core.auth.SessionMonitor
 import com.lin0721.linmusic.core.decrypt.EncryptedAudioDecryptor
 import com.lin0721.linmusic.core.decrypt.UnavailableAudioDecryptor
 import com.lin0721.linmusic.core.platform.PlatformEnablement
@@ -43,7 +44,13 @@ val qqModule = module {
     single { QqSearchService(get()) }
     single { QqArtistService(get(), get()) }
     single { QqAlbumService(get(), get()) }
-    single { QqPlaylistService(get(), get()) }
+    single {
+        QqPlaylistService(
+            cgiClient = get(),
+            userPreferences = get(),
+            renewSession = { account -> getOrNull<SessionMonitor>()?.renewPlatformSession(account) }
+        )
+    }
     single { QqLikeService(get(), get(), get()) }
     single { QqDiscoverService(get(), get()) }
     single { QqCommentService(get(), get(), isQqEnabled()) }

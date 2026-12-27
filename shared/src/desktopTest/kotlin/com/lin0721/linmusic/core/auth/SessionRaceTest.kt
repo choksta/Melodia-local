@@ -61,6 +61,37 @@ class SessionRaceTest {
     }
 
     @Test
+    fun `业务接口被拒后主动续期，凭据已更新时直接复用`() = runTest {
+        prefs.upsertPlatformAccount(kugouAccount("old"))
+        val rejected = prefs.activeAccountOf(MusicPlatform.KUGOU).first()!!
+        var refreshCount = 0
+        val provider = GatedKugouProvider { account ->
+            refreshCount++
+            Result.success(PlatformAuthResult(account.copy(credentials = mapOf("token" to "refreshed"))))
+        }
+        provider.release.complete(Unit)
+        val monitor = kugouMonitor(provider)
+
+        assertEquals("refreshed", monitor.renewPlatformSession(rejected)?.credentials?.get("token"))
+        assertEquals("refreshed", storedKugouToken())
+        assertEquals("refreshed", monitor.renewPlatformSession(rejected)?.credentials?.get("token"))
+        assertEquals(1, refreshCount)
+    }
+
+    @Test
+    fun `主动续期失败时保留账号`() = runTest {
+        prefs.upsertPlatformAccount(kugouAccount("old"))
+        val provider = GatedKugouProvider {
+            Result.failure(AppError.BizError(code = 20018, rawMsg = "token invalid"))
+        }
+        provider.release.complete(Unit)
+        val rejected = prefs.activeAccountOf(MusicPlatform.KUGOU).first()!!
+
+        assertEquals(null, kugouMonitor(provider).renewPlatformSession(rejected))
+        assertEquals("old", storedKugouToken())
+    }
+
+    @Test
     fun `续期途中重新登录后旧续期失败不会移除新账号`() = runTest {
         prefs.upsertPlatformAccount(kugouAccount("old"))
         val provider = GatedKugouProvider {

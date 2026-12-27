@@ -194,8 +194,8 @@ class MpvPlaybackController(
     override val sleepTimerRemaining: StateFlow<Long> = sleepTimer.remaining
     override val playContext: StateFlow<String?> = playbackQueue.playContext
     override val playSource: StateFlow<PlaySource?> = playbackQueue.playSource
-    private val _intelligencePreferred = MutableStateFlow(false)
-    override val intelligencePreferred: StateFlow<Boolean> = _intelligencePreferred.asStateFlow()
+    // 播放「我喜欢的音乐」时是否自动进入心动
+    private var intelligencePreferred = false
     private var intelligenceRequestSeq = 0L
     override val currentIndex: StateFlow<Int> = playbackQueue.currentIndex
     override val playMode: StateFlow<PlayMode> = playbackQueue.playMode
@@ -323,6 +323,7 @@ class MpvPlaybackController(
     init {
         scope.launch {
             while (true) {
+                if (!_isPlaying.value) _isPlaying.first { it }
                 delay(TICK_INTERVAL_MS)
                 onTick()
             }
@@ -457,7 +458,7 @@ class MpvPlaybackController(
         if (restoreAttempted) return
         restoreAttempted = true
         scope.launch {
-            preferences.intelligencePreferred.collect { _intelligencePreferred.value = it }
+            preferences.intelligencePreferred.collect { intelligencePreferred = it }
         }
         val mode = stateStore.loadPlayMode()
         val queueState = stateStore.loadQueueState()
@@ -511,14 +512,14 @@ class MpvPlaybackController(
         if (items.isEmpty()) return
         val seq = ++intelligenceRequestSeq
         playQueueInternal(items, startIndex, playContext, source, startPositionMs)
-        if (playContext == null && _intelligencePreferred.value &&
+        if (playContext == null && intelligencePreferred &&
             com.lin0721.linmusic.core.player.IntelligenceModePolicy.isNeteaseLikedPlaylistSource(source)
         ) {
             val seedItem = items.getOrNull(startIndex.coerceIn(items.indices)) ?: return
             scope.launch {
                 val likedId = repository.getLikedPlaylistId().getOrNull() ?: return@launch
                 if (!com.lin0721.linmusic.core.player.IntelligenceModePolicy.canAutoEnter(
-                        intelligencePreferred = _intelligencePreferred.value,
+                        intelligencePreferred = intelligencePreferred,
                         playContext = playContext,
                         source = source,
                         likedPlaylistId = likedId,
@@ -562,8 +563,8 @@ class MpvPlaybackController(
             SimilarRoamingController.CONTEXT_ROAMING -> roaming.prepare()
             CONTEXT_PERSONAL_FM -> personalFm.prepare()
             CONTEXT_INTELLIGENCE -> {
-                // 备份进入心动模式前的队列，供关闭时还原
-                playbackQueue.takeSnapshot()
+                // 备份进入心动模式前的队列，心动中重复开启时保留最初的备份
+                if (playbackQueue.playContext.value != CONTEXT_INTELLIGENCE) playbackQueue.takeSnapshot()
             }
         }
 
@@ -904,6 +905,8 @@ class MpvPlaybackController(
     }
 
     override fun disableIntelligence() {
+        // 作废进行中的推荐请求，避免关闭后又被切回心动队列
+        intelligenceRequestSeq++
         setIntelligencePreferred(false)
         if (playbackQueue.playContext.value != CONTEXT_INTELLIGENCE) return
         playbackQueue.exitSpecialContext()
@@ -911,14 +914,12 @@ class MpvPlaybackController(
     }
 
     override fun setIntelligencePreferred(enabled: Boolean) {
-        _intelligencePreferred.value = enabled
+        intelligencePreferred = enabled
         scope.launch { preferences.saveIntelligencePreferred(enabled) }
     }
 
     override fun toggleIntelligence() {
-        // 旧版本遗留的心动队列没有偏好记录，同样视为开启
-        if (_intelligencePreferred.value || playbackQueue.playContext.value == CONTEXT_INTELLIGENCE) {
-            setIntelligencePreferred(false)
+        if (playbackQueue.playContext.value == CONTEXT_INTELLIGENCE) {
             disableIntelligence()
             return
         }
@@ -927,8 +928,8 @@ class MpvPlaybackController(
             _messages.tryEmit(AppI18n.current.player.core.heartModeNeteaseOnlyToast)
             return
         }
-        setIntelligencePreferred(true)
         if (current == null) {
+            setIntelligencePreferred(true)
             _messages.tryEmit(AppI18n.current.player.core.heartModeLikedOnlyToast)
             return
         }
@@ -947,6 +948,7 @@ class MpvPlaybackController(
                         coverUrl = track.al.picUrl
                     )
                 }
+                setIntelligencePreferred(true)
                 playQueueInternal(intelligenceItems, 0, CONTEXT_INTELLIGENCE, source, 0L)
                 _messages.tryEmit(AppI18n.current.home.toastHeartModeStarted)
             } else {

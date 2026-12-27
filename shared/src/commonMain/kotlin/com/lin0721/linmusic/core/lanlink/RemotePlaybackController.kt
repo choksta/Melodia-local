@@ -67,8 +67,6 @@ class RemotePlaybackController(
     private val _queue = MutableStateFlow<List<QueueItem>>(emptyList())
     override val queue: StateFlow<List<QueueItem>> = _queue.asStateFlow()
 
-    override val intelligencePreferred: StateFlow<Boolean> = MutableStateFlow(false)
-
     override val currentQueueItem: StateFlow<QueueItem?> =
         combine(_queue, _currentIndex) { items, index ->
             if (index in items.indices) items[index] else null

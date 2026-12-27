@@ -70,6 +70,8 @@ class MpvEngine private constructor(
 
     private val ctx: Pointer = mpv.mpv_create() ?: throw IllegalStateException("mpv_create 返回空句柄")
     private val running = AtomicBoolean(true)
+    // 收到 SHUTDOWN 只表示事件循环结束，句柄仍需由 release 回收一次。
+    private val released = AtomicBoolean(false)
     private val eventThread: Thread
     @Volatile private var lastAudioInfo: MpvAudioInfo? = null
     @Volatile private var cachedDeviceListJson: String? = null
@@ -95,7 +97,11 @@ class MpvEngine private constructor(
         setOption("demuxer-max-back-bytes", "16MiB")
         diskCacheDir?.let(::enableDiskCache)
         extraOptions.forEach { (name, value) -> setOption(name, value) }
-        check(mpv.mpv_initialize(ctx) >= 0) { "mpv_initialize 失败" }
+        if (mpv.mpv_initialize(ctx) < 0) {
+            // 构造失败时调用方拿不到引擎，无法再通过 release 回收句柄。
+            mpv.mpv_destroy(ctx)
+            error("mpv_initialize 失败")
+        }
         mpv.mpv_observe_property(ctx, OBSERVE_TIME_POS, "time-pos", MpvConst.FORMAT_DOUBLE)
         mpv.mpv_observe_property(ctx, OBSERVE_DURATION, "duration", MpvConst.FORMAT_DOUBLE)
         mpv.mpv_observe_property(ctx, OBSERVE_PAUSE, "pause", MpvConst.FORMAT_FLAG)
@@ -239,15 +245,18 @@ class MpvEngine private constructor(
     }
 
     fun release() {
-        if (!running.compareAndSet(true, false)) return
-        mpv.mpv_wakeup(ctx)
+        if (!released.compareAndSet(false, true)) return
+        val wasRunning = running.getAndSet(false)
+        if (wasRunning) mpv.mpv_wakeup(ctx)
         eventThread.join(1000)
-        mpv.mpv_terminate_destroy(ctx)
+        if (wasRunning) mpv.mpv_terminate_destroy(ctx) else mpv.mpv_destroy(ctx)
     }
 
     private fun eventLoop() {
         while (running.get()) {
-            val event = mpv.mpv_wait_event(ctx, 0.5) ?: continue
+            // 平时阻塞等原生事件，release() 通过 mpv_wakeup 唤醒。缓冲期间保留超时告警。
+            val timeout = if (cacheStallStartMs != 0L && !cacheStallWarned) 0.5 else -1.0
+            val event = mpv.mpv_wait_event(ctx, timeout) ?: continue
             try {
                 when (event.getInt(MpvConst.EVENT_OFFSET_ID)) {
                     MpvConst.EVENT_NONE -> Unit
@@ -286,7 +295,7 @@ class MpvEngine private constructor(
         cacheStallWarned = false
     }
 
-    // 正式版只落 W 级日志，网络卡住不报错时靠这里留痕；事件循环每 0.5s 至少醒一次
+    // 正式版只落 W 级日志，网络卡住不报错时靠这里留痕
     private fun checkCacheStall() {
         if (cacheStallStartMs == 0L || cacheStallWarned) return
         if (System.currentTimeMillis() - cacheStallStartMs < CACHE_STALL_WARN_MS) return

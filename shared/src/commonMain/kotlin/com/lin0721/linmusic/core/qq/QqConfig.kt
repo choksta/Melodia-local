@@ -1,5 +1,8 @@
 package com.lin0721.linmusic.core.qq
 
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+
 // QQ 音乐 Web 协议配置与常量（参数对照 L-1124/QQMusicApi）
 class QqConfig(
     val cgiUrl: String = DEFAULT_CGI_URL,
@@ -76,5 +79,16 @@ class QqConfig(
         const val ANDROID_LOGIN_METHOD_PHONE = 3
         const val ANDROID_LOGIN_TYPE_PHONE = 0
         const val DEFAULT_PHONE_AREA_CODE = "86"
+
+        // 安卓端 comm 公共字段
+        fun androidComm(): Map<String, JsonElement> = mapOf(
+            "ct" to JsonPrimitive(ANDROID_CT),
+            "cv" to JsonPrimitive(ANDROID_CV),
+            "v" to JsonPrimitive(ANDROID_CV),
+            "chid" to JsonPrimitive(ANDROID_CHID),
+            "tmeAppID" to JsonPrimitive(ANDROID_TME_APP_ID),
+            "os_ver" to JsonPrimitive(ANDROID_OS_VER),
+            "phonetype" to JsonPrimitive(ANDROID_PHONE_TYPE)
+        )
     }
 }

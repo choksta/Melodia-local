@@ -14,6 +14,7 @@ class DesktopResourceProvider : ResourceProvider() {
             AppString.ErrorParse -> err.parse
             AppString.ErrorBizDefault -> err.bizDefault
             AppString.ErrorKugouVerifyRequired -> err.kugouVerifyRequired
+            AppString.ErrorPlaylistWriteDenied -> err.playlistWriteDenied
         }
     }
 }

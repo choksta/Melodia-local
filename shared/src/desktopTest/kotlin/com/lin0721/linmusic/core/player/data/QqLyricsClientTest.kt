@@ -74,7 +74,8 @@ class QqLyricsClientTest {
     }
 
     @Test fun liveWordTimingWhenRequested() {
-        org.junit.Assume.assumeTrue(System.getenv("MELODIA_LIVE_QQ_TEST") == "1")
+        // 不用 assumeTrue：重试插件会把跳过当作失败，导致整个任务的重试失效
+        if (System.getenv("MELODIA_LIVE_QQ_TEST") != "1") return
         runTest {
             val song = Track(id = 1, name = "又三郎", ar = listOf(Artist(name = "ヨルシカ")), dt = 227000)
             val lines = QqLyricsClient().fetch(song)

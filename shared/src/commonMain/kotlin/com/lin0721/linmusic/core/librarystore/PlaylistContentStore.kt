@@ -456,6 +456,15 @@ class PlaylistContentStore(
         libraryListStoreProvider?.invoke()?.onKugouSongLikeChanged(likedPlaylistId)
     }
 
+    // 先按增量修正歌曲数，保存弹窗随即可见，再标脏以服务端数据为准
+    fun onQqSongLikeChanged(likedPlaylistId: PlaylistId, trackCountDelta: Int) {
+        libraryListStoreProvider?.invoke()?.onPlaylistTracksChanged(
+            playlistId = likedPlaylistId,
+            trackCountDelta = trackCountDelta
+        )
+        markPlaylistDirty(likedPlaylistId)
+    }
+
     private suspend fun fetchContent(key: PlaylistContentKey): Result<PlaylistContent> {
         return when (key) {
             is PlaylistContentKey.Playlist -> fetchPlaylist(key)

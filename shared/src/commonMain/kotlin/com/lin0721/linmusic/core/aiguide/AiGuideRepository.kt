@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.builtins.serializer
@@ -108,13 +107,15 @@ class AiGuideRepository(
             val raw = buffer.toString()
             return if (webSearch) AiGuideCitationCleaner.clean(raw, complete) else raw
         }
-        // 只拦截上游错误，下游 collector 抛出的异常须原样透传
-        client.stream(config, messages)
-            .catch { e -> failure = e as? AiGuideError ?: AiGuideError.Network(e) }
-            .collect { delta ->
-                buffer.append(delta)
-                emit(AiGuideState.Streaming(visible(complete = false)))
-            }
+        client.stream(config, messages).collect { result ->
+            result.fold(
+                onSuccess = { delta ->
+                    buffer.append(delta)
+                    emit(AiGuideState.Streaming(visible(complete = false)))
+                },
+                onFailure = { e -> failure = e as? AiGuideError ?: AiGuideError.Network(e) }
+            )
+        }
         val error = failure
         val fullText = visible(complete = true)
         when {

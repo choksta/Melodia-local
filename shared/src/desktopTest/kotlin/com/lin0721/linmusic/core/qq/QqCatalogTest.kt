@@ -192,6 +192,24 @@ class QqCatalogTest {
     }
 
     @Test
+    fun `QQ 歌曲按播放开关和付费标记判断能否播放`() {
+        fun playable(fields: String): Boolean = QqTrackMapper.toUnifiedTrack(
+            json.parseToJsonElement("""{"mid": "M1", "name": "歌曲"$fields}""").jsonObject
+        )!!.playable
+
+        // 取自真实接口的字段组合
+        assertTrue(playable(""", "status": 31, "action": {"switch": 81683}, "pay": {"pay_play": 0}"""))
+        assertTrue(playable(""", "status": 0, "action": {"switch": 16897793}, "pay": {"pay_play": 1}"""))
+        assertFalse(playable(""", "status": 0, "action": {"switch": 134283265}, "pay": {"pay_play": 0}"""))
+        assertFalse(playable(""", "status": 0, "action": {"switch": 1}"""))
+
+        // 开关缺失或类型异常时不置灰
+        assertTrue(playable(""))
+        assertTrue(playable(""", "action": {}"""))
+        assertTrue(playable(""", "action": {"switch": "abc"}, "pay": 123"""))
+    }
+
+    @Test
     fun `QqSearchService 支持单曲歌手专辑歌单四类搜索及分页`() = runTest {
         server.enqueue(
             MockResponse().setBody(

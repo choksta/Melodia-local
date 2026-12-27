@@ -914,7 +914,19 @@ class SongLikeRepositoryImpl(
             }
             if (ops.isEmpty()) qqPendingLikes.remove(normalizedTrackId)
         }
+        if (result.isSuccess) {
+            val delta = if (op.previous == like) 0 else if (like) 1 else -1
+            notifyQqLikedPlaylistChanged(service, delta)
+        }
         return result
+    }
+
+    private suspend fun notifyQqLikedPlaylistChanged(service: QqLikeService, trackCountDelta: Int) {
+        val contentStore = playlistContentStoreProvider?.invoke() ?: return
+        val playlistId = qqLikedPlaylistId.value
+            ?: service.likedPlaylistTid().getOrNull()?.let { PlaylistId.of(MusicPlatform.QQ, it.toString()) }
+            ?: return
+        contentStore.onQqSongLikeChanged(playlistId, trackCountDelta)
     }
 
     private fun setQqLikedLocked(trackId: TrackId, liked: Boolean) {

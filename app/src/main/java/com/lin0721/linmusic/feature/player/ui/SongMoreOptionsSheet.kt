@@ -261,8 +261,8 @@ fun SongMoreOptionsSheet(
             }
 
             // 4. 心动模式：开=以当前歌曲为种子开启，关=恢复开启前的队列
-            // 本地歌曲无法作为种子开启，但已处于心动模式时仍保留关闭入口
-            if (!isPodcast && (!isLocalOnly || isIntelligence)) {
+            // 本地与外部平台歌曲无法作为种子开启，但已处于心动模式时仍保留关闭入口
+            if (!isPodcast && ((!isLocalOnly && !isExternal) || isIntelligence)) {
                 OptionRow(
                     icon = MelodiaIcons.Sparkle,
                     text = if (isIntelligence) coreStrings.disableHeartMode else coreStrings.enableHeartMode,

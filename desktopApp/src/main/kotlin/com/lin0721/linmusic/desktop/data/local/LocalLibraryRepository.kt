@@ -83,6 +83,9 @@ class LocalLibraryRepository(
 ) {
     private val ready = CompletableDeferred<Unit>()
     private val scanMutex = Mutex()
+
+    // 入库并加入歌单期间，扫描不能清理曲库
+    private val pruneMutex = Mutex()
     private val scanRunner = LocalScanRunner(scanner::refresh)
     private var matchJob: Job? = null
 
@@ -239,8 +242,13 @@ class LocalLibraryRepository(
         if (paths.isEmpty()) return
         scope.launch {
             ready.await()
-            refreshPaths(paths)
-            sharedPlaylists.addTracks(playlistId, paths)
+            guardDb {
+                pruneMutex.withLock {
+                    indexPaths(paths)
+                    val indexed = trackDao.getByLocations(paths).mapTo(HashSet()) { it.location }
+                    sharedPlaylists.addTracks(playlistId, paths.filter { it in indexed })
+                }
+            }
         }
     }
 
@@ -313,8 +321,10 @@ class LocalLibraryRepository(
                 sharedPlaylists.removeTrack(playlist.id, existing.location)
             } else {
                 val location = normalizePath(path)
-                ensureIndexed(location)
-                sharedPlaylists.addTracks(playlist.id, listOf(location))
+                pruneMutex.withLock {
+                    ensureIndexed(location)
+                    sharedPlaylists.addTracks(playlist.id, listOf(location))
+                }
             }
             existing != null
         }
@@ -322,9 +332,11 @@ class LocalLibraryRepository(
     suspend fun createPlaylistWithTrack(name: String, path: String): Result<Unit> =
         writeResult("新建本地歌单失败") {
             val location = normalizePath(path)
-            // 先确认能入库再建歌单，避免失败后留下空歌单
-            ensureIndexed(location)
-            sharedPlaylists.addTracks(createPlaylist(name), listOf(location))
+            pruneMutex.withLock {
+                // 先确认能入库再建歌单，避免失败后留下空歌单
+                ensureIndexed(location)
+                sharedPlaylists.addTracks(createPlaylist(name), listOf(location))
+            }
         }
 
     // 歌单条目外键指向曲库，未入库的下载歌曲要先补扫
@@ -444,6 +456,9 @@ class LocalLibraryRepository(
 
     private suspend fun scanAll() {
         ready.await()
+        // 快照须先于歌单与下载记录读取，之后新增的内容才不会被当成失效条目
+        val existing = trackDao.getAll()
+        val referencedBefore = playlistTrackLocations()
         val playlists = playlistDao.getPlaylists()
         val currentPlaylists = sharedPlaylists.observePlaylists().first()
         val folderPaths = currentPlaylists.flatMap { it.folderSources }.distinct()
@@ -452,7 +467,7 @@ class LocalLibraryRepository(
         val downloadMap = downloadList.associateBy { normalizePath(it.mediaStoreUri).lowercase() }
         val excluded = sharedLibrary.scanFilter.value.excludedFolders
 
-        val existingByPath = trackDao.getAll().associateBy { it.location.lowercase() }
+        val existingByPath = existing.associateBy { it.location.lowercase() }
 
         val candidateFiles = withContext(ioDispatcher) {
             val collected = LinkedHashMap<String, File>()
@@ -497,7 +512,13 @@ class LocalLibraryRepository(
                 _scanState.value = LocalScanState.Scanning(done, total)
             }
         }
-        sharedLibrary.syncEntries(result.tracks.map { it.toMediaEntry(downloadMap) })
+        pruneMutex.withLock {
+            val newlyReferenced = playlistTrackLocations() - referencedBefore
+            sharedLibrary.syncEntries(
+                entries = result.tracks.map { it.toMediaEntry(downloadMap) },
+                prunable = existing.mapTo(HashSet()) { it.location } - newlyReferenced
+            )
+        }
         // 下载曲目自动绑定 downloadRecord.songId
         for (dl in downloadList) {
             val norm = normalizePath(dl.mediaStoreUri)
@@ -509,6 +530,9 @@ class LocalLibraryRepository(
         _scanState.value = LocalScanState.Idle
         if (onlineState.isOnline() && playlists.isNotEmpty()) startAutoMatch()
     }
+
+    private suspend fun playlistTrackLocations(): Set<String> =
+        playlistDao.observeEntries().first().mapTo(HashSet()) { it.trackLocation }
 
     // ─── 标签编辑 ───
 

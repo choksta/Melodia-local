@@ -3,6 +3,7 @@ package com.lin0721.linmusic.core.qq
 import com.lin0721.linmusic.core.auth.AuthEvents
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.kugou.runCatchingCancellable
+import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.network.AppError
 import com.lin0721.linmusic.core.network.platformHttpLoggingInterceptor
 import com.lin0721.linmusic.core.source.MusicPlatform
@@ -37,6 +38,9 @@ import kotlin.coroutines.resumeWithException
 
 // QQ 音乐显式凭证失效业务码
 internal val QQ_EXPLICIT_TOKEN_INVALID_CODES = setOf(1000, 104400, 104401)
+
+// 凭据与请求的客户端标识不符，或凭据没有歌单写权限
+private const val QQ_PLAYLIST_WRITE_DENIED_CODE = 80105
 
 data class QqCgiResponse(
     val code: Int,
@@ -180,6 +184,7 @@ class QqCgiClient(
 
         val outerCode = payload["code"]?.jsonPrimitive?.intOrNull ?: 0
         if (outerCode != 0) {
+            AppLogger.w(TAG, "$module.$method 请求失败 outerCode=$outerCode")
             throw mapQqBizError(outerCode, null, notifyUnauthorized)
         }
         val req0 = payload["req_0"]?.jsonObject ?: throw AppError.ParseError
@@ -188,6 +193,7 @@ class QqCgiClient(
         if (code != 0 && code !in allowErrorCodes) {
             val msg = data["msg"]?.jsonPrimitive?.contentOrNull
                 ?: data["err_msg"]?.jsonPrimitive?.contentOrNull
+            AppLogger.w(TAG, "$module.$method 请求失败 code=$code")
             throw mapQqBizError(code, msg, notifyUnauthorized)
         }
         return QqCgiResponse(code = code, data = data, rawItem = req0)
@@ -286,6 +292,8 @@ class QqCgiClient(
     }
 
     companion object {
+        private const val TAG = "QqCgiClient"
+
         internal fun parseSetCookieHeaders(setCookieHeaders: List<String>): Map<String, String> {
             val result = LinkedHashMap<String, String>()
             for (raw in setCookieHeaders) {
@@ -312,6 +320,7 @@ class QqCgiClient(
                 }
                 return AppError.Unauthorized
             }
+            if (code == QQ_PLAYLIST_WRITE_DENIED_CODE) return AppError.PlaylistWriteDenied
             val message = rawMessage?.takeIf { it.isNotBlank() } ?: when (code) {
                 20261 -> "登录参数错误"
                 20271 -> "验证码错误"

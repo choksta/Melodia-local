@@ -14,6 +14,7 @@ import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRouter
@@ -25,6 +26,16 @@ import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverMeta
 import com.lin0721.linmusic.core.playlistexternal.PlaylistCoverResolver
 import com.lin0721.linmusic.core.playlistexternal.PlaylistExternalTrackStore
 import com.lin0721.linmusic.core.preferences.PreferencesStores
+import com.lin0721.linmusic.core.qq.QqCgiClient
+import com.lin0721.linmusic.core.qq.QqConfig
+import com.lin0721.linmusic.core.qq.QqLikeService
+import com.lin0721.linmusic.core.qq.QqPlaylistService
+import com.lin0721.linmusic.core.songlike.LikeSongListRequest
+import com.lin0721.linmusic.core.songlike.LikeSongListResponse
+import com.lin0721.linmusic.core.songlike.LikeSongRequest
+import com.lin0721.linmusic.core.songlike.LikeSongResponse
+import com.lin0721.linmusic.core.songlike.SongLikeApi
+import com.lin0721.linmusic.core.songlike.SongLikeRepositoryImpl
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.userartist.UserArtistRepository
 import com.lin0721.linmusic.core.userplaylist.UserPlaylist
@@ -39,12 +50,15 @@ import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -757,5 +771,87 @@ class LibraryListStoreTest {
             setOf("kugou_u1/library_playlists_kugou_u1.json", "100/library_playlists_netease_100.json"),
             cachedFiles()
         )
+    }
+
+    @Test
+    fun `QQ 红心变化后歌曲数立即修正并重新拉取`() = runBlocking {
+        val accountId = AccountId.qq("10001")
+        val prefs = UserPreferences(InMemoryPreferencesStore(), nowMs = { nowMs })
+        prefs.upsertPlatformAccount(
+            StoredAccount(uid = 10001L, platform = MusicPlatform.QQ, platformUid = "10001", nickname = "QQ")
+        )
+        prefs.setCurrentPlatform(MusicPlatform.QQ)
+
+        val refetch = CompletableDeferred<Int>()
+        var fetchCount = 0
+        val platformRepo = object : PlatformLibraryRepository by FakePlatformLibraryRepo(emptyList()) {
+            override fun getUserPlaylists(accountId: AccountId, limit: Int) = flow {
+                val count = if (fetchCount++ == 0) 8 else refetch.await()
+                emit(
+                    Result.success(
+                        listOf(
+                            UnifiedUserPlaylist(
+                                id = PlaylistId.of(MusicPlatform.QQ, "9001"),
+                                name = "我喜欢",
+                                trackCount = count,
+                                isLikedPlaylist = true
+                            )
+                        )
+                    )
+                )
+            }
+        }
+        val listStore = LibraryListStore(
+            userPlaylistRepository = FakeUserPlaylistsRepo { Result.success(emptyList()) },
+            userArtistRepository = FakeUserArtistsRepo(),
+            libraryRepository = FakeLibRepo(),
+            platformLibraryRouter = PlatformLibraryRouter(
+                mapOf(MusicPlatform.NETEASE to platformRepo, MusicPlatform.QQ to platformRepo)
+            ),
+            userPreferences = prefs,
+            onlineState = FakeOnlineState(true),
+            nowMs = { nowMs },
+            scope = storeScope
+        )
+        val contentStore = PlaylistContentStore(
+            playlistRepository = FakePlaylistRepository(),
+            onlineState = FakeOnlineState(true),
+            nowMs = { nowMs },
+            scope = storeScope,
+            libraryListStoreProvider = { listStore }
+        )
+        var likeResult = Result.failure<Unit>(IllegalStateException("denied"))
+        val likeService = object : QqLikeService(QqPlaylistService(QqCgiClient(QqConfig(), prefs), prefs), prefs) {
+            override suspend fun likedPlaylistTid(): Result<Long> = Result.success(9001L)
+            override suspend fun likeTrack(songMid: String, songId: Long, songType: Int): Result<Unit> = likeResult
+        }
+        val songLikeRepo = SongLikeRepositoryImpl(
+            apiService = object : SongLikeApi {
+                override suspend fun likeSong(body: LikeSongRequest) = LikeSongResponse(code = 200)
+                override suspend fun getLikedSongIds(body: LikeSongListRequest) = LikeSongListResponse(code = 200)
+            },
+            scope = CoroutineScope(Job().apply { cancel() }),
+            userPreferences = prefs,
+            playlistContentStoreProvider = { contentStore },
+            qqLikeService = likeService
+        )
+        val playlists = listStore.observeUserPlaylists(accountId)
+        storeScope.launch { playlists.collect {} }
+        fun count(): Int? = playlists.value.data?.singleOrNull()?.trackCount
+        waitUntil { count().takeIf { it == 8 } }
+
+        val trackId = TrackId.qq("mid_1")
+        assertTrue(songLikeRepo.likeTrack(trackId, like = true).first().isFailure)
+        assertEquals(8, count())
+
+        likeResult = Result.success(Unit)
+        songLikeRepo.likeTrack(trackId, like = true).first().getOrThrow()
+        assertEquals(9, count())
+        songLikeRepo.likeTrack(trackId, like = true).first().getOrThrow()
+        assertEquals(9, count())
+
+        refetch.complete(20)
+        waitUntil { count().takeIf { it == 20 } }
+        Unit
     }
 }

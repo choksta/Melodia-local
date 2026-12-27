@@ -1,7 +1,9 @@
 package com.lin0721.linmusic.core.qq
 
+import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.kugou.runCatchingCancellable
+import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.network.AppError
 import com.lin0721.linmusic.core.platform.AccountId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
@@ -101,8 +103,13 @@ data class QqPlaylistSongInput(
 // QQ 音乐曲库、歌单与收藏服务（参数对照 L-1124/QQMusicApi user.py 与 songlist.py）
 open class QqPlaylistService(
     private val cgiClient: QqCgiClient,
-    private val userPreferences: UserPreferences
+    private val userPreferences: UserPreferences,
+    private val renewSession: suspend (StoredAccount) -> StoredAccount? = { null }
 ) {
+    // 续期后仍无写权限的凭据，不再反复续期
+    @Volatile
+    private var unrecoverableMusickey: String? = null
+
     // 获取用户自建歌单列表（含我喜欢 dirid=201）
     open suspend fun getCreatedPlaylists(uin: Long? = null): Result<List<QqUserPlaylistSummaryDto>> =
         runCatchingCancellable {
@@ -424,16 +431,14 @@ open class QqPlaylistService(
         tid: Long = 0L
     ): Result<Unit> = runCatchingCancellable {
         require(dirId > 0) { "无效 QQ 歌单目录 ID: $dirId" }
-        val credential = activeCredential() ?: throw AppError.Unauthorized
+        val account = activeAccount() ?: throw AppError.Unauthorized
         if (songs.isEmpty()) return@runCatchingCancellable
 
-        val response = cgiClient.executeCgi(
-            module = "music.musicasset.PlaylistDetailWrite",
+        val response = writeSonglist(
+            account = account,
             method = "AddSonglist",
             param = buildSonglistOperParam(dirId = dirId, songs = songs, tid = tid),
-            credentialOverride = credential,
-            preserveBool = true,
-            signed = true
+            preserveBool = true
         )
         ensureRetCodeZero(response.data, "添加歌曲到歌单失败")
     }
@@ -445,15 +450,13 @@ open class QqPlaylistService(
         tid: Long = 0L
     ): Result<Unit> = runCatchingCancellable {
         require(dirId > 0) { "无效 QQ 歌单目录 ID: $dirId" }
-        val credential = activeCredential() ?: throw AppError.Unauthorized
+        val account = activeAccount() ?: throw AppError.Unauthorized
         if (songs.isEmpty()) return@runCatchingCancellable
 
-        val response = cgiClient.executeCgi(
-            module = "music.musicasset.PlaylistDetailWrite",
+        val response = writeSonglist(
+            account = account,
             method = "DelSonglist",
-            param = buildSonglistOperParam(dirId = dirId, songs = songs, tid = tid),
-            credentialOverride = credential,
-            signed = true
+            param = buildSonglistOperParam(dirId = dirId, songs = songs, tid = tid)
         )
         ensureRetCodeZero(response.data, "从歌单移除歌曲失败")
     }
@@ -615,11 +618,52 @@ open class QqPlaylistService(
         )
     }
 
-    private suspend fun activeCredential(): QqCredential? {
-        val account = userPreferences.activeAccountOf(MusicPlatform.QQ).first() ?: return null
-        return QqCredential.fromCredentialMap(account.credentials, fallbackUid = account.effectivePlatformUid)
-            .takeIf { it.isValid }
+    private suspend fun activeAccount(): StoredAccount? =
+        userPreferences.activeAccountOf(MusicPlatform.QQ).first()?.takeIf { it.toCredential().isValid }
+
+    private suspend fun activeCredential(): QqCredential? = activeAccount()?.toCredential()
+
+    private fun StoredAccount.toCredential(): QqCredential =
+        QqCredential.fromCredentialMap(credentials, fallbackUid = effectivePlatformUid)
+
+    // 凭据没有歌单写权限时续期一次再重试
+    private suspend fun writeSonglist(
+        account: StoredAccount,
+        method: String,
+        param: JsonObject,
+        preserveBool: Boolean = false
+    ): QqCgiResponse {
+        val credential = account.toCredential()
+        return try {
+            sendSonglistWrite(credential, method, param, preserveBool)
+        } catch (denied: AppError.PlaylistWriteDenied) {
+            if (!credential.usesAndroidClient || credential.musickey == unrecoverableMusickey) throw denied
+            val renewed = renewSession(account)?.toCredential()?.takeIf { it.isValid } ?: throw denied
+            try {
+                sendSonglistWrite(renewed, method, param, preserveBool)
+            } catch (stillDenied: AppError.PlaylistWriteDenied) {
+                unrecoverableMusickey = renewed.musickey
+                throw stillDenied
+            }
+        }
     }
+
+    // 验证码登录和续期后的凭据只接受安卓端写入
+    private suspend fun sendSonglistWrite(
+        credential: QqCredential,
+        method: String,
+        param: JsonObject,
+        preserveBool: Boolean
+    ): QqCgiResponse = cgiClient.executeCgi(
+        module = "music.musicasset.PlaylistDetailWrite",
+        method = method,
+        param = param,
+        commReplacement = if (credential.usesAndroidClient) JsonObject(QqConfig.androidComm()) else null,
+        userAgentOverride = if (credential.usesAndroidClient) QqConfig.ANDROID_USER_AGENT else null,
+        credentialOverride = credential,
+        preserveBool = preserveBool,
+        signed = true
+    )
 
     private fun buildSonglistOperParam(
         dirId: Int,
@@ -647,6 +691,7 @@ open class QqPlaylistService(
     private fun ensureRetCodeZero(data: JsonObject, fallbackMessage: String) {
         val retCode = data.qqSafeInt("retCode", 0)
         if (retCode != 0) {
+            AppLogger.w(TAG, "$fallbackMessage retCode=$retCode")
             throw AppError.BizError(retCode, fallbackMessage)
         }
     }
@@ -664,6 +709,7 @@ open class QqPlaylistService(
         }
 
     companion object {
+        private const val TAG = "QqPlaylistService"
         private const val MAX_DISST_PAGE_SIZE = 300
 
         // 对照 L-1124/QQMusicApi utils/common.py to_songlist_write_type

@@ -7,6 +7,7 @@ import com.lin0721.linmusic.core.captcha.PlatformCaptchaOutcome
 import com.lin0721.linmusic.core.kugou.runCatchingCancellable
 import com.lin0721.linmusic.core.network.AppError
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
@@ -136,19 +137,23 @@ class QqAuthService(
         )
 
     private fun buildAndroidPhoneComm(includeLoginType: Boolean): JsonObject = buildJsonObject {
-        put("ct", QqConfig.ANDROID_CT)
-        put("cv", QqConfig.ANDROID_CV)
-        put("v", QqConfig.ANDROID_CV)
-        put("chid", QqConfig.ANDROID_CHID)
-        put("tmeAppID", QqConfig.ANDROID_TME_APP_ID)
-        put("OpenUDID", androidDeviceId)
-        put("udid", androidDeviceId)
-        put("os_ver", QqConfig.ANDROID_OS_VER)
-        put("phonetype", QqConfig.ANDROID_PHONE_TYPE)
+        putAndroidDeviceComm()
         put("tmeLoginMethod", QqConfig.ANDROID_LOGIN_METHOD_PHONE)
         if (includeLoginType) {
             put("tmeLoginType", QqConfig.ANDROID_LOGIN_TYPE_PHONE)
         }
+    }
+
+    // 以网页标识续期换来的凭据没有歌单写权限
+    private fun buildAndroidRefreshComm(credential: QqCredential): JsonObject = buildJsonObject {
+        putAndroidDeviceComm()
+        put("tmeLoginType", credential.loginType)
+    }
+
+    private fun JsonObjectBuilder.putAndroidDeviceComm() {
+        QqConfig.androidComm().forEach { (k, v) -> put(k, v) }
+        put("OpenUDID", androidDeviceId)
+        put("udid", androidDeviceId)
     }
 
     suspend fun createQrLogin(method: QrLoginMethod = QrLoginMethod.DEFAULT): Result<QqQrCreateResult> =
@@ -174,6 +179,8 @@ class QqAuthService(
             method = "Login",
             param = param,
             commOverrides = mapOf("tmeLoginType" to JsonPrimitive(credential.loginType)),
+            commReplacement = if (credential.usesAndroidClient) buildAndroidRefreshComm(credential) else null,
+            userAgentOverride = if (credential.usesAndroidClient) QqConfig.ANDROID_USER_AGENT else null,
             credentialOverride = credential,
             skipActiveAccountCookies = true,
             notifyUnauthorized = false

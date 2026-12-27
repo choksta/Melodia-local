@@ -16,6 +16,10 @@ private const val RENDER_API_PROPERTY = "skiko.renderApi"
 private const val RENDER_API_ENV = "SKIKO_RENDER_API"
 private const val MACOS_LIVE_RESIZE_PROPERTY = "skiko.rendering.macos.metalSynchronousLiveResize"
 private const val WINDOWS_LIVE_RESIZE_PROPERTY = "skiko.rendering.windows.direct3DSynchronousLiveResize"
+private const val GPU_CACHE_PROPERTY = "skiko.gpu.resourceCacheLimit"
+private const val GPU_CACHE_MIN_MB = 64L
+private const val GPU_CACHE_MAX_MB = 256L
+private const val GPU_CACHE_BASE_PIXELS = 1920L * 1080
 private const val SESSION_MARKER = "render_session.marker"
 // gradle run 被 IDE 直接结束时不会走退出流程，与安装版分开记录
 private const val DEBUG_SESSION_MARKER = "render_session_debug.marker"
@@ -48,6 +52,7 @@ fun availableRenderBackends(osName: String = System.getProperty("os.name").orEmp
 // 须在创建任何窗口前调用；环境变量优先级高于系统属性，留作显卡异常打不开设置页时的兜底
 fun applyRenderBackend(backend: RenderBackend) {
     applySynchronousLiveResize()
+    applyGpuCacheLimit()
     val override = System.getenv(RENDER_API_ENV)
     if (!override.isNullOrBlank()) {
         AppLogger.i(TAG, "环境变量 $RENDER_API_ENV=$override 生效，忽略设置项 ${backend.name}")
@@ -72,6 +77,28 @@ internal fun applySynchronousLiveResize(
         setProperty(property, "true")
     }
 }
+
+// 实测 NVIDIA 驱动占用的进程内存随显卡里缓存的封面增长，不限制时可多出近 200MB；
+// 上限按最大屏幕的像素数放宽，4K 屏固定 64MB 会反复上传封面，滚动帧率减半
+internal fun applyGpuCacheLimit(
+    osName: String = System.getProperty("os.name").orEmpty(),
+    screenPixels: () -> Long? = ::largestScreenPixels,
+    getProperty: (String) -> String? = System::getProperty,
+    setProperty: (String, String) -> Unit = { key, value -> System.setProperty(key, value) }
+) {
+    if (!osName.startsWith("Linux", ignoreCase = true) || getProperty(GPU_CACHE_PROPERTY) != null) return
+    val pixels = screenPixels()?.takeIf { it > 0 } ?: return
+    val limitMb = (GPU_CACHE_MIN_MB * pixels / GPU_CACHE_BASE_PIXELS).coerceIn(GPU_CACHE_MIN_MB, GPU_CACHE_MAX_MB)
+    setProperty(GPU_CACHE_PROPERTY, "${limitMb}M")
+}
+
+private fun largestScreenPixels(): Long? = runCatching {
+    GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.maxOfOrNull { device ->
+        val config = device.defaultConfiguration
+        val scale = config.defaultTransform
+        (config.bounds.width * scale.scaleX * config.bounds.height * scale.scaleY).toLong()
+    }
+}.onFailure { AppLogger.w(TAG, "读取屏幕尺寸失败，不限制显卡资源缓存", it) }.getOrNull()
 
 // Direct3D 绘制路径重建交换链时不检查 D3D12 的创建结果（skiko makeDirectXSurface 直接解引用
 // 失败后仍为空的 COM 接口），窗口缩放或显示器变化时可能整进程崩在 native 代码里，JVM 捕获不到，

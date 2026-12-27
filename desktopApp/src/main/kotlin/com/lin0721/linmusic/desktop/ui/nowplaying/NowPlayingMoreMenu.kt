@@ -234,7 +234,7 @@ internal fun NowPlayingMoreMenu(
         }
 
         if (modes) {
-            if (isIntelligence || cloudSongId != null) {
+            if (isIntelligence || (cloudSongId != null && !detailState.isExternal)) {
                 MenuItem(if (isIntelligence) S.desktop.exitHeartMode else S.desktop.shortcutHeartMode, icon = MelodiaIcons.Heart, onClick = {
                     onDismiss()
                     if (isIntelligence) {

@@ -4,6 +4,7 @@ import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
+import java.awt.Desktop
 
 // libmpv client API 的最小 JNA 映射，签名对照 mpv/client.h
 @Suppress("FunctionName")
@@ -22,6 +23,7 @@ internal interface LibMpv : Library {
     fun mpv_observe_property(ctx: Pointer, replyUserdata: Long, name: String, format: Int): Int
     fun mpv_wait_event(ctx: Pointer, timeout: Double): Pointer?
     fun mpv_wakeup(ctx: Pointer)
+    fun mpv_destroy(ctx: Pointer)
     fun mpv_terminate_destroy(ctx: Pointer)
     fun mpv_error_string(error: Int): String?
 
@@ -61,8 +63,10 @@ internal interface LibMpv : Library {
             }
         }
 
-        // libmpv 在非 "C" 的 LC_NUMERIC 下 mpv_create 会直接返回 NULL
+        // libmpv 在非 "C" 的 LC_NUMERIC 下 mpv_create 会直接返回 NULL，逗号小数的地区还会解析不了小数属性
         private fun ensureNumericLocaleC() {
+            // GTK 首次初始化会按系统语言重置 locale，须抢在设回 "C" 之前触发
+            runCatching { Desktop.isDesktopSupported() }
             runCatching {
                 val libc = Native.load("c", LibC::class.java)
                 libc.setlocale(LC_NUMERIC_LINUX, "C")

@@ -79,6 +79,19 @@ object LyricTimeline {
         return prepared
     }
 
+    // 行和背景和声的起止时刻之间，命中集合不变。无时长行的结束已由下一行起点覆盖。
+    internal fun nextBoundaryAfter(lines: List<LyricLine>, positionMs: Long): Long {
+        var next = Long.MAX_VALUE
+        for (line in lines) {
+            val boundary = if (line.timeMs > positionMs) line.timeMs else line.endMs()
+            if (boundary > positionMs) next = min(next, boundary)
+            val background = line.backgroundLine ?: continue
+            val backgroundBoundary = if (background.timeMs > positionMs) background.timeMs else background.endMs()
+            if (backgroundBoundary > positionMs) next = min(next, backgroundBoundary)
+        }
+        return next
+    }
+
     fun activeIndices(lines: List<LyricLine>, positionMs: Long): Set<Int> = buildSet {
         lines.forEachIndexed { index, line ->
             val fallbackEnd = lines.getOrNull(index + 1)?.timeMs ?: Long.MAX_VALUE

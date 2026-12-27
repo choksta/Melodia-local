@@ -17,6 +17,9 @@ sealed class AppError : Exception() {
     // code == 301，唯一有代码依据的未登录标识
     data object Unauthorized : AppError()
 
+    // 登录凭据没有歌单写权限，重新登录才能恢复
+    data object PlaylistWriteDenied : AppError()
+
     // 序列化/反序列化失败
     data object ParseError : AppError()
 

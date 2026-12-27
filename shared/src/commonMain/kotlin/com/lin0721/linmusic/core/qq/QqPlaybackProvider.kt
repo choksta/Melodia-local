@@ -12,6 +12,7 @@ import com.lin0721.linmusic.core.player.data.QqLyricsClient
 import com.lin0721.linmusic.core.player.data.SongPlaybackInfo
 import com.lin0721.linmusic.core.player.domain.LyricLine
 import com.lin0721.linmusic.core.source.MusicPlatform
+import java.util.Locale
 
 // QQ 音乐平台播放提供者：vkey 播放直链、歌词复用 QqLyricsClient、详情尺寸推算可用音质
 class QqPlaybackProvider(
@@ -123,12 +124,13 @@ class QqPlaybackProvider(
             dt = resolvedDuration
         )
     }
+}
 
-    private fun formatLrcTimestamp(timeMs: Long): String {
-        val safeMs = timeMs.coerceAtLeast(0L)
-        val minutes = safeMs / 60_000L
-        val seconds = (safeMs % 60_000L) / 1_000L
-        val centiseconds = (safeMs % 1_000L) / 10L
-        return "%02d:%02d.%02d".format(minutes, seconds, centiseconds)
-    }
+// 阿拉伯语、波斯语等系统默认输出本地数字，歌词解析无法识别
+internal fun formatLrcTimestamp(timeMs: Long): String {
+    val safeMs = timeMs.coerceAtLeast(0L)
+    val minutes = safeMs / 60_000L
+    val seconds = (safeMs % 60_000L) / 1_000L
+    val centiseconds = (safeMs % 1_000L) / 10L
+    return String.format(Locale.ROOT, "%02d:%02d.%02d", minutes, seconds, centiseconds)
 }

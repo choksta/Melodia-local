@@ -58,6 +58,10 @@ data class QqCredential(
     val isValid: Boolean
         get() = (musicid > 0L || strMusicid.isNotBlank()) && musickey.isNotBlank()
 
+    // 微信登录凭据未验证安卓标识，仍用网页标识
+    val usesAndroidClient: Boolean
+        get() = loginType != QqConfig.LOGIN_TYPE_WECHAT
+
     fun toCredentialMap(): Map<String, String> = linkedMapOf(
         "musicid" to musicid.toString(),
         "str_musicid" to effectiveMusicId,

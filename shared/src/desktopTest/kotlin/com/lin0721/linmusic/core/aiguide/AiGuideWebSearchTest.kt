@@ -3,9 +3,11 @@ package com.lin0721.linmusic.core.aiguide
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.lin0721.linmusic.core.cache.MetadataCache
 import com.lin0721.linmusic.core.i18n.ResolvedLanguage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -57,7 +59,7 @@ class AiGuideWebSearchTest {
 
     private suspend fun requestBody(server: MockWebServer, config: AiGuideConfig): String {
         server.enqueue(answer("好"))
-        AiGuideClient().stream(config, listOf(AiGuideMessage("user", "hi"))).toList()
+        AiGuideClient().stream(config, listOf(AiGuideMessage("user", "hi"))).toList().forEach { it.getOrThrow() }
         return server.takeRequest().body.readUtf8()
     }
 
@@ -161,6 +163,23 @@ class AiGuideWebSearchTest {
                 assertEquals(AiGuideState.Error(AiGuideError.Incomplete), states.last())
                 assertNull(repo.cached(track, ResolvedLanguage.ZH_CN))
             }
+        }
+    }
+
+    @Test
+    fun errorDuringSlowCollectIsStillReported() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(chunk("半截") + "data: {\"error\":{\"message\":\"x\"}}\n"))
+            val states = mutableListOf<AiGuideState>()
+            repository(server.config(AiGuideProvider.DEEPSEEK)).generate(track, ResolvedLanguage.ZH_CN).collect {
+                states += it
+                // 停留到错误到达，此时上一段内容还没处理完
+                delay(300)
+            }
+            assertEquals(
+                listOf(AiGuideState.Streaming("半截"), AiGuideState.Error(AiGuideError.Incomplete)),
+                states
+            )
         }
     }
 

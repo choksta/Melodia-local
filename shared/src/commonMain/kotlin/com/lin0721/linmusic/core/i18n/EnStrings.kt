@@ -216,6 +216,7 @@ object EnStrings : MelodiaStrings {
         override val parse = "Failed to parse data."
         override val bizDefault = "Operation failed. Please try again."
         override val kugouVerifyRequired = "Account verification is required. Please complete it in the official Kugou app and try again."
+        override val playlistWriteDenied = "Your QQ Music sign-in can no longer edit playlists. Please sign in to QQ Music again."
     }
 
     override val nav: NavStrings = object : NavStrings {

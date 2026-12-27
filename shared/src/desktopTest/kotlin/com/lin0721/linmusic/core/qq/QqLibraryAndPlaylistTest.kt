@@ -414,6 +414,80 @@ class QqLibraryAndPlaylistTest {
         }
     }
 
+    private fun deniedResponse(): MockResponse =
+        MockResponse()
+            .setResponseCode(200)
+            .setHeader("Content-Type", "application/json")
+            .setBody("""{"code":0,"req_0":{"code":80105,"data":{}}}""")
+
+    private fun renewingService(renewals: MutableList<StoredAccount>) = QqPlaylistService(
+        cgiClient = cgiClient,
+        userPreferences = userPreferences,
+        renewSession = { account ->
+            renewals += account
+            account.copy(credentials = account.credentials + ("musickey" to "RENEWED_KEY"))
+        }
+    )
+
+    @Test
+    fun `增删歌曲使用安卓标识，无写权限时续期后重试一次`() = runTest {
+        loginQqAccount()
+        val renewals = mutableListOf<StoredAccount>()
+        server.enqueue(deniedResponse())
+        enqueueCgiData("""{"retCode":0}""")
+
+        renewingService(renewals).addSongs(QQ_LIKED_DIRID, listOf(QqPlaylistSongInput(111L))).getOrThrow()
+
+        assertEquals(1, renewals.size)
+        val first = server.takeRequest()
+        val retry = server.takeRequest()
+        assertEquals(QqConfig.ANDROID_USER_AGENT, first.getHeader("User-Agent"))
+        val comm = json.parseToJsonElement(first.body.readUtf8()).jsonObject["comm"]!!.jsonObject
+        assertEquals(QqConfig.ANDROID_CT, comm["ct"]!!.jsonPrimitive.int)
+        assertFalse("RENEWED_KEY" in first.getHeader("Cookie")!!)
+        assertTrue("qm_keyst=RENEWED_KEY" in retry.getHeader("Cookie")!!)
+    }
+
+    @Test
+    fun `续期后仍无写权限时报错且不再重复续期`() = runTest {
+        loginQqAccount()
+        val renewals = mutableListOf<StoredAccount>()
+        val service = QqPlaylistService(
+            cgiClient = cgiClient,
+            userPreferences = userPreferences,
+            renewSession = { account ->
+                renewals += account
+                userPreferences.updateAccount(account) {
+                    it.copy(credentials = it.credentials + ("musickey" to "RENEWED_KEY"))
+                }
+            }
+        )
+        val songs = listOf(QqPlaylistSongInput(111L))
+        repeat(3) { server.enqueue(deniedResponse()) }
+
+        assertEquals(AppError.PlaylistWriteDenied, service.addSongs(QQ_LIKED_DIRID, songs).exceptionOrNull())
+        assertEquals(AppError.PlaylistWriteDenied, service.removeSongs(QQ_LIKED_DIRID, songs).exceptionOrNull())
+
+        assertEquals(1, renewals.size)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `微信登录凭据仍用网页标识写入且不触发续期`() = runTest {
+        loginQqAccount()
+        val account = userPreferences.activeAccountOf(MusicPlatform.QQ).first()!!
+        userPreferences.updateAccount(account) { it.copy(credentials = it.credentials + ("loginType" to "1")) }
+        val renewals = mutableListOf<StoredAccount>()
+        server.enqueue(deniedResponse())
+
+        val result = renewingService(renewals).addSongs(QQ_LIKED_DIRID, listOf(QqPlaylistSongInput(111L)))
+
+        assertEquals(AppError.PlaylistWriteDenied, result.exceptionOrNull())
+        assertTrue(renewals.isEmpty())
+        val comm = json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["comm"]!!.jsonObject
+        assertEquals(QqConfig.WEB_CT, comm["ct"]!!.jsonPrimitive.int)
+    }
+
     @Test
     fun `同步途中的红心操作不被旧快照覆盖`() = runTest {
         loginQqAccount()

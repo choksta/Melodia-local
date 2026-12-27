@@ -3,6 +3,7 @@ package com.lin0721.linmusic.feature.playlist.ui
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import com.lin0721.linmusic.core.auth.FakeAuthRepository
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.SyncProfileAfterLoginUseCase
@@ -97,6 +98,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -132,7 +135,10 @@ class PlaylistViewModelStoreTest {
 
     @After
     fun tearDown() {
+        val vmJobs = vmStores.mapNotNull { it["vm"]?.viewModelScope?.coroutineContext?.job }
         vmStores.forEach { it.clear() }
+        // 等后台任务全部结束再重置，否则残留任务的异常会算到后面的测试上
+        runBlocking { vmJobs.joinAll() }
         vmStores.clear()
         storeScope.cancel()
         dir.deleteRecursively()

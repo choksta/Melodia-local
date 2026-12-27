@@ -370,13 +370,6 @@ class MelodiaPlaybackService : MediaSessionService() {
             }
         }
 
-        serviceScope.launch {
-            routingPlaybackController.intelligencePreferred.collect {
-                updateMediaSessionButtons()
-                triggerNotificationUpdate()
-            }
-        }
-
         // 允许跨协议重定向（如 HTTPS 到 HTTP）
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
@@ -1163,7 +1156,7 @@ class MelodiaPlaybackService : MediaSessionService() {
                 .setSessionCommand(SessionCommand(ACTION_SEEK_FORWARD_15, Bundle()))
                 .setDisplayName(system.notificationSeekForward)
             NotificationButton.HEART_MODE -> {
-                val active = routingPlaybackController.intelligencePreferred.value
+                val active = routingPlaybackController.playContext.value == PlaybackController.CONTEXT_INTELLIGENCE
                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                     .setCustomIconResId(if (active) R.drawable.ic_heart_mode_filled else R.drawable.ic_heart_mode)
                     .setSessionCommand(SessionCommand(ACTION_TOGGLE_HEART_MODE, Bundle()))
@@ -1415,6 +1408,7 @@ class MelodiaPlaybackService : MediaSessionService() {
                     return SessionResult.RESULT_SUCCESS
                 }
                 Player.COMMAND_PLAY_PAUSE -> {
+                    playerManager.cancelPlayAwaitingNetwork()
                     if (isLocalPlayer && externalInterruptionResumeController.isAwaitingResumeActive() && session.player.playWhenReady == false) {
                         externalInterruptionResumeController.onExplicitUserPause()
                     }
@@ -1627,7 +1621,7 @@ class MelodiaPlaybackService : MediaSessionService() {
                         Bundle.EMPTY
                     )
                     NotificationButton.HEART_MODE -> {
-                        val active = routingPlaybackController.intelligencePreferred.value
+                        val active = routingPlaybackController.playContext.value == PlaybackController.CONTEXT_INTELLIGENCE
                         actionFactory.createCustomAction(
                             session,
                             IconCompat.createWithResource(
