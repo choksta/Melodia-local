@@ -71,8 +71,13 @@ Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（自研 PCM 均衡�
 
 ## 上游
 
-`ed0fda27` → `ef929856`（`main`，正式版 v2.7.2）已同步（2026-12-26）。上游 2026-12 改名 `rinchao0721` → `ShuiGongYU`，
-许可证由 MIT 改为 **GPL v3**（本仓库同步采用）。
+`ef929856`（v2.7.2）→ `4749148c`（`main`，v2.7.2 之后 25 个提交，无新正式 tag）已同步（2026-12-28，发版 2.1.80）。
+上游 2026-12 改名 `rinchao0721` → `ShuiGongYU`，许可证由 MIT 改为 **GPL v3**（本仓库同步采用）。
+
+- **合并后若 `FullPlayerScreenContent` 报 `MethodTooLargeException`（>64KB）**：评论面板 + 评论楼层弹层已抽为
+  `FullPlayerScreen.kt` 里的 `FullPlayerCommentsHost`。再超就继续把该函数内的弹层/弹窗块往外拆，别删功能。
+- `AppErrorMessages.kt` 的 `AppError.BizError` 有本地+上游双改动：本地「`rawMsg` 非空优先显示」，上游「兜底文案附带业务码」。
+  当前合并形态是二者叠加（`rawMsg?.takeIf{...} ?: run { ...code suffix... }`），再冲突别只取一边。
 
 - issue [#417](https://github.com/ShuiGongYU/Melodia/issues/417)（首页雷达扫光常驻掉 CPU）已被上游以 `not_planned` 关闭
   （2026-12-25，0 评论），upstream `main` 530 行仍是 `infiniteRepeatable`。本仓库永久保住一次性扫光
