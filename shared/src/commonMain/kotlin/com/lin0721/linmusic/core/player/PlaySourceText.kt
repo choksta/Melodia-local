@@ -33,7 +33,14 @@ fun playSourceText(playContext: String?, podcastRadioName: String): Pair<String,
                 }
                 p.playingFromPrefix to styleName
             }
+            PlatformRadioController.parse(playContext) != null -> p.playingFromPrefix to queueContextLabel(playContext)
             else -> p.playingFromPlaylistPrefix to playContext
         }
     }
+}
+
+// 队列面板没有可跳转来源时的显示名
+fun queueContextLabel(playContext: String?): String? {
+    val station = PlatformRadioController.parse(playContext) ?: return playContext
+    return station.name.ifBlank { AppI18n.current.home.radioTab }
 }

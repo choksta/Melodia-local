@@ -55,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +88,7 @@ import com.lin0721.linmusic.core.ui.components.CollectPromptEffect
 import com.lin0721.linmusic.core.ui.components.CoverPreviewOverlay
 import com.lin0721.linmusic.core.ui.components.CoverPreviewState
 import com.lin0721.linmusic.core.platform.PlatformCapabilities
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.platform.hasPublicFallback
 import com.lin0721.linmusic.core.platform.PlatformMessages
 import com.lin0721.linmusic.core.ui.components.PlatformLoginBottomSheet
@@ -142,6 +144,7 @@ import com.lin0721.linmusic.core.preferences.BottomBarLayout
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.preferences.ThemeMode
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaPalette
+import com.lin0721.linmusic.core.ui.components.LocalShowSongTranslation
 import com.lin0721.linmusic.core.ui.components.LocalShowSongVipBadge
 import com.lin0721.linmusic.feature.home.ui.HomeViewModel
 import com.lin0721.linmusic.feature.settings.ui.UpdateDialog
@@ -152,6 +155,7 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import com.lin0721.linmusic.core.auth.AccountEvents
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.comment.domain.SongCommentController
 import com.lin0721.linmusic.feature.message.ui.PrivateConversationPreviewStore
 import com.lin0721.linmusic.core.auth.AccountSwitchReason
 import com.lin0721.linmusic.core.auth.SessionMonitor
@@ -176,6 +180,16 @@ import com.lin0721.linmusic.feature.player.ui.PlayerDockPanel
 import com.lin0721.linmusic.core.ui.theme.PanelFullscreenSpec
 import com.lin0721.linmusic.core.ui.theme.PanelRiseSpec
 import com.lin0721.linmusic.core.ui.theme.rememberMelodiaPlayerPanelWidth
+import com.lin0721.linmusic.core.ui.theme.rememberMelodiaShortHeight
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import com.lin0721.linmusic.core.ui.components.MelodiaNavigationRail
+import com.lin0721.linmusic.core.ui.components.shouldShowShortNavRail
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaShortHeight
+import com.lin0721.linmusic.core.ui.theme.uiEnter
+import com.lin0721.linmusic.core.ui.theme.uiExit
 import com.lin0721.linmusic.core.ui.theme.ProvideMelodiaContentSizeClass
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaNavigationBarConsumed
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaStatusBarConsumed
@@ -275,6 +289,11 @@ fun MelodiaApp() {
     val viewModel: HomeViewModel = koinViewModel()
     val libraryViewModel: LibraryViewModel = koinViewModel()
     val settingsPreferences: SettingsPreferences = koinInject()
+    val songCommentController: SongCommentController = koinInject()
+    val activeSongComment by songCommentController.activeRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(songCommentController) {
+        songCommentController.toastEvent.collect { ToastManager.showToast(it) }
+    }
     val bottomBarLayout by settingsPreferences.bottomBarLayout.collectAsStateWithLifecycle(initialValue = BottomBarLayout.DEFAULT)
     val bottomBarIconOnly by settingsPreferences.bottomBarIconOnly.collectAsStateWithLifecycle(initialValue = false)
     val bottomBarGradient by settingsPreferences.bottomBarGradient.collectAsStateWithLifecycle(initialValue = false)
@@ -296,6 +315,7 @@ fun MelodiaApp() {
     val tabletEdgeToEdgeCards by settingsPreferences.tabletEdgeToEdgeCards.collectAsStateWithLifecycle(initialValue = false)
     val sidebarMessageEnabled by settingsPreferences.sidebarMessageEnabled.collectAsStateWithLifecycle(initialValue = true)
     val showSongVipBadge by settingsPreferences.showSongVipBadge.collectAsStateWithLifecycle(initialValue = true)
+    val showSongTranslation by settingsPreferences.showSongTranslation.collectAsStateWithLifecycle(initialValue = true)
     val browsePlatform by viewModel.browsePlatform.collectAsStateWithLifecycle()
     val enabledPlatforms by viewModel.enabledPlatforms.collectAsStateWithLifecycle()
     val platformAccounts by viewModel.platformAccounts.collectAsStateWithLifecycle()
@@ -391,6 +411,15 @@ fun MelodiaApp() {
 
     val playerSheet = rememberMelodiaPlayerSheetState()
     val navigation = rememberMelodiaNavigationState()
+    var lastBrowsePlatform by remember { mutableStateOf(browsePlatform) }
+    LaunchedEffect(browsePlatform) {
+        if (lastBrowsePlatform != browsePlatform) {
+            lastBrowsePlatform = browsePlatform
+            navigation.resetHomeTabForPlatformSwitch()
+        } else {
+            navigation.normalizeHomeTabForPlatform(browsePlatform.usesPlatformRepository)
+        }
+    }
     val coverPreviewState = remember { CoverPreviewState() }
     val pluginContent: PluginContent = koinInject()
     LaunchedEffect(navigation) { pluginContent.opens.collect { navigation.openPlaylist(it.id, false) } }
@@ -520,11 +549,12 @@ fun MelodiaApp() {
     val windowSizeClass = rememberMelodiaWindowSizeClass()
     // 方向维度，与宽度断点独立组合
     val orientationClass = rememberMelodiaOrientationClass()
+    val isShortHeight = rememberMelodiaShortHeight()
     // Expanded 断点下播放器是否展开为常驻侧栏面板；与手机端 playerSheet 完全独立的状态机。
     // 面板在任意页面都保持展开态（不局限于 Tab 根页面）
     var isPanelExpanded by remember { mutableStateOf(false) }
-    // 宽屏下是否用侧栏面板承载播放页；否则与手机一样走底部上滑的全屏播放页
-    val usePanel = windowSizeClass == MelodiaWindowSizeClass.Expanded && when (playerPageMode) {
+    // 宽屏下是否用侧栏面板承载播放页；否则与手机一样走底部上滑的全屏播放页。矮屏放不下面板，固定全屏
+    val usePanel = windowSizeClass == MelodiaWindowSizeClass.Expanded && !isShortHeight && when (playerPageMode) {
         SettingsPreferences.PLAYER_PAGE_MODE_FULLSCREEN -> false
         SettingsPreferences.PLAYER_PAGE_MODE_SIDE -> true
         else -> orientationClass == MelodiaOrientationClass.Landscape
@@ -638,9 +668,15 @@ fun MelodiaApp() {
                         if (Snapshot.withoutReadObservation { panelRise.value == 0f }) {
                             panelFullscreen.snapTo(1f)
                         } else {
+                            // 等两帧让即将出现的全屏页先组合并排版完，再启动过渡
+                            withFrameNanos {}
+                            withFrameNanos {}
                             panelFullscreen.animateTo(1f, latestMotion.spec(PanelFullscreenSpec))
                         }
                     } else {
+                        // 等两帧让即将出现的小窗页先组合并排版完，再启动收回动画
+                        withFrameNanos {}
+                        withFrameNanos {}
                         panelFullscreen.animateTo(0f, latestMotion.spec(PanelFullscreenSpec))
                     }
                 }
@@ -677,7 +713,7 @@ fun MelodiaApp() {
     val shouldHideSystemBars = isTabletImmersive || if (usePanel) {
         isLyricsFullScreen
     } else {
-        isLyricsFullScreen && !isLyricsControlsVisible
+        isLyricsFullScreen && (isShortHeight || !isLyricsControlsVisible)
     }
 
     DisposableEffect(shouldHideSystemBars, insetsController) {
@@ -1057,13 +1093,13 @@ fun MelodiaApp() {
     )
 
     // 面板停靠左侧时左边缘被面板占住，边缘拉出侧边栏会和面板内的拖动手势冲突
-    val isEdgeSwipeBlocked = (usePanel && isPanelAtStart && isPanelShown) || coverPreviewState.current != null
+    val isEdgeSwipeBlocked = (usePanel && isPanelAtStart && isPanelShown) || coverPreviewState.current != null || activeSongComment != null
     val isSidebarScrimVisible by remember(sidebar) { derivedStateOf { sidebar.progress > 0f } }
     // 主页任意位置右滑拉出侧栏；横向列表滚到最左后的继续右滑由 homeHandoffConnection 接管
     val isHomeSwipeEnabled = navigation.currentScreen == Screen.Home &&
         !playerSheet.isOpen && !showRecognition &&
         !isLoginScreenVisible && !showSidebarWebLogin && !(usePanel && isPanelShown) &&
-        coverPreviewState.current == null
+        coverPreviewState.current == null && activeSongComment == null
     SideEffect { sidebar.isHomeHandoffEnabled = isHomeSwipeEnabled }
     val isDrawerDraggable = sidebar.isOpen || isHomeSwipeEnabled ||
         (sidebar.isTouchStartingAtEdge && !isEdgeSwipeBlocked)
@@ -1071,9 +1107,12 @@ fun MelodiaApp() {
     CompositionLocalProvider(
         LocalMelodiaWindowSizeClass provides windowSizeClass,
         LocalMelodiaOrientationClass provides orientationClass,
+        LocalMelodiaShortHeight provides isShortHeight,
         LocalMelodiaPlayerPanelAtStart provides isPanelAtStart,
         LocalCoverPreview provides coverPreviewState,
-        LocalShowSongVipBadge provides showSongVipBadge
+        LocalShowSongVipBadge provides showSongVipBadge,
+        LocalShowSongTranslation provides showSongTranslation,
+        LocalOpenSongComments provides songCommentController::open
     ) {
     Box(
         modifier = Modifier
@@ -1210,7 +1249,9 @@ fun MelodiaApp() {
                 CompositionLocalProvider(
                     LocalBottomOverlayInset provides bottomOverlayHeight,
                     LocalMiniPlayerSuppressor provides miniPlayerSuppressor,
-                    LocalGlobalOverlayOpen provides (playerSheet.isOpen || sidebar.isOpen || coverPreviewState.current != null)
+                    LocalGlobalOverlayOpen provides (
+                        playerSheet.isOpen || sidebar.isOpen || coverPreviewState.current != null || activeSongComment != null
+                    )
                 ) {
                     Box(
                         modifier = Modifier
@@ -1267,14 +1308,12 @@ fun MelodiaApp() {
                                     onNavigateToPlaylistEntity = { entityId, isAlbum -> navigation.openPlaylistEntity(entityId, isAlbum) },
                                     onNavigateToArtistEntity = { entityId -> navigation.openArtistEntity(entityId) },
                                     onNavigateToRadio = { id -> navigation.openRadio(id) },
-                                    onNavigateToPlaylistCategory = { category -> navigation.openPlaylistCategory(category) },
-                                    onNavigateToPlatformCategory = { platform, id, name, parentId, parentName, colorIndex ->
-                                        navigation.openPlatformCategory(platform, id, name, parentId, parentName, colorIndex)
-                                    },
+                                    onNavigateToPlatformCategory = navigation::openPlatformCategory,
+                                    onNavigateToScene = navigation::openScene,
                                     onNavigateToProfile = { uid -> navigation.openProfile(uid) },
                                     onNavigateToFollowList = { uid, mode -> navigation.openFollowList(uid, mode) },
                                     onNavigateToPrivateChat = { uid -> navigation.openPrivateChat(uid) },
-                                    onHomeTabSelected = { navigation.selectHomeTab(it) },
+                                    onHomeTabSelected = { navigation.selectHomeTab(it, isExternalPlatform = browsePlatform.usesPlatformRepository) },
                                     onShowMusicNewWorksChanged = { navigation.updateShowMusicNewWorks(it) },
                                     onNavigateToSearch = navigation::openSearch,
                                     onNavigateToLocalMusic = { navigation.openLocalMusic() },
@@ -1287,10 +1326,50 @@ fun MelodiaApp() {
                                             playerSheet.animateTo(true, 0f)
                                         }
                                     },
+                                    onOpenPlatformLogin = { platform ->
+                                        platformLoginAddAccount = allAccounts.any { it.platform == platform }
+                                        platformLoginSheet = platform
+                                    },
+                                    isMiniPlayerLiked = isMiniPlayerLiked,
+                                    onMiniPlayerLikeClick = onMiniPlayerLikeClick,
                                     onBack = { handleBack() },
                                     isLocalPlaylistsRootTab = navigation.activeTab == Screen.LocalPlaylists
                                 )
                             }
+                        }
+
+                        // 矮屏左侧导航浮在页面留白上，进出分栏页时页面宽度不变
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = shouldShowShortNavRail(
+                                isShortHeight = isShortHeight,
+                                isLoginScreenVisible = isLoginScreenVisible || showSidebarWebLogin,
+                                usesShortSplitLayout = navigation.currentScreen.usesShortSplitLayout
+                            ),
+                            enter = uiEnter(slideInHorizontally { -it } + fadeIn()),
+                            exit = uiExit(slideOutHorizontally { -it } + fadeOut()),
+                            modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight()
+                        ) {
+                            MelodiaNavigationRail(
+                                currentScreen = navigation.currentScreen,
+                                onNavigate = { screen ->
+                                    navigation.openTab(screen)
+                                    if (screen == Screen.Library) {
+                                        libraryViewModel.loadLibraryData()
+                                    }
+                                },
+                                bottomBarLayout = bottomBarLayout,
+                                iconOnly = bottomBarIconOnly,
+                                activeTab = navigation.activeTab,
+                                isLocalMode = browsePlatform == MusicPlatform.LOCAL,
+                                onOpenSidebar = { sidebar.open() },
+                                onOpenPersonalFm = {
+                                    if (playContext != PlaybackController.CONTEXT_PERSONAL_FM) {
+                                        ToastManager.showToast("正在挑选歌曲…")
+                                    }
+                                    openPlayerOnFmStart = true
+                                    viewModel.startPersonalFm()
+                                }
+                            )
                         }
 
                         // 放置在应用了平移 graphicsLayer 的主 Box 内部的底部
@@ -1389,40 +1468,40 @@ fun MelodiaApp() {
                         .align(if (isPanelAtStart) Alignment.TopStart else Alignment.TopEnd)
                         // 首次展开后保留组合，收起时不测量也不摆放（不绘制、不接收触摸），再次展开无需重建整个播放器
                         .then(if (isPanelShown) Modifier else Modifier.layout { _, _ -> layout(0, 0) {} })
-                        .padding(
-                            start = if (isPanelAtStart) panelEdgePadding else 0.dp,
-                            top = if (isLyricsFullScreen) 0.dp else statusBarTop,
-                            end = if (isPanelAtStart) 0.dp else panelEdgePadding,
-                            bottom = if (isLyricsFullScreen || panelEdgeToEdge) 0.dp else navigationBarBottom
-                        )
                         .layout { measurable, constraints ->
-                            val sidebarWidthPx = panelWidth.roundToPx()
-                            val fullscreenWidthPx = if (isLyricsFullScreen) {
-                                constraints.maxWidth
-                            } else {
-                                constraints.maxWidth - MelodiaSpacing.sm.roundToPx()
-                            }
                             val progress = if (isLyricsFullScreen) 1f else panelFullscreen.value.coerceIn(0f, 1f)
-                            val width = (sidebarWidthPx + (fullscreenWidthPx - sidebarWidthPx) * progress)
+                            val inv = 1f - progress
+                            val edgePx = (panelEdgePadding.toPx() * inv).roundToInt()
+                            val topPx = if (isLyricsFullScreen) 0 else (statusBarTop.toPx() * inv).roundToInt()
+                            val bottomPx = if (isLyricsFullScreen || panelEdgeToEdge) 0 else (navigationBarBottom.toPx() * inv).roundToInt()
+                            val sidebarWidthPx = panelWidth.roundToPx()
+                            val maxInnerWidth = (constraints.maxWidth - edgePx).coerceAtLeast(sidebarWidthPx)
+                            val width = (sidebarWidthPx + (maxInnerWidth - sidebarWidthPx) * progress)
                                 .roundToInt()
                                 .coerceAtLeast(sidebarWidthPx)
-                            val placeable = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
-                            layout(width, constraints.maxHeight) { placeable.place(0, 0) }
+                            val height = (constraints.maxHeight - topPx - bottomPx).coerceAtLeast(0)
+                            val placeable = measurable.measure(Constraints.fixed(width, height))
+                            val x = if (isPanelAtStart) edgePx else 0
+                            layout(width + edgePx, constraints.maxHeight) {
+                                placeable.place(x, topPx)
+                            }
                         }
-                        .fillMaxHeight()
                         .graphicsLayer {
                             if (isLyricsFullScreen) {
                                 clip = false
                                 alpha = 1f
                             } else {
                                 val progress = panelRise.value.coerceIn(0f, 1f)
+                                val fsProgress = panelFullscreen.value.coerceIn(0f, 1f)
+                                val invFs = 1f - fsProgress
                                 val miniBottomInset = if (panelEdgeToEdge) navigationBarBottom.toPx() else 0f
                                 val miniBottom = size.height - miniBottomInset - MelodiaSpacing.sm.toPx()
                                 val miniTop = miniBottom - ExpandedBottomBarHeight.toPx()
+                                val targetTopRadius = panelRadius.toPx() * invFs
                                 val topRadius = PanelRiseStartRadius.toPx() +
-                                    (panelRadius.toPx() - PanelRiseStartRadius.toPx()) * progress
+                                    (targetTopRadius - PanelRiseStartRadius.toPx()) * progress
                                 val bottomRadius = if (panelEdgeToEdge) {
-                                    PanelRiseStartRadius.toPx() * (1f - progress)
+                                    PanelRiseStartRadius.toPx() * (1f - progress) * invFs
                                 } else {
                                     topRadius
                                 }
@@ -1494,8 +1573,8 @@ fun MelodiaApp() {
                         isFullscreen = isPanelFullscreen,
                         onToggleFullscreen = { isPanelFullscreen = !isPanelFullscreen },
                         fullscreenProgress = { panelFullscreen.value },
-                        // 与上面铺开宽度的计算一致：左右各留 sm
-                        fullscreenWidth = contentLayerWidth - MelodiaSpacing.sm * 2,
+                        // 全屏态四周留边随动画收到 0，直接取容器全宽
+                        fullscreenWidth = contentLayerWidth,
                         isPlayerVisible = isPanelVisible && !showRecognition && !showSidebarWebLogin,
                         edgeToEdgeCards = panelEdgeToEdge,
                         onLyricsFullScreenChange = { isLyricsFullScreen = it }
@@ -1640,6 +1719,34 @@ fun MelodiaApp() {
             )
         }
 
+        GlobalSongCommentOverlay(
+            controller = songCommentController,
+            isLoginOverlayOpen = showSidebarLoginSheet || platformLoginSheet != null || showSidebarWebLogin,
+            onUserClick = { uid ->
+                if (playerSheet.isOpen) {
+                    navigation.resetPlayerNavigation()
+                    playerSheet.animateTo(false, 0f)
+                }
+                if (isPanelFullscreen) {
+                    isPanelFullscreen = false
+                }
+                navigation.openProfile(uid)
+            },
+            onRequireNeteaseLogin = {
+                sidebarLoginAddAccount = false
+                showSidebarLoginSheet = true
+            },
+            onRequirePlatformLogin = { platform ->
+                if (platform in enabledPlatforms) {
+                    platformLoginAddAccount = false
+                    platformLoginSheet = platform
+                } else {
+                    ToastManager.showToast(PlatformMessages.loginPlatformFirstHomeToast(platform))
+                }
+            },
+            modifier = Modifier.zIndex(3f)
+        )
+
         if (showSidebarLoginSheet) {
             LoginBottomSheet(
                 onDismiss = { showSidebarLoginSheet = false },
@@ -1697,6 +1804,7 @@ fun MelodiaApp() {
 
         AnimatedVisibility(
             visible = showSidebarWebLogin,
+            modifier = Modifier.zIndex(4f),
             enter = slideInVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeIn(uiTween(ScreenSlideDurationMs)),
             exit = slideOutVertically(uiTween(ScreenSlideDurationMs)) { it } + fadeOut(uiTween(ScreenSlideDurationMs))
         ) {

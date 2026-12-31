@@ -39,6 +39,8 @@ interface SettingsQualitySourcesStrings {
     val showSongMaxQualitySubtitle: String
     val showSongVipBadgeTitle: String
     val showSongVipBadgeSubtitle: String
+    val showSongTranslationTitle: String
+    val showSongTranslationSubtitle: String
     val wifiQualityPickerTitle: String
     val downloadQualityPickerTitle: String
     val mobileQualityPickerTitle: String

@@ -71,7 +71,8 @@ fun UnifiedTrack.toDisplayTrack(legacyIdOverride: Long? = null): Track {
         fee = fee,
         publishTime = publishTimeMs,
         dt = durationMs,
-        privilege = privilege
+        privilege = privilege,
+        tns = listOfNotNull(translatedName)
     )
 }
 
@@ -131,6 +132,7 @@ fun UnifiedAlbumDetail.toDisplayPlaylistDetail(legacyIdOverride: Long? = null): 
                 img1v1Url = it.avatarUrl
             )
         },
+        albumPublishTime = publishTimeMs,
         privacy = 0
     )
 }

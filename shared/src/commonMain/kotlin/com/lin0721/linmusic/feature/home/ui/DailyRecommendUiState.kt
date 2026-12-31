@@ -106,6 +106,17 @@ sealed interface DailyRecommendUiState {
         val styleSearchQuery: String,
         val historyState: DailyRecommendHistoryState
     ) : DailyRecommendUiState {
+        val playbackContext: String?
+            get() {
+                historyState.activeDate?.let { return "历史日推 · $it" }
+                return when (val source = currentSource) {
+                    DailyRecommendSource.Today -> "每日推荐"
+                    is DailyRecommendSource.MyStyle -> "风格日推 · 我的风格"
+                    is DailyRecommendSource.RecentStyle -> "风格日推 · ${source.name}"
+                    null -> null
+                }
+            }
+
         val currentSource: DailyRecommendSource?
             get() = sources.getOrNull(selectedSourceIndex)
         val currentSourceState: DailyRecommendSourceState

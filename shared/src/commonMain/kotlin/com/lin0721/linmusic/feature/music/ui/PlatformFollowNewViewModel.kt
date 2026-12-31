@@ -91,6 +91,7 @@ class PlatformFollowNewViewModel(
 
     // 本页最近一次起播的专辑及其曲目
     private val startedAlbum = MutableStateFlow<Pair<AlbumId, Set<TrackId>>?>(null)
+    private val albumPlayback = PlatformAlbumPlaybackHelper(playbackController, startedAlbum)
     private var playJob: Job? = null
 
     val status: StateFlow<PlatformFollowNewStatus> = combine(
@@ -98,7 +99,7 @@ class PlatformFollowNewViewModel(
         playbackController.currentQueueItem,
         playbackController.playWhenReady
     ) { _, _, playing ->
-        PlatformFollowNewStatus(currentAlbumId = currentAlbumId(), isPlaying = playing)
+        PlatformFollowNewStatus(currentAlbumId = albumPlayback.currentAlbumId(), isPlaying = playing)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlatformFollowNewStatus())
 
     private var hasActivated = false
@@ -256,22 +257,16 @@ class PlatformFollowNewViewModel(
 
     // 当前曲目属于该专辑时切换暂停/继续，否则拉取并播放该专辑的全部曲目
     fun togglePlayAlbum(album: UnifiedFollowNewAlbum) {
-        if (currentAlbumId() == album.id) {
+        if (albumPlayback.currentAlbumId() == album.id) {
             playbackController.togglePlayPause()
             return
         }
         playJob?.cancel()
         playJob = viewModelScope.launch {
-            val items = resolveAlbumTracks(album)?.map(QueueItem::fromUnified) ?: return@launch
-            startedAlbum.value = album.id to items.mapTo(HashSet()) { it.effectiveTrackId }
-            playbackController.playQueue(items, 0, album.name)
+            albumPlayback.togglePlayAlbum(albumId = album.id, albumName = album.name) {
+                resolveAlbumTracks(album)
+            }
         }
-    }
-
-    private fun currentAlbumId(): AlbumId? {
-        val (albumId, trackIds) = startedAlbum.value ?: return null
-        val current = playbackController.currentQueueItem.value ?: return null
-        return albumId.takeIf { current.effectiveTrackId in trackIds }
     }
 
     fun addToPlayNext(album: UnifiedFollowNewAlbum) {

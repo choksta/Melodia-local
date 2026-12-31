@@ -12,6 +12,7 @@ import com.lin0721.linmusic.core.songquality.SongQualityCache
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.search.data.SearchRepository
 import com.lin0721.linmusic.feature.search.domain.HotSearch
+import com.lin0721.linmusic.feature.search.domain.HotSearchBoard
 import com.lin0721.linmusic.feature.search.domain.SearchResultItem
 import com.lin0721.linmusic.feature.search.domain.SearchType
 import com.lin0721.linmusic.feature.search.ui.DiscoveryUiState
@@ -201,22 +202,31 @@ class SearchDiscoveryStore(
         platformDiscoveryJobs[platform]?.cancel()
         platformDiscoveryJobs[platform] = scope.launch {
             stateFlow.value = DiscoveryUiState.Loading
-            val res = router.getHotSearches(platform).firstOrNull()
+            val res = router.getHotSearchBoards(platform).firstOrNull()
             res?.fold(
-                onSuccess = { list ->
-                    val hotSearches = list.map { item ->
-                        HotSearch(
-                            keyword = item.keyword,
-                            score = item.score,
-                            description = item.description,
-                            iconUrl = item.iconUrl
+                onSuccess = { data ->
+                    val boards = data.boards.map { board ->
+                        HotSearchBoard(
+                            name = board.name,
+                            items = board.items.map { item ->
+                                HotSearch(
+                                    keyword = item.keyword,
+                                    score = item.score,
+                                    description = item.description,
+                                    iconUrl = item.iconUrl,
+                                    coverUrl = item.coverUrl
+                                )
+                            }
                         )
                     }
+                    val hotSearches = boards.firstOrNull()?.items.orEmpty()
                     platformDiscoveryLoadedForHot[platform] = true
                     stateFlow.value = DiscoveryUiState.Success(
                         defaultKeyword = if (keywordEnabled) hotSearches.firstOrNull()?.keyword.orEmpty() else "",
                         hotSearches = hotSearches,
-                        playlistTags = emptyList()
+                        playlistTags = emptyList(),
+                        boards = boards,
+                        updatedAt = data.updatedAt
                     )
                 },
                 onFailure = { error ->

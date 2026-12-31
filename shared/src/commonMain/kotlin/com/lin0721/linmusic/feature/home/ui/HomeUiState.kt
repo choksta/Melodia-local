@@ -1,11 +1,7 @@
 package com.lin0721.linmusic.feature.home.ui
 
-import com.lin0721.linmusic.core.platform.UnifiedAlbum
 import com.lin0721.linmusic.core.platform.UnifiedPlaylist
-import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.UnifiedDailySong
-import com.lin0721.linmusic.core.platform.repository.UnifiedRank
-import com.lin0721.linmusic.core.platform.repository.UnifiedStyleRecommend
 import com.lin0721.linmusic.core.player.LocalRecentPlaylist
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.home.data.PersonalizedPlaylist
@@ -29,13 +25,8 @@ sealed interface HomeUiState {
 data class PlatformHomeState(
     val platform: MusicPlatform,
     val accountKey: String = "",
-    val discoverTracks: List<UnifiedTrack> = emptyList(),
-    val newSongs: List<UnifiedTrack> = emptyList(),
-    val newAlbums: List<UnifiedAlbum> = emptyList(),
-    val styleRecommend: UnifiedStyleRecommend? = null,
     val dailySongs: List<UnifiedDailySong> = emptyList(),
     val playlists: List<UnifiedPlaylist> = emptyList(),
-    val toplists: List<UnifiedRank> = emptyList(),
     val recentPlaylists: List<LocalRecentPlaylist> = emptyList(),
     val playlistPage: Int = 1,
     val hasMore: Boolean = false

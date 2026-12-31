@@ -36,7 +36,10 @@ data class PlaySource(
     val radioIdOrNull: Long?
         get() = if (kind == Kind.RADIO && id > 0L) id else null
 
-    enum class Kind { PLAYLIST, ALBUM, RANK, RADIO }
+    // 旧版设备互联不认识 STATION 枚举，发送前剔除避免整条消息解码失败
+    fun sanitizedForLanLink(): PlaySource? = takeIf { kind != Kind.STATION }
+
+    enum class Kind { PLAYLIST, ALBUM, RANK, RADIO, STATION }
 }
 
 sealed interface QueueSourceDestination {
@@ -57,6 +60,7 @@ fun resolveQueueSourceDestination(
     if (playSource != null) {
         val label = playSource.name.ifBlank { playContext.orEmpty() }
         when (playSource.kind) {
+            PlaySource.Kind.STATION -> return null
             PlaySource.Kind.RADIO -> {
                 val rid = playSource.id.takeIf { it > 0L } ?: currentItem?.radioId?.takeIf { it > 0L } ?: 0L
                 if (rid > 0L) return QueueSourceDestination.Radio(rid, label.ifBlank { p.containerPodcast })

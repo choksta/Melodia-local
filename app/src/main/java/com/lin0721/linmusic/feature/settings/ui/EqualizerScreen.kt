@@ -59,7 +59,6 @@ import com.lin0721.linmusic.core.player.equalizer.ui.revealItem
 import com.lin0721.linmusic.core.ui.components.MelodiaSwitch
 import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
 import com.lin0721.linmusic.core.ui.components.PlaceholderTextField
-import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
 import com.lin0721.linmusic.core.ui.components.ToastManager
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
@@ -74,8 +73,7 @@ private data class PresetChipEntry(
 )
 
 @Composable
-fun EqualizerScreen(
-    onBack: () -> Unit,
+fun EqualizerSettingsView(
     viewModel: EqualizerViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -121,206 +119,201 @@ fun EqualizerScreen(
         chipListState.revealItem(chipEntries.indexOfFirst { it.id == state.presetId })
     }
 
-    SecondaryScreenScaffold(
-        title = audio.eqTitle,
-        onBack = onBack
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = MelodiaSpacing.md,
+            end = MelodiaSpacing.md,
+            top = MelodiaSpacing.sm,
+            bottom = LocalBottomOverlayInset.current + MelodiaSpacing.lg
+        ),
+        verticalArrangement = Arrangement.spacedBy(MelodiaSpacing.md)
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = MelodiaSpacing.md,
-                end = MelodiaSpacing.md,
-                top = MelodiaSpacing.sm,
-                bottom = LocalBottomOverlayInset.current + MelodiaSpacing.lg
-            ),
-            verticalArrangement = Arrangement.spacedBy(MelodiaSpacing.md)
-        ) {
-            // 顶部总开关
-            item {
+        // 顶部总开关
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = audio.eqTitle,
+                    color = colorScheme.onSurface,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                MelodiaSwitch(
+                    checked = state.enabled,
+                    onCheckedChange = viewModel::setEnabled
+                )
+            }
+        }
+
+        // 当前设备与设备配置管理入口
+        item {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = audio.eqTitle,
-                        color = colorScheme.onSurface,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    MelodiaSwitch(
-                        checked = state.enabled,
-                        onCheckedChange = viewModel::setEnabled
-                    )
-                }
-            }
-
-            // 当前设备与设备配置管理入口
-            item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = audio.eqCurrentDeviceLabel,
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                            Text(
-                                text = state.activeDeviceName ?: audio.eqDefaultDeviceName,
-                                color = colorScheme.onSurface,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        MelodiaTextButton(onClick = { showDeviceProfilesDialog = true }) {
-                            Text(audio.eqManageDevices)
-                        }
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = audio.eqCurrentDeviceLabel,
+                            color = colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = state.activeDeviceName ?: audio.eqDefaultDeviceName,
+                            color = colorScheme.onSurface,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    MelodiaTextButton(onClick = { showDeviceProfilesDialog = true }) {
+                        Text(audio.eqManageDevices)
                     }
                 }
             }
+        }
 
-            // USB 独占输出提示
-            if (state.isUsbExclusive) {
-                item {
-                    Text(
-                        text = audio.eqUsbExclusiveHint,
-                        color = colorScheme.tertiary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
-            }
-
-            // 交互式频响曲线控件
+        // USB 独占输出提示
+        if (state.isUsbExclusive) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    EqualizerCurveEditor(
-                        gains = state.gains,
-                        frequencies = state.frequencies,
-                        qs = state.qs,
+                Text(
+                    text = audio.eqUsbExclusiveHint,
+                    color = colorScheme.tertiary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+        }
+
+        // 交互式频响曲线控件
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                EqualizerCurveEditor(
+                    gains = state.gains,
+                    frequencies = state.frequencies,
+                    qs = state.qs,
+                    enabled = state.enabled,
+                    curveColor = colorScheme.primary,
+                    gridColor = colorScheme.outlineVariant,
+                    zeroLineColor = colorScheme.outline,
+                    labelColor = colorScheme.onSurfaceVariant,
+                    knobFillColor = colorScheme.surface,
+                    valueTextColor = colorScheme.onSurface,
+                    onDragGain = viewModel::onDragGain,
+                    onDragEnd = viewModel::onDragEnd,
+                    onGainInput = viewModel::setBandGain,
+                    onFrequencyInput = viewModel::setBandFrequency,
+                    onQInput = viewModel::setBandQ,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
+                )
+            }
+        }
+
+        // 预设 Chip 横向滚动
+        item {
+            LazyRow(
+                state = chipListState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (state.enabled) 1f else 0.45f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                itemsIndexed(chipEntries, key = { _, item -> presetChipKey(item.id, state.chipHandoffPresetId) }) { _, entry ->
+                    FilterChip(
+                        selected = entry.id == state.presetId,
+                        onClick = { if (!entry.isCustomMarker) viewModel.applyPreset(entry.id) },
                         enabled = state.enabled,
-                        curveColor = colorScheme.primary,
-                        gridColor = colorScheme.outlineVariant,
-                        zeroLineColor = colorScheme.outline,
-                        labelColor = colorScheme.onSurfaceVariant,
-                        knobFillColor = colorScheme.surface,
-                        valueTextColor = colorScheme.onSurface,
-                        onDragGain = viewModel::onDragGain,
-                        onDragEnd = viewModel::onDragEnd,
-                        onGainInput = viewModel::setBandGain,
-                        onFrequencyInput = viewModel::setBandFrequency,
-                        onQInput = viewModel::setBandQ,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
+                        label = { AnimatedChipLabel(entry.label) { Text(it, fontSize = 13.sp) } },
+                        modifier = Modifier.animateItem()
+                    )
+                }
+                item(key = "save_preset_action") {
+                    AssistChip(
+                        onClick = { showSaveDialog = true },
+                        enabled = state.enabled,
+                        label = { Text(audio.eqSaveAsPreset, fontSize = 13.sp) },
+                        leadingIcon = { Icon(MelodiaIcons.Plus, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
+        }
 
-            // 预设 Chip 横向滚动
-            item {
-                LazyRow(
-                    state = chipListState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(if (state.enabled) 1f else 0.45f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    itemsIndexed(chipEntries, key = { _, item -> presetChipKey(item.id, state.chipHandoffPresetId) }) { _, entry ->
-                        FilterChip(
-                            selected = entry.id == state.presetId,
-                            onClick = { if (!entry.isCustomMarker) viewModel.applyPreset(entry.id) },
-                            enabled = state.enabled,
-                            label = { AnimatedChipLabel(entry.label) { Text(it, fontSize = 13.sp) } },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
-                    item(key = "save_preset_action") {
-                        AssistChip(
-                            onClick = { showSaveDialog = true },
-                            enabled = state.enabled,
-                            label = { Text(audio.eqSaveAsPreset, fontSize = 13.sp) },
-                            leadingIcon = { Icon(MelodiaIcons.Plus, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
-                }
-            }
-
-            // 自动前级与恢复平直
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = audio.eqAutoPreamp(EqualizerCurveMath.formatGainDb(state.preampDb)),
-                        color = colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        // FilterChip 不支持长按，自定义预设的管理放在选中后的操作按钮里
-                        AnimatedVisibility(visible = selectedUserPreset != null, enter = fadeIn(), exit = fadeOut()) {
-                            Row {
-                                MelodiaTextButton(onClick = { renamingPreset = selectedUserPreset }) {
-                                    Text(audio.eqRenameAction)
-                                }
-                                MelodiaTextButton(onClick = { deletingPreset = selectedUserPreset }) {
-                                    Text(audio.eqDeleteAction, color = colorScheme.error)
-                                }
+        // 自动前级与恢复平直
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = audio.eqAutoPreamp(EqualizerCurveMath.formatGainDb(state.preampDb)),
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // FilterChip 不支持长按，自定义预设的管理放在选中后的操作按钮里
+                    AnimatedVisibility(visible = selectedUserPreset != null, enter = fadeIn(), exit = fadeOut()) {
+                        Row {
+                            MelodiaTextButton(onClick = { renamingPreset = selectedUserPreset }) {
+                                Text(audio.eqRenameAction)
+                            }
+                            MelodiaTextButton(onClick = { deletingPreset = selectedUserPreset }) {
+                                Text(audio.eqDeleteAction, color = colorScheme.error)
                             }
                         }
-                        MelodiaTextButton(
-                            onClick = viewModel::resetFlat,
-                            enabled = state.enabled
-                        ) {
-                            Text(audio.eqResetFlat)
-                        }
+                    }
+                    MelodiaTextButton(
+                        onClick = viewModel::resetFlat,
+                        enabled = state.enabled
+                    ) {
+                        Text(audio.eqResetFlat)
                     }
                 }
             }
+        }
 
-            // 系统音效入口（仅 Android 且系统可用时显示）
-            if (systemAudioEffectAvailable) {
-                item {
-                    HorizontalDivider(color = MelodiaColors.Divider)
-                    SettingsRow(
-                        title = audio.eqSystemAudioEffectTitle,
-                        subtitle = if (state.isUsbExclusive) {
-                            audio.eqSystemAudioEffectUsbHint
-                        } else {
-                            audio.eqSystemAudioEffectSubtitle
-                        },
-                        onClick = {
-                            val intent = SystemAudioEffectHelper.buildSystemAudioEffectIntent(
-                                packageName = context.packageName
-                            )
-                            try {
-                                context.startActivity(intent)
-                            } catch (_: ActivityNotFoundException) {
-                                ToastManager.showToast(audio.eqSystemAudioEffectUnavailable)
-                            }
+        // 系统音效入口（仅 Android 且系统可用时显示）
+        if (systemAudioEffectAvailable) {
+            item {
+                HorizontalDivider(color = MelodiaColors.Divider)
+                SettingsRow(
+                    title = audio.eqSystemAudioEffectTitle,
+                    subtitle = if (state.isUsbExclusive) {
+                        audio.eqSystemAudioEffectUsbHint
+                    } else {
+                        audio.eqSystemAudioEffectSubtitle
+                    },
+                    onClick = {
+                        val intent = SystemAudioEffectHelper.buildSystemAudioEffectIntent(
+                            packageName = context.packageName
+                        )
+                        try {
+                            context.startActivity(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            ToastManager.showToast(audio.eqSystemAudioEffectUnavailable)
                         }
-                    )
-                }
+                    }
+                )
             }
         }
     }

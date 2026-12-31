@@ -8,7 +8,14 @@ data class HotSearch(
     val keyword: String,
     val score: Int,
     val description: String = "",
-    val iconUrl: String? = null
+    val iconUrl: String? = null,
+    val coverUrl: String? = null
+)
+
+@Serializable
+data class HotSearchBoard(
+    val name: String,
+    val items: List<HotSearch>
 )
 
 // 歌单标签领域模型

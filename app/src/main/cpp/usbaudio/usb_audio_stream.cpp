@@ -25,7 +25,7 @@ constexpr int kDataTransfers = 32;
 constexpr int kAudioThreadNice = -16;
 constexpr auto kLateCallback = std::chrono::milliseconds(10);
 constexpr auto kDiagnosticsInterval = std::chrono::seconds(10);
-constexpr size_t kNoFlush = SIZE_MAX;
+constexpr uint64_t kNoFlush = UINT64_MAX;
 constexpr uint8_t kDeviceQualifierType = 0x06;
 constexpr int kDeviceQualifierBytes = 10;
 constexpr uint8_t kSuperSpeedEp0Exponent = 9;
@@ -310,7 +310,7 @@ void UsbAudioStream::fillAndSubmit(DataTransfer& data) {
     // 首批传输由启动线程提交，期间事件线程可能已在回填
     std::lock_guard<std::mutex> lock(fillMutex_);
     libusb_transfer* transfer = data.transfer;
-    size_t flushTarget = flushTarget_.exchange(kNoFlush);
+    uint64_t flushTarget = flushTarget_.exchange(kNoFlush);
     if (flushTarget != kNoFlush) {
         readPos_.store(flushTarget, std::memory_order_release);
         // 进度从丢弃点重新计数，与 AudioTrack flush 后的播放头一致
@@ -320,8 +320,8 @@ void UsbAudioStream::fillAndSubmit(DataTransfer& data) {
     }
 
     bool paused = paused_.load(std::memory_order_acquire);
-    size_t read = readPos_.load(std::memory_order_relaxed);
-    size_t available = writePos_.load(std::memory_order_acquire) - read;
+    uint64_t read = readPos_.load(std::memory_order_relaxed);
+    size_t available = static_cast<size_t>(writePos_.load(std::memory_order_acquire) - read);
     size_t capacity = ring_.size();
     uint8_t* out = transfer->buffer;
     size_t total = 0;
@@ -333,7 +333,7 @@ void UsbAudioStream::fillAndSubmit(DataTransfer& data) {
         size_t copy = paused ? 0 : std::min(bytes, available);
         size_t copied = 0;
         while (copied < copy) {
-            size_t offset = (read + copied) % capacity;
+            size_t offset = static_cast<size_t>((read + copied) % capacity);
             size_t chunk = std::min(copy - copied, capacity - offset);
             std::memcpy(out + total + copied, ring_.data() + offset, chunk);
             copied += chunk;
@@ -447,8 +447,8 @@ void UsbAudioStream::onFeedback(libusb_transfer* transfer) {
 size_t UsbAudioStream::write(const uint8_t* data, size_t size) {
     if (!streaming_.load(std::memory_order_acquire) || inFrameBytes_ == 0 || ring_.empty()) return 0;
     size_t capacity = ring_.size();
-    size_t write = writePos_.load(std::memory_order_relaxed);
-    size_t used = write - readPos_.load(std::memory_order_acquire);
+    uint64_t write = writePos_.load(std::memory_order_relaxed);
+    size_t used = static_cast<size_t>(write - readPos_.load(std::memory_order_acquire));
     size_t freeFrames = (capacity - used) / outFrameBytes_;
     size_t frames = std::min(size / inFrameBytes_, freeFrames);
     if (frames == 0) return 0;
@@ -457,6 +457,7 @@ size_t UsbAudioStream::write(const uint8_t* data, size_t size) {
     bool unity = gain == 1.0f;
     size_t sampleBytes = inputSampleBytes(config_.inputEncoding);
     uint8_t sample[4];
+    size_t offset = static_cast<size_t>(write % capacity);
     for (size_t f = 0; f < frames; ++f) {
         for (int c = 0; c < config_.channels; ++c) {
             const uint8_t* in = data + f * inFrameBytes_ + static_cast<size_t>(c) * sampleBytes;
@@ -464,12 +465,12 @@ size_t UsbAudioStream::write(const uint8_t* data, size_t size) {
             if (!unity) value = applyGain(value, gain);
             writeSample(sample, value, config_.subslotBytes);
             for (int b = 0; b < config_.subslotBytes; ++b) {
-                ring_[(write + static_cast<size_t>(b)) % capacity] = sample[b];
+                ring_[offset] = sample[b];
+                if (++offset == capacity) offset = 0;
             }
-            write += static_cast<size_t>(config_.subslotBytes);
         }
     }
-    writePos_.store(write, std::memory_order_release);
+    writePos_.store(write + frames * outFrameBytes_, std::memory_order_release);
     return frames * inFrameBytes_;
 }
 
@@ -488,7 +489,8 @@ void UsbAudioStream::setGain(float gain) {
 
 size_t UsbAudioStream::bufferedFrames() const {
     if (outFrameBytes_ == 0) return 0;
-    return (writePos_.load(std::memory_order_acquire) - readPos_.load(std::memory_order_acquire)) / outFrameBytes_;
+    uint64_t bytes = writePos_.load(std::memory_order_acquire) - readPos_.load(std::memory_order_acquire);
+    return static_cast<size_t>(bytes / outFrameBytes_);
 }
 
 int UsbAudioStream::attachKernelDriver(int interfaceNumber) {

@@ -47,6 +47,7 @@ import com.lin0721.linmusic.core.player.PlaySource
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.player.playSourceText
+import com.lin0721.linmusic.core.player.queueContextLabel
 import com.lin0721.linmusic.core.player.resolveQueueSourceDestination
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.songavailability.availabilityLookupId
@@ -135,6 +136,7 @@ fun PlayQueueSheet(
     onDisableRoaming: () -> Unit,
     onDisableIntelligence: () -> Unit,
     personalFmMode: PersonalFmMode = PersonalFmMode.DEFAULT,
+    showFmMode: Boolean = true,
     onDisablePersonalFm: () -> Unit = {},
     onPersonalFmModeClick: () -> Unit = {},
     onShowTimerClick: () -> Unit,
@@ -417,7 +419,7 @@ fun PlayQueueSheet(
                 resolveQueueSourceDestination(playSource, playContext, currentItem)
             }
             val sourceLabel = sourceDestination?.label
-                ?: playContext?.takeIf { it != PlaybackController.CONTEXT_PODCAST }
+                ?: queueContextLabel(playContext)?.takeIf { it != PlaybackController.CONTEXT_PODCAST }
 
             PlayModeInfoRow(
                 playMode = playMode,
@@ -435,6 +437,7 @@ fun PlayQueueSheet(
                     null
                 },
                 personalFmMode = personalFmMode,
+                showFmMode = showFmMode,
                 compact = isShortScreen,
                 onToggleShuffle = onToggleShuffle,
                 onDisableRoaming = onDisableRoaming,
@@ -772,6 +775,7 @@ private fun PlayModeInfoRow(
     sourceLabel: String? = playContext,
     onSourceClick: (() -> Unit)? = null,
     personalFmMode: PersonalFmMode = PersonalFmMode.DEFAULT,
+    showFmMode: Boolean = true,
     compact: Boolean,
     onToggleShuffle: () -> Unit,
     onDisableRoaming: () -> Unit,
@@ -790,7 +794,8 @@ private fun PlayModeInfoRow(
         val isIntelligence = playContext == "intelligence"
         val isPersonalFm = playContext == PlaybackController.CONTEXT_PERSONAL_FM
         val (icon, label) = when {
-            isPersonalFm -> MelodiaIcons.Radio to queueStrings.queueModePersonalFm(queueStrings.fmModeName(personalFmMode))
+            isPersonalFm && showFmMode -> MelodiaIcons.Radio to queueStrings.queueModePersonalFm(queueStrings.fmModeName(personalFmMode))
+            isPersonalFm -> MelodiaIcons.Radio to S.home.personalFmTitle
             isRoaming -> MelodiaIcons.Infinity to queueStrings.queueModeRoaming
             isIntelligence -> MelodiaIcons.Sparkle to queueStrings.queueModeHeart
             playMode == PlayMode.LIST_LOOP -> MelodiaIcons.Repeat to coreStrings.playModeListLoop
@@ -801,14 +806,20 @@ private fun PlayModeInfoRow(
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
                 .background(MelodiaColors.Surface)
-                .clickable {
-                    when {
-                        isPersonalFm -> onPersonalFmModeClick()
-                        isRoaming -> onDisableRoaming()
-                        isIntelligence -> onDisableIntelligence()
-                        else -> onToggleShuffle()
+                .then(
+                    if (isPersonalFm && !showFmMode) {
+                        Modifier
+                    } else {
+                        Modifier.clickable {
+                            when {
+                                isPersonalFm -> onPersonalFmModeClick()
+                                isRoaming -> onDisableRoaming()
+                                isIntelligence -> onDisableIntelligence()
+                                else -> onToggleShuffle()
+                            }
+                        }
                     }
-                }
+                )
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

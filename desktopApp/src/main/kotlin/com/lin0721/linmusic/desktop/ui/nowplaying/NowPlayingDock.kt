@@ -76,6 +76,7 @@ enum class DockOverlay {
     Devices,
     Comments,
     PlaylistComments,
+    SongComments,
     Downloads
 }
 
@@ -149,6 +150,7 @@ fun NowPlayingDock(
     onCloseOverlay: () -> Unit,
     onOpenComments: () -> Unit,
     playlistComments: CommentsHost?,
+    songComments: CommentsHost? = null,
     onOpenLyricsView: () -> Unit,
     onOpenLyricsFullscreen: () -> Unit,
     onOpenChange: (Boolean) -> Unit,
@@ -241,6 +243,11 @@ fun NowPlayingDock(
                             CommentsPanel(host = playlistComments, onClose = onCloseOverlay, modifier = modifier)
                         }
                     }
+                    if (songComments != null) {
+                        OverlayLayer(visible = open && overlay == DockOverlay.SongComments) { modifier ->
+                            CommentsPanel(host = songComments, onClose = onCloseOverlay, modifier = modifier)
+                        }
+                    }
                     OverlayLayer(visible = open && overlay == DockOverlay.Queue) { modifier ->
                         PlayQueuePanel(controller = controller, playerViewModel = playerViewModel, songActions = songActions, onClose = onCloseOverlay, modifier = modifier)
                     }
@@ -300,6 +307,7 @@ fun FloatingDockPanel(
     playerViewModel: PlayerViewModel,
     songActions: SongActionSources,
     playlistComments: CommentsHost?,
+    songComments: CommentsHost? = null,
     audioOutput: AudioOutputControl?,
     downloader: DesktopSongDownloader,
     onClose: () -> Unit,
@@ -318,6 +326,7 @@ fun FloatingDockPanel(
         when (overlay) {
             DockOverlay.Comments -> CommentsPanel(host = playerCommentsHost, onClose = onClose)
             DockOverlay.PlaylistComments -> playlistComments?.let { CommentsPanel(host = it, onClose = onClose) }
+            DockOverlay.SongComments -> songComments?.let { CommentsPanel(host = it, onClose = onClose) }
             DockOverlay.Queue -> PlayQueuePanel(controller = controller, playerViewModel = playerViewModel, songActions = songActions, onClose = onClose)
             DockOverlay.Devices -> if (audioOutput != null || peerForSwitch != null || pairedDevices.isNotEmpty() || dlnaCastManager != null) {
                 AudioDevicePanel(

@@ -103,8 +103,7 @@ class KugouDiscoverAndCloudServiceTest {
     }
 
     @Test
-    fun `KugouDiscoverService 解析真实抓包契约并验证请求头与 clientver 覆盖`() = runTest {
-        val homeDiscoverFixture = loadResource("kugou/home_discover.json")
+    fun `KugouDiscoverService 解析真实抓包契约并验证请求头`() = runTest {
         val topPlaylistFixture = loadResource("kugou/top_playlist.json")
         val rankListFixture = loadResource("kugou/rank_list.json")
 
@@ -169,11 +168,6 @@ class KugouDiscoverAndCloudServiceTest {
                             """.trimIndent()
                         )
                     }
-                    "/homediscoverrec/v1/client/home_discover_rec" -> {
-                        assertEquals("POST", request.method)
-                        assertEquals("20809", url.queryParameter("clientver"))
-                        MockResponse().setResponseCode(200).setBody(homeDiscoverFixture)
-                    }
                     "/v2/special_recommend" -> {
                         assertEquals("POST", request.method)
                         assertEquals("specialrec.service.kugou.com", request.getHeader("x-router"))
@@ -226,14 +220,6 @@ class KugouDiscoverAndCloudServiceTest {
         val fm = discoverService.getPersonalFm().getOrThrow()
         assertEquals(77L, fm.songPoolId)
         assertEquals("fmhash1", fm.tracks.single().hash)
-
-        // 即使 LITE 模式默认 clientver=11440，home_discover_rec 也必须显式覆盖为 20809
-        val discover = discoverService.getHomeDiscover(pageSize = 2).getOrThrow()
-        assertEquals(2, discover.size)
-        assertEquals(2810L, discover[0].startTimeMs)
-        assertEquals("琵琶曲 (DJ筱轩版)", discover[0].track.name)
-        assertEquals(UnifiedAudioQuality.LOSSLESS, discover[0].track.maxQuality)
-        assertTrue(discover[0].track.coverUrl.startsWith("https://imge.kugou.com/"))
 
         val playlists = discoverService.getRecommendedPlaylists(page = 1, pageSize = 2).getOrThrow()
         assertTrue(playlists.hasMore)

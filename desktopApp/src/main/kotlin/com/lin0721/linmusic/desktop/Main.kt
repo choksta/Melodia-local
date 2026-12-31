@@ -324,6 +324,9 @@ fun main(args: Array<String>) {
     val initialDark = initialThemeSettings.mode.isDark(SystemDarkTheme.isDark.value)
     skinRepository.updateSystemDark(SystemDarkTheme.isDark.value)
     val initialSkin = runCatching { runBlocking { skinRepository.load(initialThemeSettings.skinId(initialDark), initialDark) } }.getOrNull()
+    val platformEnablement = PlatformEnablement(settingsPreferences)
+    val accentPlatformFlow = platformEnablement.observeEffectivePlatform(appDependencies.userPreferences.currentPlatform)
+    val initialAccentPlatform = runCatching { runBlocking { accentPlatformFlow.first() } }.getOrDefault(MusicPlatform.NETEASE)
     val restoredBounds = savedWindow.bounds
     val restoredPosition = restoredBounds?.takeIf { it.isReachableOn(currentScreenBounds()) }
     // 附属窗口每次打开都取最新保存的状态；显示器布局变化后够不着的位置交给默认值
@@ -382,7 +385,8 @@ fun main(args: Array<String>) {
         val activeSkin by activeSkinFlow.collectAsState(initial = ActiveSkin(initialSkin, null))
         val skin = activeSkin.skin
         val resolvedFonts by fontRepository.resolvedFonts.collectAsState()
-        val basePalette = rememberDesktopPalette(themeSettings, skin, windowEffects)
+        val accentPlatform by accentPlatformFlow.collectAsState(initial = initialAccentPlatform)
+        val basePalette = rememberDesktopPalette(themeSettings, skin, accentPlatform, windowEffects)
         val pluginBackdrops by pluginRepository.backdrops.collectAsState()
         val pluginBackdrop = pluginBackdrops.active
         val backdropHost = remember(activeSkin, pluginBackdrop != null) {
@@ -416,9 +420,6 @@ fun main(args: Array<String>) {
         val externalAccounts by remember(appDependencies.userPreferences) {
             appDependencies.userPreferences.observeActiveAccounts(ExternalBrowsablePlatforms)
         }.collectAsState(initial = emptyMap())
-        val platformEnablement = remember(settingsPreferences) {
-            PlatformEnablement(settingsPreferences)
-        }
         val enabledPlatforms by remember(platformEnablement) {
             platformEnablement.observeEnabledPlatforms()
         }.collectAsState(initial = BrowsablePlatforms.toSet())
@@ -839,6 +840,7 @@ fun main(args: Array<String>) {
                 MelodiaDesktopTheme(
                     uiScale = effectiveUiScale,
                     palette = palette,
+                    accentPlatform = accentPlatform,
                     style = skin?.style ?: MelodiaStyle.Default,
                     fonts = resolvedFonts,
                     backdrop = backdropHost,

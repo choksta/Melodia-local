@@ -6,6 +6,7 @@ import com.lin0721.linmusic.core.player.PlayMode
 import com.lin0721.linmusic.core.player.PlaySource
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
+import com.lin0721.linmusic.core.source.MusicPlatform
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -625,6 +626,13 @@ class LanLinkRemoteCoordinatorTest {
         local.currentPosition.value = 1_100L
         runCurrent()
         assertEquals(1, transport.sentMessages.filterIsInstance<LanLinkMessage.RemotePlaybackState>().size)
+
+        // 旧版本不认识电台来源，状态里不带
+        clock = 4_000L
+        local.playSource.value = PlaySource(PlaySource.Kind.STATION, 0L, "电台", platform = MusicPlatform.KUGOU)
+        local.currentPosition.value = 3_000L
+        runCurrent()
+        assertNull(transport.sentMessages.filterIsInstance<LanLinkMessage.RemotePlaybackState>().last().playSource)
 
         // 暂停本地播放使内部心跳协程退出
         local.pause()

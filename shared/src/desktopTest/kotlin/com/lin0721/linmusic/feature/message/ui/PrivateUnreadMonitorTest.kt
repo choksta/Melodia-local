@@ -2,6 +2,8 @@ package com.lin0721.linmusic.feature.message.ui
 
 import com.lin0721.linmusic.feature.message.FakeMessageRepository
 import com.lin0721.linmusic.feature.message.createTestReadPreferences
+import com.lin0721.linmusic.feature.message.data.ALL_CONVERSATIONS
+import com.lin0721.linmusic.feature.message.data.withLocalRead
 import com.lin0721.linmusic.feature.message.testMessageUser
 import com.lin0721.linmusic.feature.message.domain.PrivateConversation
 import com.lin0721.linmusic.feature.message.createTestUserPreferences
@@ -165,11 +167,63 @@ class PrivateUnreadMonitorTest {
         monitor.markAllRead()
         runCurrent()
         assertEquals(0, monitor.unreadCount.value)
-        assertEquals(mapOf(20L to 1_000L, 30L to 2_000L), readPrefs.snapshot(100L))
+        assertEquals(mapOf(20L to 1_000L, ALL_CONVERSATIONS to 2_000L), readPrefs.snapshot(100L))
+        // 其他账号不受影响
+        assertEquals(2, second.withLocalRead(readPrefs.snapshot(101L)).unreadCount)
 
         // 下次轮询按本地已读扣减后仍为 0
         advanceTimeBy(60_000L)
         runCurrent()
         assertEquals(0, monitor.unreadCount.value)
+    }
+
+    @Test
+    fun `全部已读覆盖首页之外的旧会话，之后只计新消息`() = runTest {
+        val repo = FakeMessageRepository()
+        val old = PrivateConversation(1L, testMessageUser(20L), "在吗", 1_000L, 2)
+        var page = MessagePage(listOf(old), hasMore = true, nextCursor = 1L, newMsgCount = 7)
+        repo.conversationsHandler = { _, _, _ -> Result.success(page) }
+        val prefs = createTestUserPreferences()
+        val readPrefs = createTestReadPreferences()
+        val monitor = PrivateUnreadMonitor(repo, prefs, readPrefs, backgroundScope, pollIntervalMs = 60_000L)
+        prefs.loginAs(100L)
+        runCurrent()
+        assertEquals(7, monitor.unreadCount.value)
+
+        monitor.markAllRead()
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(0, monitor.unreadCount.value)
+        val beyondFirstPage = PrivateConversation(2L, testMessageUser(30L), "晚安", 500L, 5)
+        assertEquals(0, beyondFirstPage.withLocalRead(readPrefs.snapshot(100L)).unreadCount)
+
+        val fresh = PrivateConversation(3L, testMessageUser(40L), "新消息", 1_001L, 1)
+        page = MessagePage(listOf(fresh, old), hasMore = true, nextCursor = 1L, newMsgCount = 8)
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(1, monitor.unreadCount.value)
+    }
+
+    @Test
+    fun `全部已读拉取失败时不写记录，下次轮询恢复计数`() = runTest {
+        val repo = FakeMessageRepository()
+        val conversation = PrivateConversation(1L, testMessageUser(20L), "在吗", 1_000L, 2)
+        val success = Result.success(MessagePage(listOf(conversation), hasMore = false, nextCursor = 1L, newMsgCount = 2))
+        repo.conversationsHandler = { _, _, _ -> success }
+        val prefs = createTestUserPreferences()
+        val readPrefs = createTestReadPreferences()
+        val monitor = PrivateUnreadMonitor(repo, prefs, readPrefs, backgroundScope, pollIntervalMs = 60_000L)
+        prefs.loginAs(100L)
+        runCurrent()
+
+        repo.conversationsHandler = { _, _, _ -> Result.failure(IllegalStateException("network")) }
+        monitor.markAllRead()
+        runCurrent()
+        assertEquals(emptyMap<Long, Long>(), readPrefs.snapshot(100L))
+
+        repo.conversationsHandler = { _, _, _ -> success }
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(2, monitor.unreadCount.value)
     }
 }

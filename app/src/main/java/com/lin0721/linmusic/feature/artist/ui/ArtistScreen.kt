@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
 import com.lin0721.linmusic.core.ui.components.SelectionAction
@@ -237,6 +238,9 @@ fun ArtistScreen(
                         resolveSongLink = { track ->
                             unifiedTracks[track.id]?.let(SongShareLink::from)
                                 ?: track.id.takeIf { it > 0L && !isExternalRepo }?.let(SongShareLink::netease)
+                        },
+                        resolveCommentRequest = { track ->
+                            SongCommentRequests.fromTrack(track, unified = unifiedTracks[track.id])
                         }
                     )
                 }

@@ -37,7 +37,6 @@ import com.lin0721.linmusic.core.ui.icons.Sort
 // 歌单详情页自建歌单快捷操作小胶囊行
 @Composable
 fun PlaylistActionPillsRow(
-    isOwnedPlaylist: Boolean,
     isTracksEmpty: Boolean,
     currentSortOption: PlaylistSortOption,
     onAddMusicClick: () -> Unit,
@@ -46,8 +45,6 @@ fun PlaylistActionPillsRow(
     onEditInfoClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (!isOwnedPlaylist) return
-
     val p = S.playlist
     val scrollState = rememberScrollState()
 

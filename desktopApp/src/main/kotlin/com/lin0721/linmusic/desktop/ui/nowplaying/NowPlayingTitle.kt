@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.player.NowPlaying
+import com.lin0721.linmusic.feature.playlist.domain.resolveTrackWork
 import com.lin0721.linmusic.desktop.ui.shell.DesktopNavigator
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
@@ -52,6 +53,8 @@ internal fun NowPlayingSongTitle(
     val navigator = LocalDesktopNavigator.current
     val podcast by playerViewModel.podcastState.collectAsState()
     val detailState by playerViewModel.songDetailState.collectAsState()
+    val currentWork by playerViewModel.currentTrackWork.collectAsState()
+    val activeWork = resolveTrackWork(currentWork, track.songId)
     val scope = rememberCoroutineScope()
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -60,7 +63,7 @@ internal fun NowPlayingSongTitle(
     val albumEntityId = kugouLinks?.albumEntityId ?: detailState.albumEntityId
     val clickable = !podcast.isPodcast && (kugouLinks == null || albumEntityId != null)
     Text(
-        track.title,
+        activeWork?.movementName ?: track.title,
         color = DesktopColors.TextPrimary,
         fontSize = fontSize,
         fontWeight = fontWeight,

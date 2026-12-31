@@ -76,6 +76,7 @@ import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformSearchRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformSearchRouter
+import com.lin0721.linmusic.core.platform.repository.PlaylistCategorySort
 import com.lin0721.linmusic.core.platform.repository.UnifiedAlbumDetail
 import com.lin0721.linmusic.core.platform.repository.UnifiedArtistAlbumsPage
 import com.lin0721.linmusic.core.platform.repository.UnifiedArtistDetail
@@ -84,6 +85,7 @@ import com.lin0721.linmusic.core.platform.repository.UnifiedCollectedAlbum
 import com.lin0721.linmusic.core.platform.repository.UnifiedDailySong
 import com.lin0721.linmusic.core.platform.repository.UnifiedDiscoverFeed
 import com.lin0721.linmusic.core.platform.repository.UnifiedDiscoverPlaylistPage
+import com.lin0721.linmusic.core.platform.repository.UnifiedPlaylistTag
 import com.lin0721.linmusic.core.platform.repository.UnifiedRank
 import com.lin0721.linmusic.core.platform.repository.UnifiedRankTracksPage
 import com.lin0721.linmusic.core.platform.repository.UnifiedSearchResultItem
@@ -127,6 +129,7 @@ import com.lin0721.linmusic.feature.home.data.PersonalizedData
 import com.lin0721.linmusic.feature.home.domain.HomeBlockPage
 import com.lin0721.linmusic.feature.home.domain.HomeCardKind
 import com.lin0721.linmusic.feature.home.domain.HomeSection
+import com.lin0721.linmusic.feature.home.domain.HomeSectionCard
 import com.lin0721.linmusic.feature.home.domain.ToplistInfo
 import com.lin0721.linmusic.feature.home.ui.HomeUiState
 import com.lin0721.linmusic.feature.home.ui.HomeViewModel
@@ -950,10 +953,10 @@ class KugouParityPhase2SharedTest {
             override fun getDailyRecommendSongs(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedDailySong>()))
             override fun getPersonalFmSongs(platform: MusicPlatform, mode: PersonalFmMode) = flowOf(Result.success(emptyList<UnifiedTrack>()))
             override fun trashFmSong(platform: MusicPlatform, track: UnifiedTrack, playedSeconds: Long) = flowOf(Result.success(Unit))
-            override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int, categoryId: Int, sort: Int) =
+            override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int) =
                 flowOf(Result.failure<UnifiedDiscoverPlaylistPage>(UnsupportedOperationException()))
             override fun getRankList(platform: MusicPlatform) = flowOf(Result.success(listOf(rank)))
-            override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int) = flowOf(
+            override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int, query: com.lin0721.linmusic.core.platform.repository.UnifiedRankQuery) = flowOf(
                 Result.success(
                     if (page == 1) {
                         UnifiedRankTracksPage(rank = rank, tracks = listOf(rankTrack1), totalCount = 2, page = 1, hasMore = true)
@@ -1048,6 +1051,240 @@ class KugouParityPhase2SharedTest {
     }
 
     @Test
+    fun `PlaylistViewModel 榜单往期与筛选切换、快速连切、失败清空旧歌及防串写`() = runTest(scheduler) {
+        val store = InMemoryPreferencesStore()
+        val prefs = UserPreferences(store)
+        val settings = SettingsPreferences(store)
+        val externalStore = PlaylistExternalTrackStore(store)
+        val account = StoredAccount(10086L, "酷狗测试", platform = MusicPlatform.KUGOU, platformUid = "10086")
+        prefs.upsertPlatformAccount(account, activate = true)
+        prefs.setCurrentPlatform(MusicPlatform.KUGOU)
+
+        var playedQueue: List<QueueItem> = emptyList()
+        val player = object : PlaybackController by FakePlaybackController() {
+            override fun playQueue(items: List<QueueItem>, startIndex: Int, playContext: String?, source: PlaySource?, startPositionMs: Long) {
+                playedQueue = items
+            }
+        }
+        val downloader = RecordingSongDownloader()
+        val playlistRepo = FakePlaylistRepository()
+        val likeRepo = FakeSongLikeRepository()
+        val batchActions = TrackBatchActionsDelegate(
+            playlistRepository = playlistRepo,
+            playerManager = player,
+            songDownloadManager = downloader,
+            songLikeRepository = likeRepo,
+            createPlaylistAndAddSongUseCase = CreatePlaylistAndAddSongUseCase(
+                FakeCreateRepository(), playlistRepo, PlaylistMutationBus()
+            ),
+            userPlaylistRepository = FakeUserPlaylistRepository(),
+            userPreferences = prefs,
+            resourceProvider = testResourceProvider,
+            externalStore = externalStore,
+            settingsPreferences = settings
+        )
+        val rank = UnifiedRank(MusicPlatform.KUGOU, "kugou:rank:8888", rawRankId = 8888L, rankCid = 100L, name = "TOP500", coverUrl = "")
+        val p1 = com.lin0721.linmusic.core.platform.repository.UnifiedRankPeriod("100", "2026-12-27", issue = 361)
+        val p2 = com.lin0721.linmusic.core.platform.repository.UnifiedRankPeriod("99", "2026-12-26", issue = 360)
+        val t1 = kugouTrack("H1", "当期歌1")
+        val t2 = kugouTrack("H2", "往期歌1")
+        val t3 = kugouTrack("H3", "筛选歌1")
+        val t4 = kugouTrack("H4", "加载更多歌")
+
+        val slowPeriodGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val loadAllGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var failNext = false
+        val seenQueries = mutableListOf<Pair<Int, com.lin0721.linmusic.core.platform.repository.UnifiedRankQuery>>()
+        val discoverRepo = object : PlatformDiscoverRepository {
+            override fun getDailyRecommendSongs(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedDailySong>()))
+            override fun getPersonalFmSongs(platform: MusicPlatform, mode: PersonalFmMode) = flowOf(Result.success(emptyList<UnifiedTrack>()))
+            override fun trashFmSong(platform: MusicPlatform, track: UnifiedTrack, playedSeconds: Long) = flowOf(Result.success(Unit))
+            override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int) =
+                flowOf(Result.success(UnifiedDiscoverPlaylistPage(emptyList())))
+            override fun getRankList(platform: MusicPlatform) = flowOf(Result.success(listOf(rank)))
+            override fun getRankPeriods(rank: UnifiedRank) = flowOf(Result.success(listOf(p1, p2)))
+            override fun getRankTracks(
+                rank: UnifiedRank,
+                page: Int,
+                pageSize: Int,
+                query: com.lin0721.linmusic.core.platform.repository.UnifiedRankQuery
+            ) = kotlinx.coroutines.flow.flow {
+                seenQueries += page to query
+                if (failNext) {
+                    emit(Result.failure(IllegalStateException("网络错误")))
+                    return@flow
+                }
+                if (page == 2) {
+                    loadAllGate.await()
+                    emit(Result.success(UnifiedRankTracksPage(rank, listOf(t4), totalCount = 2, page = 2, hasMore = false)))
+                    return@flow
+                }
+                when {
+                    query.periodId == "99" && query.filter == com.lin0721.linmusic.core.platform.repository.RankFilter.ALL -> {
+                        slowPeriodGate.await()
+                        emit(
+                            Result.success(
+                                UnifiedRankTracksPage(
+                                    rank = rank,
+                                    tracks = listOf(t2),
+                                    totalCount = 10,
+                                    page = 1,
+                                    hasMore = true,
+                                    updateNote = "往期有5首上新",
+                                    period = p2,
+                                    filterCounts = mapOf(
+                                        com.lin0721.linmusic.core.platform.repository.RankFilter.ALL to 10,
+                                        com.lin0721.linmusic.core.platform.repository.RankFilter.NEW_ENTRY to 5
+                                    )
+                                )
+                            )
+                        )
+                    }
+                    query.filter == com.lin0721.linmusic.core.platform.repository.RankFilter.NEW_ENTRY -> {
+                        emit(
+                            Result.success(
+                                UnifiedRankTracksPage(
+                                    rank = rank,
+                                    tracks = listOf(t3),
+                                    totalCount = 5,
+                                    page = 1,
+                                    hasMore = false,
+                                    period = p2,
+                                    filterCounts = mapOf(
+                                        com.lin0721.linmusic.core.platform.repository.RankFilter.ALL to 10,
+                                        com.lin0721.linmusic.core.platform.repository.RankFilter.NEW_ENTRY to 5
+                                    )
+                                )
+                            )
+                        )
+                    }
+                    else -> {
+                        emit(
+                            Result.success(
+                                UnifiedRankTracksPage(
+                                    rank = rank,
+                                    tracks = listOf(t1),
+                                    totalCount = 2,
+                                    page = 1,
+                                    hasMore = true,
+                                    updateNote = "有13首上新",
+                                    period = p1,
+                                    filterCounts = mapOf(
+                                        com.lin0721.linmusic.core.platform.repository.RankFilter.ALL to 2,
+                                        com.lin0721.linmusic.core.platform.repository.RankFilter.RECENT_YEAR to 1,
+                                        com.lin0721.linmusic.core.platform.repository.RankFilter.NEW_ENTRY to 0
+                                    )
+                                )
+                            )
+                        )
+                    }
+                }
+            }
+            override fun getDiscoverFeed(platform: MusicPlatform, refresh: Boolean) =
+                flowOf(Result.success(UnifiedDiscoverFeed(platform)))
+        }
+
+        val vm = trackVm {
+            PlaylistViewModel(
+                songCollectDelegate = SongCollectDelegate(
+                    userPlaylistRepository = FakeUserPlaylistRepository(),
+                    playlistRepository = playlistRepo,
+                    songLikeRepository = likeRepo,
+                    createPlaylistAndAddSongUseCase = CreatePlaylistAndAddSongUseCase(
+                        FakeCreateRepository(), playlistRepo, PlaylistMutationBus()
+                    ),
+                    userPreferences = prefs,
+                    resourceProvider = testResourceProvider,
+                    externalStore = externalStore,
+                    externalSongLikes = ExternalSongLikes(externalStore, prefs) { emptyList() },
+                    settingsPreferences = settings
+                ),
+                syncProfileAfterLoginUseCase = SyncProfileAfterLoginUseCase(prefs, FakeAuthRepository()),
+                loadLikedSongIdsUseCase = LoadLikedSongIdsUseCase(prefs, likeRepo),
+                homeRepository = stubProxy(),
+                libraryRepository = stubProxy(),
+                commentRepository = stubProxy(),
+                playlistRepository = playlistRepo,
+                songLikeRepository = likeRepo,
+                playbackRepository = stubProxy(),
+                createPlaylistAndAddSongUseCase = CreatePlaylistAndAddSongUseCase(
+                    FakeCreateRepository(), playlistRepo, PlaylistMutationBus()
+                ),
+                updatePlaylistCoverUseCase = UpdatePlaylistCoverUseCase(stubProxy(), NosUploadClient(), playlistRepo),
+                playerManager = player,
+                userPreferences = prefs,
+                resourceProvider = testResourceProvider,
+                playlistMutationBus = PlaylistMutationBus(),
+                searchRepository = stubProxy(),
+                songDownloadManager = downloader,
+                offlinePlayability = OfflinePlayability(AlwaysOnline(), CachedAudioIndex { emptySet() }),
+                trackBatchActions = batchActions,
+                externalStore = externalStore,
+                pluginContent = PluginContent(ExtensionRegistry()),
+                downloadRecognizer = DownloadRecognizer(LocalAudioIndexStore(File("nonexistent_rec_idx")), { emptyList() }, {}, { false }),
+                platformPlaylistRouter = PlatformPlaylistRouter(
+                    repositories = mapOf(MusicPlatform.NETEASE to stubProxy(), MusicPlatform.KUGOU to stubProxy()),
+                    externalStore = externalStore
+                ),
+                platformDiscoverRouter = PlatformDiscoverRouter(
+                    mapOf(MusicPlatform.NETEASE to stubProxy(), MusicPlatform.KUGOU to discoverRepo)
+                ),
+                settingsPreferences = settings
+            )
+        }
+
+        vm.loadEntity(platformRankEntityId(rank), isAlbum = false)
+        advanceUntilIdle()
+        val initial = vm.uiState.value as PlaylistUiState.Success
+        assertEquals(listOf("当期歌1"), initial.playlist.tracks.map { it.name })
+        assertEquals("有13首上新", initial.rank?.updateNote)
+        assertEquals(
+            listOf(
+                com.lin0721.linmusic.core.platform.repository.RankFilter.ALL,
+                com.lin0721.linmusic.core.platform.repository.RankFilter.RECENT_YEAR
+            ),
+            initial.rank?.filters
+        )
+
+        // 加载全部途中切往期并快速切筛选：只留最后一次结果，旧加载全部不写回
+        vm.downloadPlaylist(initial.playlist.id, initial.playlist.name, "lossless")
+        scheduler.runCurrent()
+        vm.selectRankPeriod(p2)
+        scheduler.runCurrent()
+        assertTrue((vm.uiState.value as PlaylistUiState.Success).playlist.tracks.isEmpty())
+        vm.selectRankFilter(com.lin0721.linmusic.core.platform.repository.RankFilter.NEW_ENTRY)
+        slowPeriodGate.complete(Unit)
+        loadAllGate.complete(Unit)
+        advanceUntilIdle()
+
+        val afterSwitch = vm.uiState.value as PlaylistUiState.Success
+        assertEquals(listOf("筛选歌1"), afterSwitch.playlist.tracks.map { it.name })
+        assertEquals(com.lin0721.linmusic.core.platform.repository.RankFilter.NEW_ENTRY, afterSwitch.rank?.selectedFilter)
+        assertEquals("99", afterSwitch.rank?.selectedPeriod?.id)
+        assertFalse(afterSwitch.isLoadingMoreTracks)
+
+        // 切换失败后旧歌清空，播放全部拿不到旧歌；重试恢复
+        failNext = true
+        vm.selectRankFilter(com.lin0721.linmusic.core.platform.repository.RankFilter.ALL)
+        advanceUntilIdle()
+        val failed = vm.uiState.value as PlaylistUiState.Success
+        assertTrue(failed.playlist.tracks.isEmpty())
+        assertEquals("网络错误", failed.rank?.switchError)
+        vm.playAll(false)
+        advanceUntilIdle()
+        assertTrue(playedQueue.isEmpty())
+
+        failNext = false
+        vm.retryRankSwitch()
+        advanceUntilIdle()
+        val recovered = vm.uiState.value as PlaylistUiState.Success
+        assertEquals(listOf("往期歌1"), recovered.playlist.tracks.map { it.name })
+        assertEquals("往期有5首上新", recovered.rank?.updateNote)
+        assertEquals(10, recovered.rank?.filterCounts?.get(com.lin0721.linmusic.core.platform.repository.RankFilter.ALL))
+        assertTrue(seenQueries.any { it.second.periodId == "99" && it.second.filter == com.lin0721.linmusic.core.platform.repository.RankFilter.ALL })
+    }
+
+    @Test
     fun `HomeViewModel 支持 showRecentPlay 门控、排行榜下一首与酷狗推荐歌单翻页`() = runTest(scheduler) {
         val store = InMemoryPreferencesStore()
         val prefs = UserPreferences(store)
@@ -1077,10 +1314,10 @@ class KugouParityPhase2SharedTest {
             override fun getDailyRecommendSongs(platform: MusicPlatform) = flowOf(Result.success(emptyList<UnifiedDailySong>()))
             override fun getPersonalFmSongs(platform: MusicPlatform, mode: PersonalFmMode) = flowOf(Result.success(emptyList<UnifiedTrack>()))
             override fun trashFmSong(platform: MusicPlatform, track: UnifiedTrack, playedSeconds: Long) = flowOf(Result.success(Unit))
-            override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int, categoryId: Int, sort: Int) =
+            override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int) =
                 flowOf(Result.success(UnifiedDiscoverPlaylistPage(playlists = listOf(p2), page = page, hasMore = false)))
             override fun getRankList(platform: MusicPlatform) = flowOf(Result.success(listOf(rank)))
-            override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int) =
+            override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int, query: com.lin0721.linmusic.core.platform.repository.UnifiedRankQuery) =
                 flowOf(Result.success(UnifiedRankTracksPage(rank = rank, tracks = listOf(rankTrack), hasMore = false)))
             override fun getDiscoverFeed(platform: MusicPlatform, refresh: Boolean) = flowOf(
                 Result.success(
@@ -1156,10 +1393,14 @@ class KugouParityPhase2SharedTest {
         advanceUntilIdle()
         assertFalse(vm.sections.value.any { it is HomeSection.Quick })
 
-        // 榜单卡片加入下一首播放
-        val rankCard = vm.sections.value.filterIsInstance<HomeSection.Shelf>()
-            .flatMap { it.cards }
-            .first { it.kind == HomeCardKind.RANK }
+        // 榜单卡片加入下一首播放（外部平台旧榜单货架已移除，通过榜单卡片实体 ID 直接触发）
+        val rankCard = HomeSectionCard(
+            platform = MusicPlatform.KUGOU,
+            entityId = platformRankEntityId(rank),
+            kind = HomeCardKind.RANK,
+            title = rank.name,
+            coverUrl = rank.coverUrl
+        )
         vm.addCardToPlayNext(rankCard)
         advanceUntilIdle()
         assertEquals(TrackId.kugou("HASH_RANK_1"), playNextCalls.single().single().trackId)
@@ -1174,7 +1415,7 @@ class KugouParityPhase2SharedTest {
     }
 
     @Test
-    fun `KugouPlatformDiscoverRepository 透传 categoryId 与 sort 参数`() = runTest {
+    fun `KugouPlatformDiscoverRepository 分类歌单透传分类、排序与页码`() = runTest {
         val store = InMemoryPreferencesStore()
         val prefs = UserPreferences(store)
         val (config, gateway) = createGateway(store)
@@ -1192,16 +1433,15 @@ class KugouParityPhase2SharedTest {
             }
         }
 
-        val res = repo.getRecommendedPlaylists(
+        val res = repo.getCategoryPlaylists(
             platform = MusicPlatform.KUGOU,
-            page = 2,
-            pageSize = 20,
-            categoryId = 18,
-            sort = 6
+            category = UnifiedPlaylistTag(18, "流行"),
+            sort = PlaylistCategorySort.NEWEST,
+            cursor = "2"
         ).first()
         assertTrue(res.isSuccess)
         assertTrue(capturedBody.contains("\"categoryid\":18") || capturedBody.contains("\"categoryid\":\"18\""))
-        assertTrue(capturedBody.contains("\"sort\":6"))
+        assertTrue(capturedBody.contains("\"sort\":2"))
         assertTrue(capturedBody.contains("\"page\":2"))
     }
 
@@ -1271,8 +1511,6 @@ class KugouParityPhase2SharedTest {
                     override fun getDefaultSearchKeyword() = flowOf(Result.success(""))
                     override fun getHotSearches() = flowOf(Result.success(emptyList<HotSearch>()))
                     override fun getPlaylistTags() = flowOf(Result.success(emptyList<PlaylistTag>()))
-                    override fun getPlaylistsByCategory(category: String, cursor: Long, limit: Int) =
-                        flowOf(Result.failure<com.lin0721.linmusic.feature.search.domain.PlaylistCategoryPage>(UnsupportedOperationException()))
                     override fun getSuggestions(keyword: String) = flowOf(Result.success(emptyList<SearchSuggestion>()))
                     override fun search(keyword: String, type: SearchType, offset: Int, limit: Int) =
                         flowOf(Result.success(SearchPageResult(emptyList(), 0, false, 0)))

@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lin0721.linmusic.LocalOpenSongComments
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.LoginBottomSheet
@@ -86,8 +88,10 @@ fun LocalTrackActionsHost(
         null -> Unit
 
         is LocalMusicMenuState.Matched -> {
+            val openSongComments = LocalOpenSongComments.current
             val track = menu.track
             val fullTrack = menu.fullTrack
+            val commentRequest = remember(fullTrack) { SongCommentRequests.fromTrack(fullTrack) }
             val isMatchedLiked = if (isLocalMode) track.uri.toString() in likedLocations else fullTrack.id in likedSongIds
             PlaylistSongOptionsSheet(
                 track = fullTrack,
@@ -114,6 +118,7 @@ fun LocalTrackActionsHost(
                     if (!isLocalMode) navigation.openOnlineAlbum(id)
                 },
                 onRequireLogin = { showLoginSheet = true },
+                onCommentsClick = commentRequest?.let { req -> { openSongComments(req) } },
                 onShareClick = { shareTarget = it },
                 extraOptions = {
                     OptionRow(icon = MelodiaIcons.PlaylistAdd, text = strings.optionAddToLocalPlaylist) {

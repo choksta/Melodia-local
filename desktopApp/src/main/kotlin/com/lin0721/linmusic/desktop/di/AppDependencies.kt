@@ -2,7 +2,6 @@ package com.lin0721.linmusic.desktop.di
 
 import androidx.lifecycle.ViewModel
 import com.lin0721.linmusic.core.onboarding.OnboardingCoverSource
-import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.app.DesktopPaths
 import com.lin0721.linmusic.desktop.data.download.DesktopDownloadPreferences
 import com.lin0721.linmusic.desktop.ui.shell.DesktopAppDependencies
@@ -28,6 +27,14 @@ fun Koin.desktopAppDependencies(): DesktopAppDependencies {
         platformMusicViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
         platformFollowNewViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
         platformCategoryPlaylistsViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
+        platformSceneDetailViewModelFactory = { scene -> koin.get { parametersOf(scene) } },
+        platformRankViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
+        platformNewReleaseViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
+        platformStyleRecommendViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
+        platformPersonalFmViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
+        platformRadioViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
+        platformSceneViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
+        platformArtistLibraryViewModelFactory = { platform -> koin.get(qualifier = named(platform.name)) },
         podcastViewModelLazy = lazy { get() },
         newWorksViewModelLazy = lazy { get() },
         libraryViewModel = get(),
@@ -84,6 +91,7 @@ fun Koin.desktopAppDependencies(): DesktopAppDependencies {
         aiGuideClientLazy = lazy { get() },
         aiGuideRepositoryLazy = lazy { get() },
         aiGuideViewModelLazy = lazy { get() },
-        songAvailability = getOrNull()
+        songAvailability = getOrNull(),
+        songCommentControllerLazy = lazy { getOrNull() }
     )
 }

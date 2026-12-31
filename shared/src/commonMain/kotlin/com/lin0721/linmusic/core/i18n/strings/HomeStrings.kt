@@ -14,7 +14,6 @@ interface HomeStrings {
     val filterMusic: String
     val filterPodcast: String
     val filterLatest: String
-    val filterFollowNew: String
     val localModeTitle: String
     val localModeSubtitle: String
     val openLocalMusic: String
@@ -60,16 +59,8 @@ interface HomeStrings {
 
     // 首页货架与提示
     val shelfRecommendPlaylists: String
-    val shelfDiscoverNewSongs: String
-    val shelfNewSongExpress: String
     val shelfStyleRecommend: String
-    val shelfNewAlbums: String
-    val shelfKugouToplists: String
-    val sourceKugouDiscover: String
-    val shelfQqToplists: String
-    val sourceQqDiscover: String
     val toastDailyNoSongs: String
-    val toastDiscoverNoSongs: String
     val toastAddedToPlayNext: String
     val toastToplistEmpty: String
     val toastLoggedOut: String
@@ -130,7 +121,6 @@ interface HomeStrings {
     fun personalFmIdleSubtitle(modeName: String, modeDesc: String): String
     fun fmModeName(mode: PersonalFmMode): String
     fun fmModeDesc(mode: PersonalFmMode): String
-    fun shelfStyleRecommendTitled(title: String): String
     fun toastWelcomeBack(nickname: String): String
     fun toastRoamingTrackStarted(songName: String): String
     fun toastHeartModeFromTrack(songName: String): String
@@ -146,4 +136,55 @@ interface HomeStrings {
     fun dailySongCountPrefix(count: Int): String
     fun dailyHistoryContext(date: String): String
     fun dailyStyleContext(styleName: String): String
+
+    // 酷狗与 QQ 首页改版通用文案（复用 filterAll/filterLatest/weekdayShort/common.retry）
+    val tabRecommend: String
+    val tabRank: String
+    val tabNew: String
+    val tabCategory: String
+    val dailyForYouToday: String
+    val collapse: String
+    val rankGroupHot: String
+    val rankGroupGenre: String
+    val rankGroupRegion: String
+    val rankGroupFeature: String
+    val rankGroupGlobal: String
+    val playAll: String
+    val rankTrendNew: String
+    val rankTrendSame: String
+    val newSongsAllTab: String
+    val followedArtistsTab: String
+    val newAlbumsSection: String
+    val newAlbumsThisWeek: String
+    val regionMainland: String
+    val regionHkTw: String
+    val regionWestern: String
+    val regionJapan: String
+    val regionKorea: String
+    val todayLabel: String
+    val guessYouLikeTitle: String
+    val guessYouLikeSubtitle: String
+    val goToLogin: String
+    val qqDailyLoginPrompt: String
+    val emptyContent: String
+    val fmUpNext: String
+
+    fun dailyDateWeekdayCount(month: Int, day: Int, weekdayLabel: String, count: Int): String
+    fun expandAllSongs(count: Int): String
+    fun viewAllSongs(count: Int): String
+    fun playCountLabel(formattedCount: String): String
+    fun viewAllAlbums(count: Int): String
+    fun fullRankSongCount(count: Int): String
+    fun newAlbumCount(count: Int): String
+    fun fmClimaxRange(start: String, end: String): String
+
+    // 场景、电台与歌手库文案（地区与曲风复用 rankGroupRegion/rankGroupGenre）
+    val radioTab: String
+    val radioRecommendGroup: String
+    val radioEmptyTracks: String
+    val artistFilterGender: String
+    val artistFilterInitial: String
+
+    fun artistCount(count: Int): String
+    fun sceneSongCount(countText: String): String
 }

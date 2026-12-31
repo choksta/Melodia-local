@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.preferences.ThemeSettings
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.theme.MelodiaPalette
 import com.lin0721.linmusic.core.ui.skin.Skin
 import com.lin0721.linmusic.core.ui.skin.resolveSkinPalette
@@ -44,18 +45,18 @@ object SystemDarkTheme {
     }
 }
 
-fun resolveDesktopPalette(settings: ThemeSettings, systemDark: Boolean, skin: Skin?): MelodiaPalette {
+fun resolveDesktopPalette(settings: ThemeSettings, systemDark: Boolean, skin: Skin?, platform: MusicPlatform): MelodiaPalette {
     val isDark = settings.mode.isDark(systemDark)
-    return resolveSkinPalette(isDark, settings.accentId(isDark), settings.customHex(isDark), skin)
+    return resolveSkinPalette(isDark, settings.accentId(isDark), settings.customHex(isDark), skin, platform = platform)
 }
 
 @Composable
-fun rememberDesktopPalette(settings: ThemeSettings, skin: Skin?, effects: WindowEffects): MelodiaPalette {
+fun rememberDesktopPalette(settings: ThemeSettings, skin: Skin?, platform: MusicPlatform, effects: WindowEffects): MelodiaPalette {
     val systemDark by SystemDarkTheme.isDark.collectAsState()
     val scope = rememberCoroutineScope()
     DisposableEffect(effects) {
         val unregister = effects.observeSystemTheme { scope.launch { SystemDarkTheme.refresh(effects) } }
         onDispose { unregister() }
     }
-    return remember(settings, systemDark, skin) { resolveDesktopPalette(settings, systemDark, skin) }
+    return remember(settings, systemDark, skin, platform) { resolveDesktopPalette(settings, systemDark, skin, platform) }
 }

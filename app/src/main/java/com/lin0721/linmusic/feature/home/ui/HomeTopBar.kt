@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -52,9 +54,12 @@ import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.platform.PlatformCapabilities
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.interaction.pressable
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaWindowSizeClass
+import com.lin0721.linmusic.core.ui.theme.LocalUiMotion
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
+import com.lin0721.linmusic.core.ui.theme.MelodiaWindowSizeClass
 import com.lin0721.linmusic.core.ui.theme.PressStyle
 import com.lin0721.linmusic.core.ui.theme.PillRadius
 import com.lin0721.linmusic.core.ui.theme.paneBackdrop
@@ -67,8 +72,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
+import com.lin0721.linmusic.feature.music.ui.PlatformHomePage
 
 // 首页/音乐/播客三个 tab 共用的单排固定吸顶栏（头像、胶囊与右侧搜索按钮同排）
 @Composable
@@ -143,18 +150,11 @@ fun HomeSharedHeader(
 
             val isExternalPlatform = browsePlatform != MusicPlatform.NETEASE && browsePlatform != MusicPlatform.LOCAL
             if (isExternalPlatform) {
-                FilterPills(
-                    selectedIndex = selectedTab,
+                PlatformFilterPills(
+                    selectedIndex = selectedTab.coerceIn(0, PlatformHomePage.entries.lastIndex),
                     onSelected = onTabSelected,
-                    secondarySelected = secondarySelected,
-                    onSecondarySelected = onSecondarySelected,
-                    showPodcastTab = capabilities.supportsPodcast,
-                    showSecondaryPill = capabilities.supportsFollowNewWorks,
-                    discoverLabel = h.discoverTitle,
-                    secondaryLabel = h.filterFollowNew,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(end = 8.dp),
-                    trailing = null
+                    contentPadding = PaddingValues(end = 8.dp)
                 )
             } else if (browsePlatform == MusicPlatform.LOCAL) {
                 Spacer(modifier = Modifier.weight(1f))
@@ -337,6 +337,56 @@ fun FilterPills(
     }
 }
 
+// 酷狗与 QQ 首页的四个平级胶囊，紧凑屏缩窄内边距与间距，超宽时横向滚动并自动滚到选中项
+@Composable
+private fun PlatformFilterPills(
+    selectedIndex: Int,
+    onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(end = 8.dp)
+) {
+    val h = S.home
+    val labels = remember(h) {
+        PlatformHomePage.entries.map { page ->
+            when (page) {
+                PlatformHomePage.RECOMMEND -> h.tabRecommend
+                PlatformHomePage.RANK -> h.tabRank
+                PlatformHomePage.NEW -> h.tabNew
+                PlatformHomePage.CATEGORY -> h.tabCategory
+            }
+        }
+    }
+    val isCompact = LocalMelodiaWindowSizeClass.current == MelodiaWindowSizeClass.Compact
+    val chipHorizontalPadding = if (isCompact) 12.dp else 18.dp
+    val chipSpacing = if (isCompact) 6.dp else 12.dp
+    val motion = LocalUiMotion.current
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex in labels.indices) {
+            motion.scrollToItem(listState, selectedIndex)
+        }
+    }
+
+    LazyRow(
+        state = listState,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(chipSpacing),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        itemsIndexed(labels, key = { index, _ -> PlatformHomePage.entries[index].name }) { index, label ->
+            FilterPillChip(
+                text = label,
+                selected = index == selectedIndex,
+                horizontalPadding = chipHorizontalPadding,
+                minTouchHeight = if (isCompact) 40.dp else 36.dp,
+                onClick = { onSelected(index) }
+            )
+        }
+    }
+}
+
 // 单个筛选药丸，选中态背景色/文字色带过渡动画
 @Composable
 private fun FilterPillChip(
@@ -348,7 +398,9 @@ private fun FilterPillChip(
     animateColors: Boolean = true,
     activeColor: Color = MaterialTheme.colorScheme.primary,
     inactiveColor: Color = MelodiaColors.FilterPillInactive,
+    horizontalPadding: Dp = 18.dp,
     labelStartInset: Dp = 0.dp,
+    minTouchHeight: Dp = 36.dp,
     modifier: Modifier = Modifier
 ) {
     val targetBackground = if (selected) activeColor else inactiveColor
@@ -360,13 +412,19 @@ private fun FilterPillChip(
     val contentColor = if (animateColors) animatedContent else targetContent
     Box(
         modifier = modifier
-            .height(36.dp)
-            .pressable(pressStyle, onClick = onClick)
-            .clip(shape)
-            .background(backgroundColor)
-            .padding(start = 18.dp + labelStartInset, end = 18.dp),
+            .heightIn(min = minTouchHeight)
+            .pressable(pressStyle, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(text = text, color = contentColor, fontSize = 14.sp)
+        Box(
+            modifier = Modifier
+                .height(36.dp)
+                .clip(shape)
+                .background(backgroundColor)
+                .padding(start = horizontalPadding + labelStartInset, end = horizontalPadding),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = text, color = contentColor, fontSize = 14.sp, maxLines = 1)
+        }
     }
 }

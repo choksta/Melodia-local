@@ -26,7 +26,6 @@ interface SearchStrings {
     val hotSearchHeader: String
     val hotTagsHeader: String
     val hotSearchNo1Tag: String
-    val categoryEmptyTitle: String
 
     // 结果类型与角标
     val typeComplex: String
@@ -75,7 +74,6 @@ interface SearchStrings {
     fun fillSuggestionDesc(text: String): String
     fun playTrackDesc(trackName: String): String
     fun formatCompactCount(count: Long): String
-    fun categoryTotalPlaylists(total: Int): String
     fun externalEmptyTitle(platformName: String): String
     fun externalResultCount(platformName: String, count: Int): String
     fun resultEmptyTitle(typeLabel: String): String
@@ -85,6 +83,7 @@ interface SearchStrings {
     fun searchTypeLabel(type: SearchType): String
     fun platformSearchTypeLabel(type: PlatformSearchType): String
     fun platformHotLoadFailed(platformName: String): String
+    fun hotSearchUpdatedAt(time: String): String
     fun platformDisplayName(platform: MusicPlatform): String
     fun platformShortName(platform: MusicPlatform): String
     fun platformBadgeName(platform: MusicPlatform): String

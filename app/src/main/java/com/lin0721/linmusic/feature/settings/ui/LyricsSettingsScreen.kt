@@ -29,10 +29,9 @@ import com.lin0721.linmusic.core.player.floatinglyric.FloatingLyricShadow
 import com.lin0721.linmusic.core.player.floatinglyric.FloatingLyricStyle
 import com.lin0721.linmusic.core.ui.components.MelodiaDragHandle
 import com.lin0721.linmusic.core.ui.theme.BottomSheetShape
-import com.lin0721.linmusic.core.ui.theme.LocalMelodiaWindowSizeClass
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
-import com.lin0721.linmusic.core.ui.theme.MelodiaWindowSizeClass
+import com.lin0721.linmusic.core.ui.theme.usesMelodiaTabletSizing
 import com.lin0721.linmusic.feature.player.ui.LyricCapsuleSlider
 import kotlin.math.roundToInt
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
@@ -77,7 +76,7 @@ fun LyricsSettingsView(viewModel: SettingsViewModel) {
         ) {
             item {
                 SettingsGroupCard(sectionTitles[0]) {
-                    val isExpanded = LocalMelodiaWindowSizeClass.current == MelodiaWindowSizeClass.Expanded
+                    val isExpanded = usesMelodiaTabletSizing
                     val fontSizeRange = if (isExpanded) 20f..40f else 16f..32f
                     val displayFontSize = fullScreenLyricTextSize.coerceIn(
                         fontSizeRange.start.roundToInt(),

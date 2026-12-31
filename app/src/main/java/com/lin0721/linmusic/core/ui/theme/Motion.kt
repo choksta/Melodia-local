@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.core.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -20,18 +21,21 @@ val DataEnterSpec = tween<Float>(DataEnterDurationMs, easing = FastOutSlowInEasi
 // 弹窗内容态横向切换（如登录方式选择 二维码/Cookie 子内容）
 const val ContentSwitchDurationMs = 300
 
+// 页签、胶囊、底栏选中色与主色切换
+const val TabColorDurationMs = 200
+
 // 全屏页滑入滑出（如网页登录页覆盖/退出）
 const val ScreenSlideDurationMs = 320
 
 // 平板常驻播放面板：先从迷你条位置向上长到全高，再在面板遮挡下一帧切换内容区让位，收起时倒序
 val PanelRiseSpec = tween<Float>(300, easing = FastOutSlowInEasing)
 
-// 平板竖屏全屏播放页内容列放宽那一帧重排一次，用一次轻微淡入盖住：从 PanelReflowFadeFromAlpha 回到不透明
+// 平板竖屏插件播放页内容列变宽时，用一次轻微淡入盖住重排
 const val PanelReflowFadeFromAlpha = 0.5f
 val PanelReflowFadeSpec = tween<Float>(150, easing = LinearEasing)
 
 // 播放面板在侧栏与全屏之间切换：左边缘向左铺满 / 收回
-val PanelFullscreenSpec = tween<Float>(320, easing = FastOutSlowInEasing)
+val PanelFullscreenSpec = tween<Float>(420, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 
 // 平板播放面板开合导致页面列数、卡片尺寸整体切换时，卡片与区块从旧位置/尺寸过渡到新排版的时长
 const val LayoutReflowDurationMs = 300

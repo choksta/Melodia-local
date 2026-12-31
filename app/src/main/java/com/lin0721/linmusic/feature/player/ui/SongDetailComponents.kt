@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -41,6 +41,7 @@ import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.feature.player.domain.SongMusicMemory
 import com.lin0721.linmusic.feature.player.domain.SongWikiCreatorRole
 import com.lin0721.linmusic.feature.player.domain.SongWikiData
+import com.lin0721.linmusic.feature.player.presentation.initialAboutPage
 import com.lin0721.linmusic.core.ui.components.MelodiaDragHandle
 import com.lin0721.linmusic.core.ui.theme.BottomSheetShape
 import com.lin0721.linmusic.core.ui.theme.PillRadius
@@ -611,15 +612,11 @@ fun AboutArtistPagerCard(
             onClick = { onArtistClick(single.artistId) }
         )
     } else {
-        val initialPage = remember(validArtists) {
-            val curId = artists.getOrNull(selectedIndex)?.artistId
-            val foundIdx = validArtists.indexOfFirst { it.artistId == curId }
-            if (foundIdx >= 0) foundIdx else 0
+        val pageCount by rememberUpdatedState(validArtists.size)
+        // 不用 rememberPagerState：列表会恢复上一首歌保存的页码
+        val pagerState = remember {
+            PagerState(currentPage = initialAboutPage(validArtists, artists, selectedIndex)) { pageCount }
         }
-        val pagerState = rememberPagerState(
-            initialPage = initialPage,
-            pageCount = { validArtists.size }
-        )
 
         LaunchedEffect(pagerState.currentPage) {
             val targetItem = validArtists.getOrNull(pagerState.currentPage)

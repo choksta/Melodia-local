@@ -56,6 +56,10 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.draw.drawBehind
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaShortHeight
+import com.lin0721.linmusic.core.ui.theme.MelodiaShortSideInsets
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -494,20 +498,25 @@ fun LibraryScreen(
 
                     // 吸顶边缘弥散阴影，浅色底上需要淡很多
                     val shadowStrength = if (MelodiaColors.IsDark) 1f else 0.18f
+                    val shadowBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            MelodiaColors.ShadowSpot.copy(alpha = 0.85f * shadowStrength),
+                            MelodiaColors.ShadowSpot.copy(alpha = 0.35f * shadowStrength),
+                            MelodiaColors.ShadowSpot.copy(alpha = 0f)
+                        )
+                    )
+                    // 矮屏右侧让出挖孔后，阴影仍画到屏幕边缘
+                    val shadowOverflow = if (LocalMelodiaShortHeight.current) {
+                        MelodiaShortSideInsets.getRight(LocalDensity.current, LocalLayoutDirection.current).toFloat()
+                    } else {
+                        0f
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(8.dp)
                             .align(Alignment.TopCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        MelodiaColors.ShadowSpot.copy(alpha = 0.85f * shadowStrength),
-                                        MelodiaColors.ShadowSpot.copy(alpha = 0.35f * shadowStrength),
-                                        MelodiaColors.ShadowSpot.copy(alpha = 0f)
-                                    )
-                                )
-                            )
+                            .drawBehind { drawRect(shadowBrush, size = size.copy(width = size.width + shadowOverflow)) }
                     )
                 }
             }

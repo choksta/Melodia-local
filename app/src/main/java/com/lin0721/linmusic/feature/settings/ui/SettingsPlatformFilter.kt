@@ -27,6 +27,7 @@ object SettingsPlatformFilter {
         "appearance_hot_search",
         "appearance_playlist_tags",
         "appearance_search_suggestion",
+        "appearance_blocklist",
         "system_clipboard_link"
     )
 
@@ -39,7 +40,8 @@ object SettingsPlatformFilter {
                 "appearance_search_default_kw",
                 "appearance_hot_search",
                 "appearance_playlist_tags",
-                "appearance_search_suggestion"
+                "appearance_search_suggestion",
+                "appearance_blocklist"
             ),
             SYSTEM to titlesFor("system_clipboard_link")
         )

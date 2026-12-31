@@ -45,6 +45,8 @@ fun FullPlayerSheets(
     defaultDownloadQuality: String = "lossless",
     askDownloadQuality: Boolean = true,
     showMiniLyric: Boolean = true,
+    showFillScreenToggle: Boolean = false,
+    fillPlayerFirstScreen: Boolean = false,
     showLyricsCardTranslation: Boolean = true,
     mvBackgroundEnabled: Boolean = false,
     isPodcast: Boolean = false,
@@ -57,10 +59,12 @@ fun FullPlayerSheets(
     onSpeedSelected: (Float) -> Unit = {},
     onSpeedDismiss: () -> Unit = {},
     personalFmMode: PersonalFmMode = PersonalFmMode.DEFAULT,
+    personalFmModes: List<PersonalFmMode> = emptyList(),
     showPersonalFmModeSheet: Boolean = false,
     qualityDetail: PlaybackQualityDisplay? = null,
     onQualityDetailDismiss: () -> Unit = {},
     onToggleMiniLyric: (Boolean) -> Unit = {},
+    onToggleFillPlayerFirstScreen: (Boolean) -> Unit = {},
     onToggleLyricsCardTranslation: (Boolean) -> Unit = {},
     onToggleMvBackground: (Boolean) -> Unit = {},
     onPlayAtIndex: (Int) -> Unit,
@@ -121,6 +125,7 @@ fun FullPlayerSheets(
             onDisableRoaming = onDisableRoaming,
             onDisableIntelligence = onDisableIntelligence,
             personalFmMode = personalFmMode,
+            showFmMode = personalFmModes.isNotEmpty(),
             onDisablePersonalFm = onDisablePersonalFm,
             onPersonalFmModeClick = onPersonalFmModeClick,
             onShowTimerClick = onShowTimerClick,
@@ -157,6 +162,9 @@ fun FullPlayerSheets(
             askDownloadQuality = askDownloadQuality,
             showMiniLyric = showMiniLyric,
             onToggleMiniLyric = onToggleMiniLyric,
+            showFillScreenToggle = showFillScreenToggle,
+            fillPlayerFirstScreen = fillPlayerFirstScreen,
+            onToggleFillPlayerFirstScreen = onToggleFillPlayerFirstScreen,
             showLyricsCardTranslation = showLyricsCardTranslation,
             onToggleLyricsCardTranslation = onToggleLyricsCardTranslation,
             mvBackgroundEnabled = mvBackgroundEnabled,
@@ -179,6 +187,7 @@ fun FullPlayerSheets(
             onListenTogetherClick = { listenTogetherRequested = true },
             isPersonalFm = playContext == PlaybackController.CONTEXT_PERSONAL_FM,
             personalFmMode = personalFmMode,
+            showFmModeOption = personalFmModes.isNotEmpty(),
             onPersonalFmModeClick = onPersonalFmModeClick,
             onDisablePersonalFm = onDisablePersonalFm
         )
@@ -210,8 +219,9 @@ fun FullPlayerSheets(
         )
     }
 
-    if (showPersonalFmModeSheet) {
+    if (showPersonalFmModeSheet && personalFmModes.isNotEmpty()) {
         PersonalFmModeSheet(
+            modes = personalFmModes,
             currentMode = personalFmMode,
             onSelectMode = onSelectPersonalFmMode,
             onDismiss = onPersonalFmModeDismiss

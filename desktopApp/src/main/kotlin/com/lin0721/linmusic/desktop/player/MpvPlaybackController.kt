@@ -23,7 +23,10 @@ import com.lin0721.linmusic.core.player.LoudnessPolicy
 import com.lin0721.linmusic.core.player.LoudnessSource
 import com.lin0721.linmusic.core.player.LoudnessStore
 import com.lin0721.linmusic.core.player.NowPlaying
+import com.lin0721.linmusic.core.player.ClimaxSegmentPolicy
+import com.lin0721.linmusic.core.player.ClimaxSegmentTracker
 import com.lin0721.linmusic.core.player.PersonalFmController
+import com.lin0721.linmusic.core.player.PlatformRadioController
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlayMode
 import com.lin0721.linmusic.core.player.PlaySource
@@ -123,7 +126,9 @@ private class CrossfadePlan(
     val fadeMs: Long,
     val url: String,
     val declaredLevel: String? = null,
-    val proxyToken: String? = null
+    val proxyToken: String? = null,
+    val startMs: Long = 0L,
+    val allowClimax: Boolean = true
 )
 
 // record 为空表示本地文件或缓存命中，非空表示联网播放时录制缓存
@@ -131,7 +136,8 @@ private class Playback(
     val url: String,
     val record: RecordRequest?,
     val declaredLevel: String? = null,
-    val proxyToken: String? = null
+    val proxyToken: String? = null,
+    val allowClimax: Boolean = true
 )
 
 class MpvPlaybackController(
@@ -168,6 +174,9 @@ class MpvPlaybackController(
         scope, repository, settingsPreferences, playbackQueue, stateStore,
         userPreferences = userPreferences,
         discoverRepository = platformDiscoverRouter
+    )
+    private val platformRadio = PlatformRadioController(
+        scope, platformDiscoverRouter, settingsPreferences, playbackQueue, stateStore
     )
 
     private val _isPlaying = MutableStateFlow(false)
@@ -281,6 +290,8 @@ class MpvPlaybackController(
     private var loudnessPredictJob: Job? = null
     private var crossfadePlan: CrossfadePlan? = null
     private var crossfadePrepareJob: Job? = null
+    private val climaxTracker = ClimaxSegmentTracker()
+    @Volatile private var climaxEndMs = Long.MAX_VALUE
     @Volatile private var crossfadeTriggerMs = Long.MAX_VALUE
 
     // 每首歌只尝试预载一次，避免失败后每个 tick 重复取地址
@@ -468,6 +479,7 @@ class MpvPlaybackController(
 
         playbackQueue.setPlayMode(mode)
         playbackQueue.restore(queueState.queue, queueState.currentIndex, queueState.playContext, queueState.playSource)
+        personalFm.onQueueRestored()
         if (lastTrack == null) return
 
         val current = playbackQueue.currentItem()
@@ -558,6 +570,9 @@ class MpvPlaybackController(
         if (playContext != CONTEXT_PERSONAL_FM) {
             personalFm.cancel()
         }
+        if (PlatformRadioController.parse(playContext) == null) {
+            platformRadio.cancel()
+        }
 
         when (playContext) {
             SimilarRoamingController.CONTEXT_ROAMING -> roaming.prepare()
@@ -620,7 +635,7 @@ class MpvPlaybackController(
         if (willReusePending) {
             return
         }
-        playIndex(index, podcastStartPositionFor(index, startPositionMs, playContext))
+        playIndex(index, startPositionFor(index, startPositionMs, playContext))
     }
 
     override fun playAudio(
@@ -634,6 +649,9 @@ class MpvPlaybackController(
     ) {
         if (playContext != CONTEXT_PERSONAL_FM) {
             personalFm.cancel()
+        }
+        if (PlatformRadioController.parse(playContext) == null) {
+            platformRadio.cancel()
         }
         playbackQueue.replaceWithSingle(QueueItem(songId, title, artist, coverUrl))
         playbackQueue.startContext(playContext)
@@ -682,7 +700,7 @@ class MpvPlaybackController(
     override fun playNext() {
         flushCurrentPodcastProgress(markFinished = false)
         consecutiveFailures = 0
-        nextIndex(fromUser = true)?.let { playIndex(it, podcastStartPositionFor(it)) }
+        nextIndex(fromUser = true)?.let { playIndex(it, startPositionFor(it)) }
     }
 
     override fun playPrevious() {
@@ -690,7 +708,7 @@ class MpvPlaybackController(
         flushCurrentPodcastProgress(markFinished = false)
         consecutiveFailures = 0
         val prevIndex = playbackQueue.previousIndex()
-        playIndex(prevIndex, podcastStartPositionFor(prevIndex))
+        playIndex(prevIndex, startPositionFor(prevIndex))
     }
 
     override fun skipToPrevious() {
@@ -728,7 +746,7 @@ class MpvPlaybackController(
             }
         }
         flushCurrentPodcastProgress(markFinished = false)
-        playIndex(index, podcastStartPositionFor(index))
+        playIndex(index, startPositionFor(index))
     }
 
     override fun removeFromQueue(index: Int) {
@@ -737,7 +755,7 @@ class MpvPlaybackController(
             flushCurrentPodcastProgress(markFinished = false)
         }
         val replayIndex = playbackQueue.removeAt(index)
-        if (replayIndex >= 0) playIndex(replayIndex, podcastStartPositionFor(replayIndex))
+        if (replayIndex >= 0) playIndex(replayIndex, startPositionFor(replayIndex))
         saveQueueState()
     }
 
@@ -875,6 +893,7 @@ class MpvPlaybackController(
     }
 
     override fun seekTo(positionMs: Long) {
+        if (climaxTracker.cancel()) stopClimaxSchedule()
         val target = positionMs.coerceAtLeast(0L)
         _currentPosition.value = target
         val dlna = activeDlnaSession
@@ -977,7 +996,7 @@ class MpvPlaybackController(
         if (!personalFm.isPersonalFm) return
         personalFm.trashCurrent(currentPlayedSeconds()) { nextIndex ->
             consecutiveFailures = 0
-            playIndex(nextIndex)
+            playIndex(nextIndex, climaxStartFor(playbackQueue.itemAt(nextIndex)))
         }
     }
 
@@ -1040,6 +1059,8 @@ class MpvPlaybackController(
         sleepTimer.cancel()
         roaming.cancel()
         personalFm.cancel()
+        platformRadio.cancel()
+        clearClimaxSegment()
         volumeSaveJob?.cancel()
         eqDeviceJob?.cancel()
         eqConfigJob?.cancel()
@@ -1077,6 +1098,10 @@ class MpvPlaybackController(
         if (positionMs >= crossfadeTriggerMs) {
             crossfadeTriggerMs = Long.MAX_VALUE
             scope.launch { startCrossfade() }
+        }
+        if (positionMs >= climaxEndMs) {
+            climaxEndMs = Long.MAX_VALUE
+            scope.launch { finishClimaxSegment() }
         }
     }
 
@@ -1227,23 +1252,67 @@ class MpvPlaybackController(
         }
     }
 
-    private fun podcastStartPositionFor(
+    private fun startPositionFor(
         index: Int,
         explicitStartMs: Long = 0L,
         playContext: String? = playbackQueue.playContext.value
     ): Long {
         val item = playbackQueue.itemAt(index) ?: return 0L
-        return resolvePodcastResumePosition(item.songId, playContext, explicitStartMs, podcastProgressMap)
+        val podcastResume = resolvePodcastResumePosition(item.songId, playContext, explicitStartMs, podcastProgressMap)
+        return if (podcastResume > 0L) podcastResume else climaxStartFor(item, playContext)
+    }
+
+    // 只听高潮时的起播位置，其他情况和投屏时为 0
+    private fun climaxStartFor(item: QueueItem?, playContext: String? = playbackQueue.playContext.value): Long =
+        if (activeDlnaSession != null) 0L
+        else ClimaxSegmentPolicy.startPositionFor(item, playContext, personalFm.currentMode.value)
+
+    private fun applyClimaxSegment(item: QueueItem, startMs: Long, allowed: Boolean) {
+        climaxEndMs = climaxTracker.onLoaded(
+            item = item,
+            playContext = playbackQueue.playContext.value,
+            mode = personalFm.currentMode.value,
+            startMs = startMs,
+            allowed = allowed
+        )?.endMs ?: Long.MAX_VALUE
+    }
+
+    private fun clearClimaxSegment() {
+        climaxTracker.onLoading()
+        climaxEndMs = Long.MAX_VALUE
+    }
+
+    // 改放整首后，按片段结尾准备好的淡化一并作废
+    private fun stopClimaxSchedule() {
+        climaxEndMs = Long.MAX_VALUE
+        abortCrossfadePlan()
+        crossfadeAttemptedSongId = null
+    }
+
+    // 淡化接管的瞬间可能拿新歌进度撞上旧歌结尾，按当前片段复核
+    private fun finishClimaxSegment() {
+        val segment = climaxTracker.segmentFor(loadedTrackId?.canonical) ?: return
+        if (latestPositionMs < segment.endMs) climaxEndMs = segment.endMs else onEnded(isError = false)
+    }
+
+    // 高潮起点落在实际音频之外（多为只给试听片段）时一帧都放不出来，同一首改从头放
+    private fun replayFromStartWithoutClimax(): Boolean {
+        val segment = climaxTracker.segmentFor(loadedTrackId?.canonical) ?: return false
+        if (segment.startMs == 0L || _currentPosition.value > segment.startMs) return false
+        climaxTracker.cancel()
+        playIndex(playbackQueue.currentIndex.value, playWhenReady = _playWhenReady.value)
+        return true
     }
 
     override fun onEnded(isError: Boolean) {
         scope.launch {
             if (isError) {
+                if (replayFromStartWithoutClimax()) return@launch
                 AppLogger.w(TAG, "播放出错，跳到下一首")
                 handleFailure(AppI18n.current.desktop.playbackTrackUnavailable)
             } else {
                 flushCurrentPodcastProgress(markFinished = true)
-                nextIndex(fromUser = false)?.let { playIndex(it, podcastStartPositionFor(it)) } ?: run { _isPlaying.value = false }
+                nextIndex(fromUser = false)?.let { playIndex(it, startPositionFor(it)) } ?: run { _isPlaying.value = false }
             }
         }
     }
@@ -1278,11 +1347,22 @@ class MpvPlaybackController(
         val dur = _duration.value
         val isPlatformCurrent = playbackQueue.currentItem()?.effectivePlatform?.usesPlatformRepository == true
         if (dur > 0L && (isOnlineSong(songId) || isPlatformCurrent)) {
-            val remainingMs = dur - _currentPosition.value
+            val trackKey = loadedTrackId?.canonical
+            if (!climaxTracker.checkDuration(trackKey, dur)) {
+                stopClimaxSchedule()
+                engine.seekTo(0L)
+                _currentPosition.value = 0L
+            }
+            val (remainingMs, playedMs) = ClimaxSegmentPolicy.fmProgressFor(
+                climaxTracker.segmentFor(trackKey),
+                _currentPosition.value,
+                dur
+            )
             if (isOnlineSong(songId)) {
                 roaming.onProgressTick(songId, remainingMs)
             }
-            personalFm.onProgressTick(songId, remainingMs)
+            personalFm.onProgressTick(songId, remainingMs, playedMs)
+            platformRadio.onProgressTick(songId, remainingMs)
         }
         maybePrepareCrossfade(songId)
         val now = System.currentTimeMillis()
@@ -1305,6 +1385,7 @@ class MpvPlaybackController(
         decryptPromptCoordinator.clear()
         abortCrossfadePlan()
         crossfadeAttemptedSongId = null
+        clearClimaxSegment()
         restoreQualityJob?.cancel()
         playJob?.cancel()
         finishReporting()
@@ -1358,7 +1439,9 @@ class MpvPlaybackController(
                 return@launch
             }
             try {
-                loadToLocalEngine(item, playback, startMs, fadeInMs, paused = !playWhenReady)
+                // 换源和试听与片段时间对不上，从头放
+                val localStartMs = if (!playback.allowClimax && startMs == climaxStartFor(item)) 0L else startMs
+                loadToLocalEngine(item, playback, localStartMs, fadeInMs, paused = !playWhenReady)
             } catch (e: Throwable) {
                 // 令牌尚未交给当前播放就中断时自行注销，避免解密会话泄漏
                 if (playback.proxyToken != currentProxyToken) localDecryptProxy?.unregister(playback.proxyToken)
@@ -1402,6 +1485,7 @@ class MpvPlaybackController(
             fadeInMs = fadeInMs,
             paused = paused
         )
+        applyClimaxSegment(item, startMs, playback.allowClimax)
         if (oldToken != null && oldToken != currentProxyToken) {
             localDecryptProxy?.unregister(oldToken)
         }
@@ -1422,6 +1506,7 @@ class MpvPlaybackController(
             dlnaDisconnectedHandled = false
             dlnaFirewallHintShown = false
             abortCrossfadePlan()
+            clearClimaxSegment()
             restoreQualityJob?.cancel()
             playJob?.cancel()
             finishReporting()
@@ -1478,7 +1563,7 @@ class MpvPlaybackController(
                     when (event) {
                         DlnaCastEvent.TrackEnded -> {
                             flushCurrentPodcastProgress(markFinished = true)
-                            nextIndex(fromUser = false)?.let { playIndex(it, podcastStartPositionFor(it)) } ?: run { _isPlaying.value = false }
+                            nextIndex(fromUser = false)?.let { playIndex(it, startPositionFor(it)) } ?: run { _isPlaying.value = false }
                         }
                         is DlnaCastEvent.Disconnected -> {
                             dlnaDisconnectedHandled = true
@@ -1611,7 +1696,7 @@ class MpvPlaybackController(
             clearQuality()
             return
         }
-        nextIndex(fromUser = true)?.let { playIndex(it) }
+        nextIndex(fromUser = true)?.let { playIndex(it, climaxStartFor(playbackQueue.itemAt(it))) }
     }
 
     private fun scheduleDlnaFirewallCheck(session: DlnaCastSession, songId: Long) {
@@ -1674,6 +1759,7 @@ class MpvPlaybackController(
             personalFm.prefetchOnPlay(songId)
         } else if (playbackQueue.currentItem()?.effectivePlatform?.usesPlatformRepository == true) {
             personalFm.prefetchOnPlay(songId)
+            platformRadio.prefetchOnPlay()
         }
     }
 
@@ -1765,11 +1851,11 @@ class MpvPlaybackController(
                 }
             }
             item.external?.let { ext -> externalResolver?.resolve(ext) }?.let { fallbackUrl ->
-                return Result.success(Playback(fallbackUrl, null))
+                return Result.success(Playback(fallbackUrl, null, allowClimax = false))
             }
             if (officialInfo != null && officialInfo.url.isNotBlank() && !officialInfo.encrypted) {
                 _messages.tryEmit(AppI18n.current.player.core.fallbackFailedTrialOnlyToast)
-                return Result.success(Playback(officialInfo.url, null, declaredLevel = officialInfo.level))
+                return Result.success(Playback(officialInfo.url, null, declaredLevel = officialInfo.level, allowClimax = false))
             }
             val cause = officialResult.exceptionOrNull()
                 ?: IllegalStateException(
@@ -1870,9 +1956,10 @@ class MpvPlaybackController(
         if (activeDlnaSession != null) return
         if (!crossfadeEnabled || exclusiveEnabled || !_playWhenReady.value || crossfadePlan != null) return
         if (crossfadePrepareJob?.isActive == true || engine.isFading || crossfadeAttemptedSongId == songId) return
-        val duration = _duration.value
+        val climax = climaxTracker.segmentFor(loadedTrackId?.canonical)
+        val duration = climax?.endMs ?: _duration.value
         val remaining = duration - _currentPosition.value
-        val fadeMs = CrossfadePolicy.autoFadeMs(crossfadeSettingMs, duration)
+        val fadeMs = CrossfadePolicy.autoFadeMs(crossfadeSettingMs, climax?.lengthMs ?: duration)
         if (fadeMs <= 0L || remaining <= 0L || remaining > CrossfadePolicy.prefetchWindowMs(true)) return
 
         val nextIdx = nextIndex(fromUser = false) ?: return
@@ -1887,16 +1974,17 @@ class MpvPlaybackController(
             var tokenHandedOver = false
             try {
                 // 智能过渡分析当前歌尾部与下一首开头，按有效结尾触发、从有效开头起播；音量平衡同时测下一首增益
-                val smart = smartCrossfadeEnabled
+                val smart = climax == null && smartCrossfadeEnabled
+                val nextClimaxStart = if (playback.allowClimax) climaxStartFor(next) else 0L
                 val (endMs, startMs, nextGainDb) = coroutineScope {
                     val endDeferred = async { if (smart) currentUrl?.let { edgeAnalyzer.effectiveEndMs(songId, it, duration) } else null }
                     val startDeferred = async { if (smart) edgeAnalyzer.effectiveStartMs(next.songId, playback.url) else null }
                     val gainDeferred = async { resolveGainDb(next.effectiveTrackId, next.songId, playback.url, waitFully = true) }
-                    Triple(endDeferred.await(), startDeferred.await() ?: 0L, gainDeferred.await())
+                    Triple(endDeferred.await(), maxOf(nextClimaxStart, startDeferred.await() ?: 0L), gainDeferred.await())
                 }
                 if (loadedSongId != songId) return@launch
                 val effectiveEndMs = endMs?.coerceAtMost(duration) ?: duration
-                val plannedFadeMs = CrossfadePolicy.autoFadeMs(crossfadeSettingMs, effectiveEndMs)
+                val plannedFadeMs = CrossfadePolicy.autoFadeMs(crossfadeSettingMs, climax?.lengthMs ?: effectiveEndMs)
                 if (plannedFadeMs <= 0L) return@launch
                 if (!engine.prepareSpare(playback.url, playback.record.takeIf { startMs == 0L }, startMs, nextGainDb)) return@launch
                 val oldSpare = spareProxyToken
@@ -1916,7 +2004,16 @@ class MpvPlaybackController(
                     return@launch
                 }
                 if (smart) AppLogger.i(TAG, "智能过渡 songId=$songId end=$effectiveEndMs/$duration nextStart=$startMs")
-                crossfadePlan = CrossfadePlan(nextIdx, next.songId, plannedFadeMs, playback.url, playback.declaredLevel, playback.proxyToken)
+                crossfadePlan = CrossfadePlan(
+                    index = nextIdx,
+                    songId = next.songId,
+                    fadeMs = plannedFadeMs,
+                    url = playback.url,
+                    declaredLevel = playback.declaredLevel,
+                    proxyToken = playback.proxyToken,
+                    startMs = startMs,
+                    allowClimax = playback.allowClimax
+                )
                 crossfadeTriggerMs = CrossfadePolicy.triggerPositionMs(effectiveEndMs, plannedFadeMs)
             } finally {
                 if (!tokenHandedOver) localDecryptProxy?.unregister(playback.proxyToken)
@@ -1954,6 +2051,7 @@ class MpvPlaybackController(
         consecutiveFailures = 0
         _currentPosition.value = position
         _duration.value = duration
+        applyClimaxSegment(item, plan.startMs, plan.allowClimax)
         val mediaId = item.songId.toString()
         _nowPlaying.value = NowPlaying(
             mediaId = mediaId,
@@ -2008,7 +2106,7 @@ class MpvPlaybackController(
             releaseCurrentProxyToken()
             return
         }
-        nextIndex(fromUser = true)?.let { playIndex(it) }
+        nextIndex(fromUser = true)?.let { playIndex(it, climaxStartFor(playbackQueue.itemAt(it))) }
     }
 
     // 单曲循环仅在自然播完时重播本曲，手动切歌照常前进；随机顺序已由队列打乱

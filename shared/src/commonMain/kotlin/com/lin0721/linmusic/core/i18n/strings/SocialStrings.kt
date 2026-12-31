@@ -31,7 +31,13 @@ interface ProfileStrings {
     val sendMessageAction: String
     val tabPlaylists: String
     val tabListenRank: String
+    val tabAlbums: String
+    val tabArtists: String
+    val createdPlaylistsTitle: String
+    val collectedPlaylistsTitle: String
     val emptyPlaylistsTitle: String
+    val emptyAlbumsTitle: String
+    val emptyArtistsTitle: String
     val rankAllTime: String
     val rankRecentWeek: String
     val emptyListenRankTitle: String
@@ -310,6 +316,10 @@ interface CommentStrings {
     val sortLatest: String
     val actionCopy: String
     val actionReply: String
+    val actionBlock: String
+    val blockedToast: String
+    val blockFailedToast: String
+    val blockedPageHint: String
     val actionShare: String
     val shareCommentChooserTitle: String
     val qqCommentNotFound: String

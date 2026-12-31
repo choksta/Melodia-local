@@ -94,6 +94,7 @@ fun AntiFlickerCoverImage(
     url: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
     onImageLoaded: ((android.graphics.Bitmap) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -110,9 +111,12 @@ fun AntiFlickerCoverImage(
                 model = remember(url) {
                     ImageRequest.Builder(context)
                         .data(url)
+                        // 内存里已有同一张图的小尺寸版本时先顶上，封面放大时不会闪回占位图
+                        .placeholderMemoryCacheKey(url)
                         .build()
                 },
                 contentDescription = null,
+                alignment = alignment,
                 contentScale = contentScale,
                 onState = { state ->
                     when (state) {

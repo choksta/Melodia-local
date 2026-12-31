@@ -56,6 +56,15 @@ class SettingsPlatformFilterTest {
     }
 
     @Test
+    fun tabletPlayerEntriesHiddenOnPhone() {
+        listOf("播放页模式", "播放页样式", "侧边播放页位置", "侧边播放页钉住").forEach { title ->
+            assertTrue(title, SettingsSearchIndex.search(title, supportsTabletPlayer = true).entries.any { it.title == title })
+            assertFalse(title, SettingsSearchIndex.search(title, supportsTabletPlayer = false).entries.any { it.title == title })
+        }
+        assertTrue(SettingsSearchIndex.search("播放页按钮", supportsTabletPlayer = false).entries.any { it.title == "播放页按钮" })
+    }
+
+    @Test
     fun scanSettingsSearchableOnlyInLocalMode() {
         assertTrue(SettingsSearchIndex.search("授权文件夹", localMode = true).entries.any { it.subMenu == SettingsSubMenu.LOCAL_SCAN })
         assertFalse(SettingsSearchIndex.search("授权文件夹", localMode = false).entries.any { it.subMenu == SettingsSubMenu.LOCAL_SCAN })

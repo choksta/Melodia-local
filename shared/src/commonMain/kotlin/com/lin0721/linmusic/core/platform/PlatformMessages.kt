@@ -100,22 +100,6 @@ object PlatformMessages {
         else -> strings.social.profile.kugouNoAccountTitle
     }
 
-    fun discoverSourceName(
-        platform: MusicPlatform,
-        strings: MelodiaStrings = AppI18n.current
-    ): String = when (platform) {
-        MusicPlatform.QQ -> strings.home.sourceQqDiscover
-        else -> strings.home.sourceKugouDiscover
-    }
-
-    fun toplistsShelfTitle(
-        platform: MusicPlatform,
-        strings: MelodiaStrings = AppI18n.current
-    ): String = when (platform) {
-        MusicPlatform.QQ -> strings.home.shelfQqToplists
-        else -> strings.home.shelfKugouToplists
-    }
-
     fun dailyDescription(
         platform: MusicPlatform,
         strings: MelodiaStrings = AppI18n.current

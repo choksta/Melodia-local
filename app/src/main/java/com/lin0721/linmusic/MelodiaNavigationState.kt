@@ -15,9 +15,12 @@ import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlatformEntityId
 import com.lin0721.linmusic.core.platform.PlatformSpecialIds
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.repository.UnifiedPlaylistTag
+import com.lin0721.linmusic.core.platform.repository.UnifiedScene
 import com.lin0721.linmusic.core.platform.toDeterministicLegacyId
 import com.lin0721.linmusic.feature.home.ui.TAB_ALL
 import com.lin0721.linmusic.feature.home.ui.TAB_MUSIC
+import com.lin0721.linmusic.feature.music.ui.PlatformHomePage
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.profile.ui.FollowListMode
 import kotlin.math.absoluteValue
@@ -39,8 +42,6 @@ sealed class Screen {
     @Serializable
     data object Settings : Screen()
     @Serializable
-    data object Equalizer : Screen()
-    @Serializable
     data object AiGuideSettings : Screen()
     @Serializable
     data class Artist(val id: Long, val entityId: String? = null) : Screen()
@@ -53,18 +54,15 @@ sealed class Screen {
     data object PodcastToplist : Screen()
     @Serializable
     data class PodcastCategory(val id: Long, val name: String) : Screen()
-    @Serializable
-    data class PlaylistCategory(val category: String) : Screen()
-    // 平台歌单二级分类详情
+    // 歌单分类详情，三平台共用
     @Serializable
     data class PlatformCategory(
         val categoryId: Int,
         val categoryName: String,
-        val parentCategoryId: Int,
-        val parentCategoryName: String,
-        val colorIndex: Int,
         val platform: MusicPlatform = MusicPlatform.KUGOU
     ) : Screen()
+    @Serializable
+    data class PlatformScene(val scene: UnifiedScene) : Screen()
     // 「音乐」tab 的曲风详情
     @Serializable
     data class Style(val id: Long, val name: String) : Screen()
@@ -116,6 +114,15 @@ sealed class Screen {
     @Serializable
     data class FollowList(val uid: Long, val mode: FollowListMode) : Screen()
 }
+
+// 矮屏下左右分栏、铺满全屏的详情页；左侧导航在这些页面收起，迷你播放条只占右栏
+val Screen.usesShortSplitLayout: Boolean
+    get() = when (this) {
+        is Screen.Playlist, is Screen.Artist, is Screen.Radio, Screen.DailyRecommend,
+        is Screen.PlatformCategory, is Screen.PlatformScene, is Screen.Style,
+        is Screen.LocalArtist, is Screen.LocalAlbum, is Screen.LocalPlaylist -> true
+        else -> false
+    }
 
 // 回退栈栈帧：id 在整个应用生命周期内唯一，同一目标在栈里重复出现时仍可区分各自的页面现场
 data class NavEntry(val id: Long, val screen: Screen)
@@ -233,13 +240,26 @@ class MelodiaNavigationState(
 
     // 主页三个 tab 的选中项。存在导航状态里而非 HomeScreen 内部——
     // 页面切走时 HomeScreen 会离开 composition，记在里面的话从电台详情页退回来会跳回「全部」
-    var homeTab by mutableStateOf(initialHomeTab)
+    var homeTab by mutableStateOf(initialHomeTab.coerceAtLeast(0))
         private set
 
     // 音乐 tab「最新」二级药丸的选中态，同样存在导航状态里——
     // 从新作 feed 点进专辑详情再返回时，HomeScreen 会被销毁重建，本地 remember 状态会丢
     var showMusicNewWorks by mutableStateOf(false)
         private set
+
+    // 切换平台时重置首页标签，旧状态越界时也归零
+    fun resetHomeTabForPlatformSwitch() {
+        homeTab = TAB_ALL
+        showMusicNewWorks = false
+    }
+
+    fun normalizeHomeTabForPlatform(isExternalPlatform: Boolean) {
+        if (isExternalPlatform && homeTab !in PlatformHomePage.entries.indices) {
+            homeTab = TAB_ALL
+            showMusicNewWorks = false
+        }
+    }
 
     // 聚焦只属于本次点击，不随导航快照恢复。连续点击时旧回执不能清掉新请求。
     private var nextSearchFocusId = 0L
@@ -408,7 +428,12 @@ class MelodiaNavigationState(
         return Screen.Artist(id = legacyId, entityId = entityId)
     }
 
-    fun selectHomeTab(index: Int) {
+    fun selectHomeTab(index: Int, isExternalPlatform: Boolean = false) {
+        if (isExternalPlatform) {
+            homeTab = if (index in PlatformHomePage.entries.indices) index else TAB_ALL
+            showMusicNewWorks = false
+            return
+        }
         // 已在「音乐」默认内容时再点「音乐」回到「全部」，收起「最新」
         homeTab = if (index == TAB_MUSIC && homeTab == TAB_MUSIC && !showMusicNewWorks) TAB_ALL else index
         // 点任意主药丸都回到该 tab 的默认内容，「最新」只能通过下面的入口单独选中
@@ -423,28 +448,12 @@ class MelodiaNavigationState(
         navigateTo(Screen.Radio(id))
     }
 
-    fun openPlaylistCategory(category: String) {
-        navigateTo(Screen.PlaylistCategory(category))
+    fun openPlatformCategory(platform: MusicPlatform, category: UnifiedPlaylistTag) {
+        navigateTo(Screen.PlatformCategory(category.id, category.name, platform))
     }
 
-    fun openPlatformCategory(
-        platform: MusicPlatform,
-        categoryId: Int,
-        categoryName: String,
-        parentCategoryId: Int,
-        parentCategoryName: String,
-        colorIndex: Int
-    ) {
-        navigateTo(
-            Screen.PlatformCategory(
-                categoryId = categoryId,
-                categoryName = categoryName,
-                parentCategoryId = parentCategoryId,
-                parentCategoryName = parentCategoryName,
-                colorIndex = colorIndex,
-                platform = platform
-            )
-        )
+    fun openScene(scene: UnifiedScene) {
+        navigateTo(Screen.PlatformScene(scene))
     }
 
     fun openRecentPlay() {

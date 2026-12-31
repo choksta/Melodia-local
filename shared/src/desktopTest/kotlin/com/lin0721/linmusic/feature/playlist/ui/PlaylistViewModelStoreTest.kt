@@ -9,6 +9,7 @@ import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.SyncProfileAfterLoginUseCase
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.cache.FakeOnlineState
+import com.lin0721.linmusic.core.cache.OfflineFallback
 import com.lin0721.linmusic.core.cache.testMetadataCache
 import com.lin0721.linmusic.core.comment.data.CommentRepository
 import com.lin0721.linmusic.core.comment.data.CommentSortType
@@ -64,7 +65,12 @@ import com.lin0721.linmusic.feature.library.data.AlbumSubItem
 import com.lin0721.linmusic.feature.library.data.LibraryRepository
 import com.lin0721.linmusic.feature.library.data.UserRecordTrack
 import com.lin0721.linmusic.feature.library.data.UserSubcountResponse
+import com.lin0721.linmusic.feature.playlist.data.AlbumDetailV3Response
+import com.lin0721.linmusic.feature.playlist.data.AlbumWorkRepository
+import com.lin0721.linmusic.feature.playlist.data.FakeAlbumV3Api
 import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
+import com.lin0721.linmusic.feature.playlist.data.ShowreelDto
+import com.lin0721.linmusic.feature.playlist.data.ShowreelSongDto
 import com.lin0721.linmusic.feature.playlist.domain.CreatePlaylistAndAddSongUseCase
 import com.lin0721.linmusic.feature.playlist.domain.FakeCreateRepository
 import com.lin0721.linmusic.feature.playlist.domain.FakeSongDownloader
@@ -77,7 +83,6 @@ import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import com.lin0721.linmusic.feature.podcast.ui.testResourceProvider
 import com.lin0721.linmusic.feature.search.data.SearchRepository
 import com.lin0721.linmusic.feature.search.domain.HotSearch
-import com.lin0721.linmusic.feature.search.domain.PlaylistCategoryPage
 import com.lin0721.linmusic.feature.search.domain.PlaylistTag
 import com.lin0721.linmusic.feature.search.domain.SearchPageResult
 import com.lin0721.linmusic.feature.search.domain.SearchSuggestion
@@ -284,7 +289,7 @@ class PlaylistViewModelStoreTest {
         )
         var collectedAlbums: List<Long> = emptyList()
 
-        fun createVm(): PlaylistViewModel {
+        fun createVm(albumWorkRepository: AlbumWorkRepository? = null): PlaylistViewModel {
             val vm = PlaylistViewModel(
                 songCollectDelegate = collectDelegate,
                 syncProfileAfterLoginUseCase = SyncProfileAfterLoginUseCase(prefs, FakeAuthRepository()),
@@ -322,7 +327,8 @@ class PlaylistViewModelStoreTest {
                     isAlive = { false }
                 ),
                 platformPlaylistRouter = platformRouter,
-                playlistContentStore = contentStore
+                playlistContentStore = contentStore,
+                albumWorkRepository = albumWorkRepository
             )
             vmStores.add(ViewModelStore().also { it.put("vm", vm) })
             return vm
@@ -374,6 +380,63 @@ class PlaylistViewModelStoreTest {
             val end = minOf(start + 2, 5)
             emit(Result.success(PlaylistTrackPage((start until end).map(trackOf), 5, end.toString().takeIf { end < 5 })))
         }
+    }
+
+    private fun workRepository(handler: suspend (Long) -> AlbumDetailV3Response) = AlbumWorkRepository(
+        FakeAlbumV3Api { handler(it.id) },
+        OfflineFallback(testMetadataCache(dir) { 1L }, FakeOnlineState(true)),
+        storeScope
+    )
+
+    private fun showreel(name: String, vararg ids: Long) = ShowreelDto(
+        showreelName = "作品集: $name",
+        songList = ids.map { ShowreelSongDto(it.toString(), "$it. Allegro") }
+    )
+
+    @Test
+    fun `播放作品时队列只含该作品`() = runBlocking {
+        val harness = newHarness()
+        harness.playlistRepo.albumDetailHandler = { id ->
+            Result.success(PlaylistDetail(id = id, name = "Album $id", tracks = (1L..4L).map { track(it) }))
+        }
+        val vm = harness.createVm(workRepository {
+            AlbumDetailV3Response(200, listOf(showreel("A", 1L, 2L), showreel("B", 3L, 4L)))
+        })
+        vm.loadPlaylist(50L, isAlbum = true)
+        val works = waitUntil { vm.albumWorks.value.takeIf { it.size == 2 } }
+
+        vm.playWork(works[1])
+        val call = harness.player.queueCalls.single()
+        assertEquals(0, call.startIndex)
+        assertEquals(listOf(3L, 4L), call.items.map { it.songId })
+        assertEquals(listOf("Song 3", "Song 4"), call.items.map { it.title })
+    }
+
+    @Test
+    fun `分组请求失败后重新加载会重试，切换专辑清空分组`() = runBlocking {
+        val harness = newHarness()
+        harness.playlistRepo.albumDetailHandler = { id ->
+            Result.success(PlaylistDetail(id = id, name = "Album $id", tracks = listOf(track(1L))))
+        }
+        var calls = 0
+        val vm = harness.createVm(workRepository { id ->
+            calls++
+            when {
+                id != 50L -> AlbumDetailV3Response(200)
+                calls == 1 -> AlbumDetailV3Response(500)
+                else -> AlbumDetailV3Response(200, listOf(showreel("A", 1L)))
+            }
+        })
+        vm.loadPlaylist(50L, isAlbum = true)
+        waitUntil { calls.takeIf { it == 1 } }
+        waitUntil {
+            vm.loadPlaylist(50L, isAlbum = true)
+            vm.albumWorks.value.takeIf { it.isNotEmpty() }
+        }
+
+        vm.loadPlaylist(51L, isAlbum = true)
+        waitUntil { (vm.uiState.value as? PlaylistUiState.Success)?.takeIf { it.playlist.id == 51L } }
+        assertTrue(vm.albumWorks.value.isEmpty())
     }
 
     @Test
@@ -728,8 +791,6 @@ class PlaylistViewModelStoreTest {
         override fun getHotSearches() = flowOf(Result.success(emptyList<HotSearch>()))
         override fun getPlaylistTags() = flowOf(Result.success(emptyList<PlaylistTag>()))
         override fun getSuggestions(keyword: String) = flowOf(Result.success(emptyList<SearchSuggestion>()))
-        override fun getPlaylistsByCategory(category: String, cursor: Long, limit: Int) =
-            flowOf(Result.success(PlaylistCategoryPage(emptyList(), false, 0L, 0)))
     }
 
     private class StubCloudUpload : com.lin0721.linmusic.feature.cloud.data.CloudUploadApi {

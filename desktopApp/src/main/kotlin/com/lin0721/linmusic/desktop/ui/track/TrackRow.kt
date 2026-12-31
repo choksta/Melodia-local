@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.lin0721.linmusic.desktop.ui.listentogether.LocalListenTogetherViewModel
 import androidx.compose.material3.Checkbox
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -121,6 +123,7 @@ import com.lin0721.linmusic.core.ui.icons.MoreHoriz
 import com.lin0721.linmusic.core.ui.icons.PlaylistAdd
 import com.lin0721.linmusic.core.ui.icons.Share
 import com.lin0721.linmusic.core.ui.icons.Album
+import com.lin0721.linmusic.core.ui.icons.Comment
 import com.lin0721.linmusic.core.ui.icons.Group
 import com.lin0721.linmusic.core.ui.icons.HeartBroken
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -130,12 +133,17 @@ import kotlinx.coroutines.flow.map
 val LocalAlwaysShowLikedBadge = compositionLocalOf { true }
 // 控制列表行是否显示 VIP 徽标
 val LocalShowSongVipBadge = compositionLocalOf { true }
+// 控制列表行与正在播放面板是否显示歌名/作品翻译
+val LocalShowSongTranslation = compositionLocalOf { true }
 
 // 离线或无版权不可播放的歌曲行置灰程度
 internal const val DISABLED_ROW_ALPHA = 0.38f
 
 // 与歌单页表头的“添加日期”列同宽
 internal val ADDED_COLUMN_WIDTH = 120.dp
+
+// 涨幅放不下序号列时往右伸进封面前的空隙，左边会被横向滚动裁掉
+private val RankTrendAlignment = Alignment.Horizontal { size, space, _ -> (space - size).coerceAtLeast(0) }
 
 internal val DangerColor: Color @Composable @ReadOnlyComposable get() = DesktopColors.Error
 
@@ -215,8 +223,20 @@ fun TrackRow(
     titleTrailingSlot: (@Composable () -> Unit)? = null,
     // 非 null 时接入表头列宽联动与横向滚动
     columns: TrackColumnState? = null,
+    // 非 null 时仅替换列表行展示标题，菜单/复制/分享仍用 track.name
+    displayTitle: String? = null,
+    // 组内乐章紧凑行：隐藏封面与专辑列，按需隐藏歌手
+    compactWorkRow: Boolean = false,
+    // 组内乐章行第二行显示的译名；为空时不占位
+    movementTranslation: String? = null,
+    // 组内乐章行是否显示歌手
+    showArtist: Boolean = true,
     // 为 false 时不做版权置灰也不发补查（本地、云盘、播客、插件等非网易线上版权音源）
-    checkAvailability: Boolean = true
+    checkAvailability: Boolean = true,
+    // 榜单行专用，非 null 时替代序号
+    rankPosition: Int? = null,
+    rankTrendText: String? = null,
+    rankDaysText: String? = null
 ) {
     val activeActions = actions.takeIf { selection == null }
     val activeMenu = menuContent.takeIf { selection == null }
@@ -324,8 +344,18 @@ fun TrackRow(
                             albumEntityIds = albumEntityIds,
                             extraSubtitle = extraSubtitle,
                             titleTrailingSlot = titleTrailingSlot,
+                            displayTitle = displayTitle,
+                            compactWorkRow = compactWorkRow,
+                            movementTranslation = movementTranslation,
+                            showArtist = showArtist,
                             navigator = navigator,
-                            titleModifier = Modifier.width(layout.titleWidth).padding(start = 12.dp),
+                            rankPosition = rankPosition,
+                            rankTrendText = rankTrendText,
+                            titleModifier = if (compactWorkRow) {
+                                Modifier.width(56.dp + layout.titleWidth + layout.albumWidth).padding(start = 12.dp, end = 12.dp)
+                            } else {
+                                Modifier.width(layout.titleWidth).padding(start = 12.dp)
+                            },
                             albumModifier = Modifier.width(layout.albumWidth).padding(horizontal = 12.dp),
                             addedModifier = Modifier.width(layout.addedWidth)
                         )
@@ -349,8 +379,18 @@ fun TrackRow(
                     albumEntityIds = albumEntityIds,
                     extraSubtitle = extraSubtitle,
                     titleTrailingSlot = titleTrailingSlot,
+                    displayTitle = displayTitle,
+                    compactWorkRow = compactWorkRow,
+                    movementTranslation = movementTranslation,
+                    showArtist = showArtist,
                     navigator = navigator,
-                    titleModifier = Modifier.weight(0.45f).padding(start = 12.dp),
+                    rankPosition = rankPosition,
+                    rankTrendText = rankTrendText,
+                    titleModifier = if (compactWorkRow) {
+                        Modifier.weight(1f).padding(start = 12.dp, end = 12.dp)
+                    } else {
+                        Modifier.weight(0.45f).padding(start = 12.dp)
+                    },
                     albumModifier = Modifier.weight(0.35f).padding(horizontal = 12.dp),
                     addedModifier = Modifier.width(ADDED_COLUMN_WIDTH)
                 )
@@ -361,6 +401,16 @@ fun TrackRow(
                 LocalTrackLikeButton(localLike, hovered)
             } else if (activeMenu != null) {
                 Spacer(Modifier.width(32.dp))
+            }
+            if (!rankDaysText.isNullOrBlank()) {
+                Text(
+                    rankDaysText,
+                    color = DesktopColors.TextGray,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    modifier = Modifier.padding(end = 12.dp)
+                )
             }
             Text(
                 formatDuration(track.dt),
@@ -414,11 +464,30 @@ private fun TrackRowLeadingContent(
     albumEntityIds: Map<Long, String>,
     extraSubtitle: (@Composable () -> Unit)?,
     titleTrailingSlot: (@Composable () -> Unit)?,
+    displayTitle: String?,
+    compactWorkRow: Boolean,
+    movementTranslation: String?,
+    showArtist: Boolean,
     navigator: DesktopNavigator,
+    rankPosition: Int? = null,
+    rankTrendText: String? = null,
     titleModifier: Modifier,
     albumModifier: Modifier,
     addedModifier: Modifier
 ) {
+    val showSongTranslation = LocalShowSongTranslation.current
+    val resolvedTitle = displayTitle?.takeIf { it.isNotBlank() } ?: track.name
+    val inlineTranslation = if (!compactWorkRow && showSongTranslation) {
+        track.translatedName
+    } else {
+        null
+    }
+    val titleAnnotated = buildAnnotatedString {
+        append(resolvedTitle)
+        if (inlineTranslation != null) {
+            withStyle(SpanStyle(color = DesktopColors.TextGray)) { append("（$inlineTranslation）") }
+        }
+    }
     if (selection != null) {
         Checkbox(
             checked = selection.checked,
@@ -442,6 +511,33 @@ private fun TrackRowLeadingContent(
                 modifier = Modifier.size(22.dp)
             )
         }
+    } else if (compactWorkRow) {
+        // 乐章名自带编号，留出悬停播放键的位置
+        Spacer(Modifier.width(32.dp))
+    } else if (rankPosition != null) {
+        Column(
+            modifier = Modifier.width(32.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(
+                "$rankPosition",
+                color = if (isCurrent || rankPosition <= 3) DesktopColors.AccentText else DesktopColors.TextGray,
+                style = numericTextStyle(),
+                fontSize = 14.sp,
+                textAlign = TextAlign.End
+            )
+            if (!rankTrendText.isNullOrBlank()) {
+                Text(
+                    rankTrendText,
+                    color = DesktopColors.TextGray,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.wrapContentWidth(RankTrendAlignment, unbounded = true)
+                )
+            }
+        }
     } else {
         Text(
             "${index + 1}",
@@ -451,11 +547,13 @@ private fun TrackRowLeadingContent(
             modifier = Modifier.width(32.dp)
         )
     }
-    Cover(track.al.picUrl, 40.dp, modifier = Modifier.padding(start = 16.dp))
+    if (!compactWorkRow) {
+        Cover(track.al.picUrl, 40.dp, modifier = Modifier.padding(start = 16.dp))
+    }
     Column(titleModifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                track.name,
+                titleAnnotated,
                 color = if (isCurrent) DesktopColors.AccentText else DesktopColors.TextPrimary,
                 fontSize = 15.sp,
                 maxLines = 1,
@@ -471,43 +569,59 @@ private fun TrackRowLeadingContent(
             exactLevel = track.privilege?.maxBrLevel,
             localLevel = localQualityLevel.takeIf { sourcePlatform == null }
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (sourcePlatform == null && track.fee == 1 && LocalShowSongVipBadge.current) {
-                SongVipBadgeTag(Modifier.padding(end = 6.dp))
+        val showVip = sourcePlatform == null && track.fee == 1 && LocalShowSongVipBadge.current
+        val subtitle = buildAnnotatedString {
+            val translation = movementTranslation?.takeIf { compactWorkRow && showSongTranslation && it.isNotBlank() }
+            translation?.let(::append)
+            if (showArtist && track.ar.isNotEmpty()) {
+                if (translation != null) append(" · ")
+                append(
+                    artistLinks(
+                        artists = track.ar,
+                        onClick = { id, name ->
+                            val eid = artistEntityIds[id]
+                            if (eid != null) navigator.openArtistEntity(eid, name) else navigator.openArtist(id, name)
+                        },
+                        clickableIds = artistEntityIds.keys
+                    )
+                )
             }
-            AnimatedSongQualityBadge(qualityBadge)
-            Text(
-                artistLinks(
-                    artists = track.ar,
-                    onClick = { id, name ->
-                        val eid = artistEntityIds[id]
-                        if (eid != null) navigator.openArtistEntity(eid, name) else navigator.openArtist(id, name)
-                    },
-                    clickableIds = artistEntityIds.keys
-                ),
-                color = DesktopColors.TextGray,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        }
+        // 乐章行没有副标题时不占位，标题垂直居中
+        if (!compactWorkRow || showVip || qualityBadge != null || subtitle.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showVip) {
+                    SongVipBadgeTag(Modifier.padding(end = 6.dp))
+                }
+                AnimatedSongQualityBadge(qualityBadge)
+                Text(
+                    subtitle,
+                    color = DesktopColors.TextGray,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         extraSubtitle?.invoke()
     }
-    Text(
-        albumLink(
-            track = track,
-            onClick = { id, name ->
-                val eid = albumEntityIds[id]
-                if (eid != null) navigator.openPlaylistEntity(eid, name, true) else navigator.openAlbum(id, name)
-            },
-            clickableIds = albumEntityIds.keys
-        ),
-        color = DesktopColors.TextGray,
-        fontSize = 13.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = albumModifier
-    )
+    if (!compactWorkRow) {
+        Text(
+            albumLink(
+                track = track,
+                onClick = { id, name ->
+                    val eid = albumEntityIds[id]
+                    if (eid != null) navigator.openPlaylistEntity(eid, name, true) else navigator.openAlbum(id, name)
+                },
+                clickableIds = albumEntityIds.keys
+            ),
+            color = DesktopColors.TextGray,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = albumModifier
+        )
+    }
     if (addedAtText != null) {
         Text(
             addedAtText,
@@ -632,6 +746,12 @@ internal fun TrackMenu(
             MenuItem(S.playlist.reduceRecommend, icon = MelodiaIcons.HeartBroken, onClick = {
                 onDismiss()
                 reduce(track)
+            })
+        }
+        actions.resolveCommentRequest?.invoke(track)?.let { req ->
+            MenuItem(S.playlist.commentsDesc, icon = MelodiaIcons.Comment, onClick = {
+                onDismiss()
+                navigator.openSongComments(req)
             })
         }
         if (track.id > 0L) {

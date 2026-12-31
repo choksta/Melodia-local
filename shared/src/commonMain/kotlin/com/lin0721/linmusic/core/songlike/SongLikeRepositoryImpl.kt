@@ -4,6 +4,7 @@ import com.lin0721.linmusic.core.auth.AccountEvents
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.kugou.KugouLikeService
 import com.lin0721.linmusic.core.librarystore.PlaylistContentStore
+import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.network.AppError
 import com.lin0721.linmusic.core.network.apiFlow
 import com.lin0721.linmusic.core.platform.KugouTrackMeta
@@ -46,7 +47,8 @@ class SongLikeRepositoryImpl(
     private val isKugouEnabled: suspend () -> Boolean = { true },
     private val playlistContentStoreProvider: (() -> PlaylistContentStore?)? = null,
     private val qqLikeService: QqLikeService? = null,
-    private val isQqEnabled: suspend () -> Boolean = { true }
+    private val isQqEnabled: suspend () -> Boolean = { true },
+    private val onKugouTrackLikeChanged: (suspend (track: UnifiedTrack, liked: Boolean) -> Unit)? = null
 ) : SongLikeRepository {
 
     private val stateLock = Any()
@@ -762,6 +764,22 @@ class SongLikeRepositoryImpl(
 
         if (result.isSuccess) {
             playlistContentStoreProvider?.invoke()?.onKugouSongLikeChanged(kugouLikedPlaylistId.value)
+            onKugouTrackLikeChanged?.let { callback ->
+                val reportedTrack = UnifiedTrack(
+                    id = normalizedTrackId,
+                    name = title,
+                    kugouMeta = kugouMeta
+                )
+                scope.launch {
+                    runCatching { callback(reportedTrack, like) }.onFailure { error ->
+                        AppLogger.w(
+                            "SongLikeRepository",
+                            "酷狗私人FM喜欢上报失败 trackId=${normalizedTrackId.canonical}",
+                            error
+                        )
+                    }
+                }
+            }
         } else {
             synchronized(stateLock) {
                 if (like && !wasLikedBefore) {

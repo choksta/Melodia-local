@@ -110,6 +110,23 @@ class SettingsPreferencesTest {
     }
 
     @Test
+    fun tabletPlayerStylesPersistIndependentlyAndFallBackToCover() = runBlocking {
+        assertEquals(TabletLandscapeStyle.COVER, settings.tabletLandscapeStyle.first())
+        assertEquals(TabletPortraitStyle.COVER, settings.tabletPortraitStyle.first())
+
+        settings.saveTabletLandscapeStyle(TabletLandscapeStyle.SLEEVE)
+        assertEquals(TabletLandscapeStyle.SLEEVE, settings.tabletLandscapeStyle.first())
+        assertEquals(TabletPortraitStyle.COVER, settings.tabletPortraitStyle.first())
+
+        settings.saveTabletPortraitStyle(TabletPortraitStyle.LYRICS)
+        assertEquals(TabletLandscapeStyle.SLEEVE, settings.tabletLandscapeStyle.first())
+        assertEquals(TabletPortraitStyle.LYRICS, settings.tabletPortraitStyle.first())
+
+        assertEquals(TabletLandscapeStyle.COVER, TabletLandscapeStyle.fromKey("unknown"))
+        assertEquals(TabletPortraitStyle.COVER, TabletPortraitStyle.fromKey(null))
+    }
+
+    @Test
     fun decryptComponentPromptSuppressedDefaultsToFalseAndPersists() = runBlocking {
         assertFalse(settings.decryptComponentPromptSuppressed.first())
 

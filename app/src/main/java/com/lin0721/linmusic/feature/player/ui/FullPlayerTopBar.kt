@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
@@ -55,6 +56,8 @@ fun FullPlayerTopBar(
     currentPositionProvider: () -> Long = { 0L },
     duration: Long = 0L,
     onArtistClick: (() -> Unit)? = null,
+    // 侧栏面板已消费状态栏边距，铺满全屏时由外部给出
+    statusBarTop: Dp? = null,
     modifier: Modifier = Modifier
 ) {
     // transitionSpec 不是 @Composable 上下文，uiTween 在里面调不了，先取出运动配置
@@ -74,7 +77,7 @@ fun FullPlayerTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .then(if (statusBarTop == null) Modifier.statusBarsPadding() else Modifier.padding(top = statusBarTop))
                     .padding(horizontal = MelodiaSpacing.sm, vertical = MelodiaSpacing.sm),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically

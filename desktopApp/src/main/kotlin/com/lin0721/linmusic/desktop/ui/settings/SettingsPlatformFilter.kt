@@ -11,7 +11,7 @@ internal object SettingsPlatformFilter {
         "quality", "playbackQuality", "songMaxQuality",
         "downloadDir", "recognizeDownloads", "downloadLyrics", "downloadFallbackHighestQuality",
         "playlistPrivate",
-        "searchDefaultKeyword", "hotSearch", "playlistTags", "searchSuggestion",
+        "searchDefaultKeyword", "hotSearch", "playlistTags", "searchSuggestion", "blocklist",
         "clipboardLink",
         "useRealIp", "realIpValue"
     )

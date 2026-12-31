@@ -100,6 +100,24 @@ class PlaylistContentStoreTest {
     }
 
     @Test
+    fun `旧缓存缺少译名时合并后采用远端译名`() {
+        val cached = listOf(track(1L), track(2L))
+        val remote = listOf(track(1L).copy(tns = listOf("译名")), track(2L))
+        fun content(key: PlaylistContentKey, tracks: List<Track>) = PlaylistContent(
+            key = key,
+            platform = MusicPlatform.NETEASE,
+            isAlbum = key is PlaylistContentKey.Album,
+            detail = PlaylistDetail(id = 9L, tracks = tracks, trackIds = tracks.map { PlaylistTrackId(it.id) })
+        )
+
+        listOf(PlaylistContentKey.Album(AlbumId.netease(9L)), PlaylistContentKey.Playlist(PlaylistId.netease(9L))).forEach { key ->
+            val merged = mergePlaylistContent(content(key, cached), content(key, remote)).detail.tracks
+            assertEquals("译名", merged[0].translatedName)
+            assertSame(cached[1], merged[1])
+        }
+    }
+
+    @Test
     fun `增量合并保留未变曲目对象引用与已分页加载曲目`() = runBlocking {
         val t1Round1 = track(1L, "One")
         val t2Round1 = track(2L, "Two")

@@ -106,9 +106,10 @@ private:
 
     // 单生产者单消费者环形缓冲，存放已转换为设备格式的帧
     std::vector<uint8_t> ring_;
-    std::atomic<size_t> readPos_{0};
-    std::atomic<size_t> writePos_{0};
-    std::atomic<size_t> flushTarget_{SIZE_MAX};
+    // 累计字节数，32 位下 size_t 播放数小时即回绕
+    std::atomic<uint64_t> readPos_{0};
+    std::atomic<uint64_t> writePos_{0};
+    std::atomic<uint64_t> flushTarget_{UINT64_MAX};
 
     // 每包帧数，16.16 定点；有反馈时随反馈更新
     std::atomic<uint32_t> framesPerPacketQ16_{0};

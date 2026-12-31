@@ -614,7 +614,8 @@ private fun Track.toSearchSongRowData(): SongRowData = SongRowData(
     isVip = fee == 1,
     qualitySongId = id.takeIf { it > 0L },
     maxBrLevel = privilege?.maxBrLevel,
-    privilegeSt = privilege?.st
+    privilegeSt = privilege?.st,
+    translatedName = translatedName
 )
 
 @Composable

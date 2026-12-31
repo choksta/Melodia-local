@@ -42,7 +42,9 @@ fun SearchBarItem(
     modifier: Modifier = Modifier,
     placeholder: String = S.playlist.searchInPlaylistPlaceholder,
     // true 时聚焦输入框弹出键盘，回到 false 时收起键盘，随搜索栏展开状态联动
-    requestFocus: Boolean = false
+    requestFocus: Boolean = false,
+    // 平板右栏固定在渐变底上，不铺底色
+    transparent: Boolean = false
 ) {
     // 取色完成时颜色平滑过渡
     val animatedBackground by animateColorAsState(
@@ -50,7 +52,10 @@ fun SearchBarItem(
         animationSpec = uiTween(800),
         label = "search_bar_color"
     )
-    val fillColor = headerCoverBase(animatedBackground, 0.35f) ?: MelodiaColors.PageFill
+    val fillColor = when {
+        transparent -> Color.Transparent
+        else -> headerCoverBase(animatedBackground, 0.35f) ?: MelodiaColors.PageFill
+    }
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(requestFocus) {

@@ -25,9 +25,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -42,18 +40,14 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.platform.BrowsablePlatforms
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.desktop.ui.components.HoverScrollbarBox
-import com.lin0721.linmusic.desktop.ui.components.LoadMoreError
 import com.lin0721.linmusic.desktop.ui.components.sizedCoverUrl
-import com.lin0721.linmusic.desktop.ui.home.CardTile
-import com.lin0721.linmusic.desktop.ui.home.CardWidth
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.feature.search.domain.HotSearch
 import com.lin0721.linmusic.feature.search.domain.PlaylistTag
 import com.lin0721.linmusic.feature.search.ui.DiscoveryUiState
-import com.lin0721.linmusic.feature.search.ui.PlaylistCategoryUiState
-import com.lin0721.linmusic.feature.search.ui.PlaylistCategoryViewModel
 import com.lin0721.linmusic.feature.search.ui.SearchViewModel
 
 // 分类卡片底色轮换，无封面时也能区分
@@ -63,7 +57,6 @@ internal val TagColors = listOf(
 )
 
 private const val HOT_SEARCH_SHOWN = 10
-private const val CATEGORY_LOAD_MORE_THRESHOLD = 6
 
 // 浏览页：热搜榜 + 歌单分类
 @Composable
@@ -128,25 +121,36 @@ fun BrowsePage(
                     TextButton(onClick = viewModel::retryDiscovery) { Text(S.common.retry, color = DesktopColors.TextPrimary) }
                 }
             }
-            is DiscoveryUiState.Success -> HoverScrollbarBox(discoveryGridState) {
-                LazyVerticalGrid(
-                    state = discoveryGridState,
-                    columns = GridCells.Adaptive(180.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    if (s.hotSearches.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { PageTitle(S.search.hotSearchHeader) }
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            HotSearchColumns(s.hotSearches.take(HOT_SEARCH_SHOWN), onHotSearchClick)
-                        }
-                    }
-                    if (s.playlistTags.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { PageTitle(S.settings.playlistTagsTitle) }
-                        itemsIndexed(s.playlistTags, key = { _, tag -> tag.name }) { index, tag ->
-                            TagTile(tag, TagColors[index % TagColors.size]) { onCategoryClick(tag.name) }
+            is DiscoveryUiState.Success -> {
+                if (activePlatform.usesPlatformRepository) {
+                    PlatformBrowseContent(
+                        platform = activePlatform,
+                        state = s,
+                        onHotSearchClick = onHotSearchClick,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                } else {
+                    HoverScrollbarBox(discoveryGridState) {
+                        LazyVerticalGrid(
+                            state = discoveryGridState,
+                            columns = GridCells.Adaptive(180.dp),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            if (s.hotSearches.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }) { PageTitle(S.search.hotSearchHeader) }
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    HotSearchColumns(s.hotSearches.take(HOT_SEARCH_SHOWN), onHotSearchClick)
+                                }
+                            }
+                            if (s.playlistTags.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }) { PageTitle(S.settings.playlistTagsTitle) }
+                                itemsIndexed(s.playlistTags, key = { _, tag -> tag.name }) { index, tag ->
+                                    TagTile(tag, TagColors[index % TagColors.size]) { onCategoryClick(tag.name) }
+                                }
+                            }
                         }
                     }
                 }
@@ -206,79 +210,11 @@ internal fun TagTile(tag: PlaylistTag, color: Color, onClick: () -> Unit) {
         }
         Text(
             tag.name,
-            color = DesktopColors.TextPrimary,
+            color = Color.White,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(14.dp)
         )
-    }
-}
-
-// 分类歌单列表页
-@Composable
-fun PlaylistCategoryPage(
-    category: String,
-    viewModel: PlaylistCategoryViewModel,
-    onPlaylistClick: (id: Long, title: String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    LaunchedEffect(category) { viewModel.load(category) }
-    val state by viewModel.uiState.collectAsState()
-    when (val s = state) {
-        PlaylistCategoryUiState.Loading -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = DesktopColors.Accent)
-        }
-        PlaylistCategoryUiState.Empty -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(S.desktop.categoryEmptyPlaylistsHint, color = DesktopColors.TextGray)
-        }
-        is PlaylistCategoryUiState.Error -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(s.message, color = DesktopColors.TextGray)
-                TextButton(onClick = viewModel::retry) { Text(S.common.retry, color = DesktopColors.TextPrimary) }
-            }
-        }
-        is PlaylistCategoryUiState.Success -> {
-            val gridState = rememberLazyGridState()
-            val shouldLoadMore by remember(s) {
-                derivedStateOf {
-                    val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    s.hasMore && !s.isLoadingMore && s.loadMoreError == null &&
-                        lastVisible >= gridState.layoutInfo.totalItemsCount - CATEGORY_LOAD_MORE_THRESHOLD
-                }
-            }
-            LaunchedEffect(shouldLoadMore) {
-                if (shouldLoadMore) viewModel.loadMore()
-            }
-            HoverScrollbarBox(gridState) {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Adaptive(CardWidth),
-                    modifier = modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
-                ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { PageTitle(category) }
-                    items(s.playlists, key = { it.id }) { playlist ->
-                        CardTile(playlist.coverImgUrl, playlist.name, playlist.creator?.nickname.orEmpty()) {
-                            onPlaylistClick(playlist.id, playlist.name)
-                        }
-                    }
-                    if (s.isLoadingMore) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = DesktopColors.Accent)
-                            }
-                        }
-                    }
-                    s.loadMoreError?.let { message ->
-                        item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
-                            LoadMoreError(message, viewModel::loadMore)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

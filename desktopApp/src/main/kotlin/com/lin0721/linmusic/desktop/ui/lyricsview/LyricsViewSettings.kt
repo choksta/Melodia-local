@@ -24,6 +24,7 @@ data class LyricsViewSettings(
     val lineSpacing: Int = 24,
     val secondarySpacing: Int = 6,
     val alignment: String = "left",
+    val playNearTop: Boolean = false,
     val secondaryMode: String = "translation",
     val advancedEffect: Boolean = true,
     val springScroll: Boolean = false,
@@ -60,6 +61,7 @@ class LyricsViewSettingsActions internal constructor(
     val setLineSpacing: (Int) -> Unit,
     val setSecondarySpacing: (Int) -> Unit,
     val setAlignment: (String) -> Unit,
+    val setPlayNearTop: (Boolean) -> Unit,
     val setSecondaryMode: (String) -> Unit,
     val setAdvancedEffect: (Boolean) -> Unit,
     val onSpringScroll: (Boolean) -> Unit,
@@ -79,6 +81,7 @@ fun rememberLyricsViewSettings(
     val lineSpacing by settingsPreferences.fullScreenLyricLineSpacing.collectAsState(initial = defaults.lineSpacing)
     val secondarySpacing by settingsPreferences.fullScreenLyricSecondarySpacing.collectAsState(initial = defaults.secondarySpacing)
     val alignment by settingsPreferences.fullScreenLyricAlignment.collectAsState(initial = defaults.alignment)
+    val playNearTop by settingsPreferences.fullScreenLyricPlayNearTop.collectAsState(initial = defaults.playNearTop)
     val secondaryMode by settingsPreferences.fullScreenLyricSecondaryMode.collectAsState(initial = defaults.secondaryMode)
     val advanced by settingsPreferences.fullScreenKaraokeAdvancedEffect.collectAsState(initial = defaults.advancedEffect)
     val springScroll by settingsPreferences.fullScreenLyricSpringScroll.collectAsState(initial = defaults.springScroll)
@@ -93,6 +96,7 @@ fun rememberLyricsViewSettings(
             setLineSpacing = { scope.launch { settingsPreferences.saveFullScreenLyricLineSpacing(it.coerceIn(LyricsLineSpacingRange)) } },
             setSecondarySpacing = { scope.launch { settingsPreferences.saveFullScreenLyricSecondarySpacing(it.coerceIn(LyricsSecondarySpacingRange)) } },
             setAlignment = { scope.launch { settingsPreferences.saveFullScreenLyricAlignment(it) } },
+            setPlayNearTop = { scope.launch { settingsPreferences.saveFullScreenLyricPlayNearTop(it) } },
             setSecondaryMode = { scope.launch { settingsPreferences.saveFullScreenLyricSecondaryMode(it) } },
             setAdvancedEffect = { scope.launch { settingsPreferences.saveFullScreenKaraokeAdvancedEffect(it) } },
             onSpringScroll = { scope.launch { settingsPreferences.saveFullScreenLyricSpringScroll(it) } },
@@ -102,12 +106,13 @@ fun rememberLyricsViewSettings(
             setAutoHideControls = { scope.launch { settingsPreferences.saveFullScreenLyricAutoHideControls(it) } }
         )
     }
-    val settings = remember(fontSize, lineSpacing, secondarySpacing, alignment, secondaryMode, advanced, springScroll, netease, qq, amll, autoHide) {
+    val settings = remember(fontSize, lineSpacing, secondarySpacing, alignment, playNearTop, secondaryMode, advanced, springScroll, netease, qq, amll, autoHide) {
         LyricsViewSettings(
             fontSize = fontSize.coerceIn(LyricsFontSizeRange),
             lineSpacing = lineSpacing.coerceIn(LyricsLineSpacingRange),
             secondarySpacing = secondarySpacing.coerceIn(LyricsSecondarySpacingRange),
             alignment = alignment,
+            playNearTop = playNearTop,
             secondaryMode = secondaryMode,
             advancedEffect = advanced,
             springScroll = springScroll,

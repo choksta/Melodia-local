@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.format.formatCompactCount
@@ -205,6 +206,7 @@ private fun ArtistContent(
     val songSearch by viewModel.songSearch.collectAsState()
     val selection by viewModel.selection.collectAsState()
     val importState by viewModel.importState.collectAsState()
+    val unifiedTracks by viewModel.unifiedTracks.collectAsState()
 
     val availableCreatePlatforms = remember(profile, platformAccounts, enabledPlatforms) {
         buildList {
@@ -242,7 +244,10 @@ private fun ArtistContent(
         onPlayNext = viewModel::addTrackToPlayNext,
         onPrepareCollect = viewModel::prepareCollectDialog,
         onSaveCollect = viewModel::savePlaylistCollection,
-        onCreateAndAdd = viewModel::createPlaylistAndAddSong
+        onCreateAndAdd = viewModel::createPlaylistAndAddSong,
+        resolveCommentRequest = { track ->
+            SongCommentRequests.fromTrack(track, unified = unifiedTracks[track.id])
+        }
     )
 
     val backdropUrl = remember(state.artist) { state.artist.cover.ifBlank { state.artist.avatar } }
@@ -367,7 +372,7 @@ private fun ArtistContent(
                             songSearch.active && songSearch.isLoading -> loadingItem("songs_search_loading")
                             songSearch.active && songSearch.errorMessage != null ->
                                 emptyItem("songs_search_error", songSearch.errorMessage.orEmpty())
-                            songsShown.isEmpty() -> if (songSearch.active || state.allSongsLoadMoreError == null) {
+                            songsShown.isEmpty() -> if (songSearch.active || (state.allSongsLoadMoreError == null && !state.allSongsLoadingMore)) {
                                 emptyItem("songs_empty", if (songSearch.active) AppI18n.current.artist.emptySearchResult else AppI18n.current.artist.emptySongs)
                             }
                             else -> trackItems(

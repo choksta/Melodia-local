@@ -18,6 +18,7 @@ app/build/
 .classpath
 .settings/
 .vscode/
+bin/
 *.code-workspace
 
 # 本地环境属性（含 SDK 路径与 release 签名材料，见 RELEASE_SIGNING.md）

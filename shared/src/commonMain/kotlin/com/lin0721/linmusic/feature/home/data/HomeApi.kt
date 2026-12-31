@@ -153,6 +153,7 @@ data class DailySong(
     val fee: Int = 0,
     val privilege: SongPrivilege? = null,
     val dt: Long = 0,
+    val tns: List<String> = emptyList(),
     // 推荐理由（例如："根据你喜欢的 xxx 推荐"）
     val reason: String? = null
 )

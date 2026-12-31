@@ -62,6 +62,7 @@ import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
 import com.lin0721.linmusic.core.ui.components.PlaceholderTextField
 import com.lin0721.linmusic.core.ui.theme.BottomSheetShape
 import com.lin0721.linmusic.core.ui.theme.ColorPickerState
+import com.lin0721.linmusic.core.ui.theme.LocalAccentPlatform
 import com.lin0721.linmusic.core.ui.theme.MIN_ACCENT_CONTRAST
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPalette
@@ -94,7 +95,7 @@ private fun accentDisplayName(
     fallback: String,
     strings: SettingsStrings
 ): String = when (accentId) {
-    ThemeAccents.DEFAULT_ID -> strings.accentNeteaseRed
+    ThemeAccents.DEFAULT_ID -> strings.accentFollowPlatform
     "coral" -> strings.accentCoral
     "amber" -> strings.accentAmber
     "green" -> if (isDark) strings.accentGreen else strings.accentLightGreen
@@ -118,8 +119,9 @@ fun ThemeSettingSection(
     var pickerFor by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val darkDynamic = rememberDynamicAccent(isDark = true)
     val lightDynamic = rememberDynamicAccent(isDark = false)
-    val darkAccent = ThemeAccents.resolve(settings.darkAccentId, settings.darkCustomHex, isDark = true, dynamicColor = darkDynamic)
-    val lightAccent = ThemeAccents.resolve(settings.lightAccentId, settings.lightCustomHex, isDark = false, dynamicColor = lightDynamic)
+    val platform = LocalAccentPlatform.current
+    val darkAccent = ThemeAccents.resolve(settings.darkAccentId, settings.darkCustomHex, isDark = true, dynamicColor = darkDynamic, platform = platform)
+    val lightAccent = ThemeAccents.resolve(settings.lightAccentId, settings.lightCustomHex, isDark = false, dynamicColor = lightDynamic, platform = platform)
     val switcher = rememberThemeSwitcher()
     val currentIsDark = MelodiaColors.IsDark
     val systemDark = isSystemInDarkTheme()
@@ -166,7 +168,7 @@ fun ThemeSettingSection(
 
     pickerFor?.let { isDark ->
         val initial = settings.customHex(isDark)?.let(::parseRgbHex)
-            ?: ThemeAccents.resolve(settings.accentId(isDark), null, isDark)
+            ?: ThemeAccents.resolve(settings.accentId(isDark), null, isDark, platform = platform)
         CustomAccentSheet(
             isDark = isDark,
             initial = initial,
@@ -294,7 +296,8 @@ private fun AccentRow(
             }
             presets.forEach { accent ->
                 val accentName = accentDisplayName(accent.id, isDark, accent.label, strings)
-                AccentSwatch(accent.color, accentName, selected = selectedId == accent.id) { onSelect(accent.id) }
+                val color = ThemeAccents.resolve(accent.id, null, isDark, platform = LocalAccentPlatform.current)
+                AccentSwatch(color, accentName, selected = selectedId == accent.id) { onSelect(accent.id) }
             }
             if (custom == null) {
                 AddCustomSwatch(onEditCustom)

@@ -5,6 +5,7 @@ import com.lin0721.linmusic.feature.search.data.dto.CloudSearchRequest
 import com.lin0721.linmusic.feature.search.data.dto.CloudSearchResponse
 import com.lin0721.linmusic.feature.search.data.dto.HighQualityPlaylistRequest
 import com.lin0721.linmusic.feature.search.data.dto.HighQualityPlaylistResponse
+import com.lin0721.linmusic.feature.search.data.dto.HotPlaylistCategoryRequest
 import com.lin0721.linmusic.feature.search.data.dto.HighQualityTagsResponse
 import com.lin0721.linmusic.feature.search.data.dto.HotSearchDetailResponse
 import com.lin0721.linmusic.feature.search.data.dto.LyricSearchRequest
@@ -57,6 +58,12 @@ interface SearchApi {
     @POST("/eapi/playlist/highquality/list")
     suspend fun getHighQualityPlaylists(
         @Body body: HighQualityPlaylistRequest
+    ): HighQualityPlaylistResponse
+
+    // 获取热门分类歌单列表，无需登录；实测 eapi 可用
+    @POST("/eapi/playlist/list")
+    suspend fun getHotPlaylistsByCategory(
+        @Body body: HotPlaylistCategoryRequest
     ): HighQualityPlaylistResponse
 
     // 搜索联想词（真机核实：weapi，非本文件其余接口使用的 eapi）

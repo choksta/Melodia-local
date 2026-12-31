@@ -366,7 +366,6 @@ class PlatformDiscoverAndCloudRouterTest {
         val player = RecordingPlaybackController()
 
         val kugouDiscover = FakeDiscoverRepo(MusicPlatform.KUGOU).apply {
-            discoverFeedTracks = listOf(kugouTrack("DISC_1", "发现新歌"))
             dailySongs = listOf(UnifiedDailySong(kugouTrack("DAILY_1", "酷狗日推"), reason = "猜你喜欢"))
             toplists = listOf(
                 UnifiedRank(MusicPlatform.KUGOU, id = "6666", rawRankId = 6666L, name = "酷狗TOP500", coverUrl = "http://img/rank.jpg")
@@ -393,19 +392,14 @@ class PlatformDiscoverAndCloudRouterTest {
         val kgSuccess = vm.uiState.value as HomeUiState.Success
         assertEquals(MusicPlatform.KUGOU, vm.browsePlatform.value)
         assertEquals(MusicPlatform.KUGOU, kgSuccess.data.browsePlatform)
-        assertEquals(listOf("发现新歌"), kgSuccess.data.platformState(MusicPlatform.KUGOU)!!.discoverTracks.map { it.name })
         assertEquals(listOf("酷狗日推"), kgSuccess.data.platformState(MusicPlatform.KUGOU)!!.dailySongs.map { it.track.name })
-        assertEquals(listOf("酷狗TOP500"), kgSuccess.data.platformState(MusicPlatform.KUGOU)!!.toplists.map { it.name })
 
         vm.playDailySong(0)
         assertEquals(TrackId.kugou("DAILY_1"), player.queueCalls.last().items.single().trackId)
 
-        vm.playPlatformDiscoverTrack(MusicPlatform.KUGOU, 0)
-        assertEquals(TrackId.kugou("DISC_1"), player.queueCalls.last().items.single().trackId)
-
         vm.addUnifiedTrackToPlayNext(kugouTrack("DISC_NEXT", "下一首酷狗"))
 
-        vm.playPlatformRank(kgSuccess.data.platformState(MusicPlatform.KUGOU)!!.toplists.single(), 0)
+        vm.playPlatformRank(kugouDiscover.toplists.single(), 0)
         advanceUntilIdle()
         assertEquals(TrackId.kugou("RANK_1"), player.queueCalls.last().items.single().trackId)
 
@@ -599,7 +593,6 @@ class PlatformDiscoverAndCloudRouterTest {
 
     private class FakeDiscoverRepo(private val ownPlatform: MusicPlatform) : PlatformDiscoverRepository {
         var feedCalls = 0
-        var discoverFeedTracks: List<UnifiedTrack> = emptyList()
         var dailySongs: List<UnifiedDailySong> = emptyList()
         var toplists: List<UnifiedRank> = emptyList()
         var rankTracks: List<UnifiedTrack> = emptyList()
@@ -615,12 +608,12 @@ class PlatformDiscoverAndCloudRouterTest {
             return flowOf(Result.success(Unit))
         }
 
-        override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int, categoryId: Int, sort: Int) =
+        override fun getRecommendedPlaylists(platform: MusicPlatform, page: Int, pageSize: Int) =
             flowOf(Result.success(UnifiedDiscoverPlaylistPage(emptyList(), page, false)))
 
         override fun getRankList(platform: MusicPlatform) = flowOf(Result.success(toplists))
 
-        override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int) =
+        override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int, query: com.lin0721.linmusic.core.platform.repository.UnifiedRankQuery) =
             flowOf(Result.success(UnifiedRankTracksPage(rank, rankTracks, rankTracks.size, page, false)))
 
         override fun getDiscoverFeed(platform: MusicPlatform, refresh: Boolean): Flow<Result<UnifiedDiscoverFeed>> {
@@ -631,8 +624,7 @@ class PlatformDiscoverAndCloudRouterTest {
                         platform = ownPlatform,
                         dailySongs = dailySongs,
                         recommendPlaylists = emptyList(),
-                        toplists = toplists,
-                        discoverTracks = discoverFeedTracks
+                        toplists = toplists
                     )
                 )
             )

@@ -1,0 +1,734 @@
+{
+  "status": 1,
+  "error_code": 0,
+  "data": {
+    "creation_date": "20261227",
+    "song_list_size": 4,
+    "song_list": [
+      {
+        "filesize_flac": 19264650,
+        "official_songname": "",
+        "ori_audio_name": "Run Up The Bass - GTA Radio",
+        "hash_192": "",
+        "hash_flac": "B167F9EA9AD8BD46B6375879B55E7E72",
+        "songname": "Run Up The Bass - GTA Radio",
+        "music_trac": 1,
+        "is_original": 6,
+        "pay_type": 3,
+        "song_type": "1",
+        "album_id": "101519879",
+        "remark": "",
+        "language": "英语",
+        "is_file_head_320": 100,
+        "alg_path": "t=1798368344;recall_v2_alg=a=0,rn=777_ydg&evd_ydg,crn=go_server;itid=e46f364a-b21e-42ed-2b3e-f658d4799453",
+        "is_file_head": 100,
+        "filename": "DRYKÉ - Run Up The Bass - GTA Radio",
+        "cid": 0,
+        "scid": 376949385,
+        "suffix_audio_name": "",
+        "rec_copy_write": "人气歌曲推荐",
+        "mv_hash": "C6E4EC3865B7DDF679A869676F52CC07",
+        "hash": "30EBD53F8E32A46845FB20798244E128",
+        "author_name": "DRYKÉ",
+        "tags": [
+          {
+            "tag_id": "20",
+            "parent_id": "7",
+            "tag_name": "英语"
+          },
+          {
+            "tag_id": "595",
+            "parent_id": "3",
+            "tag_name": "电子"
+          },
+          {
+            "tag_id": "1151",
+            "parent_id": "595",
+            "tag_name": "浩室舞曲"
+          },
+          {
+            "tag_id": "1886",
+            "parent_id": "1885",
+            "tag_name": "跑步&骑行"
+          },
+          {
+            "tag_id": "3233",
+            "parent_id": "0",
+            "tag_name": "单曲"
+          },
+          {
+            "tag_id": "3271",
+            "parent_id": "0",
+            "tag_name": "蝰蛇全景声"
+          },
+          {
+            "tag_id": "3273",
+            "parent_id": "0",
+            "tag_name": "临场环绕"
+          },
+          {
+            "tag_id": "3279",
+            "parent_id": "3252",
+            "tag_name": "男声版"
+          }
+        ],
+        "rank_label": "万人收藏",
+        "bitrate": 128,
+        "is_mv_file_head": 1,
+        "has_accompany": 0,
+        "filesize_128": 2364271,
+        "album_name": "Run Up The Bass - GTA Radio",
+        "ztc_mark": "t_1185_1_376949385_663083390_10",
+        "climax_end_time": 88600,
+        "songid": 441662133,
+        "quality_level": 3,
+        "filesize_192": 0,
+        "publish_date": "2024-08-12",
+        "file_size": 2364271,
+        "has_album": 0,
+        "extname": "mp3",
+        "type": "audio",
+        "level": 2,
+        "time_length": 147,
+        "filesize_320": 5910237,
+        "old_cpy": 0,
+        "rec_copy_write_id": "2",
+        "hash_128": "30EBD53F8E32A46845FB20798244E128",
+        "hash_320": "2C2DB716A2F677129AEAAB44CDCC8B85",
+        "relate_goods": {},
+        "mixsongid": "663083390",
+        "hash_other": "",
+        "sizable_cover": "http://imge.kugou.com/stdmusic/{size}/20240812/20240812205603143528.jpg",
+        "mv_type": 0,
+        "publish_time": 0,
+        "filesize_ape": 0,
+        "rec_label_type": 3,
+        "singerinfo": [
+          {
+            "name": "DRYKÉ",
+            "is_publish": "1",
+            "id": "9459796"
+          }
+        ],
+        "hash_ape": "",
+        "trans_param": {
+          "ogg_128_hash": "65AF4EC21B054953085A9B32C9ACCCFE",
+          "classmap": {
+            "attr0": 234881032
+          },
+          "language": "英语",
+          "cpy_attr0": 50347136,
+          "musicpack_advance": 1,
+          "display": 0,
+          "display_rate": 0,
+          "ogg_320_filesize": 6498923,
+          "cpy_map": "2",
+          "union_cover": "http://imge.kugou.com/stdmusic/{size}/20240812/20240812205603143528.jpg",
+          "flags": {},
+          "qualitymap": {
+            "bits": "20000001b41000007711c034",
+            "attr0": 1997652020,
+            "attr1": 1746927616
+          },
+          "is_original": 6,
+          "pay_block_tpl": 1,
+          "cid": 414734445,
+          "ogg_320_hash": "80AF081A3D5520651A6E32D1D4E23923",
+          "cpy_grade": 5,
+          "ipmap": {
+            "attr0": 16778240,
+            "bits": "10000001000400"
+          },
+          "hash_offset": {
+            "clip_hash": "11E6245F5461411684DDE9443E33EF05",
+            "start_byte": 0,
+            "end_ms": 60000,
+            "end_byte": 960217,
+            "file_type": 0,
+            "start_ms": 0,
+            "offset_hash": "8282901C1F446CFB1F2E2B128D2D7448"
+          },
+          "ogg_128_filesize": 1866954,
+          "hash_multitrack": "1F96394EC845BEAFFEF569746F3ACA1D",
+          "cpy_level": 1
+        },
+        "timelength_320": 147,
+        "album_audio_remark": "",
+        "album_audio_id": "663083390",
+        "filesize_other": 0,
+        "ips_tags": [
+          {
+            "name": "昨日千人播放",
+            "ip_id": "96592",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top10W",
+            "ip_id": "97195",
+            "pid": "96647"
+          },
+          {
+            "name": "上周收藏top10W",
+            "ip_id": "97209",
+            "pid": "96650"
+          },
+          {
+            "name": "昨日破千播放",
+            "ip_id": "97392",
+            "pid": "96647"
+          },
+          {
+            "name": "万人收藏",
+            "ip_id": "97544",
+            "pid": "96650"
+          }
+        ],
+        "privilege": 10,
+        "fail_process": 4,
+        "climax_start_time": 58900,
+        "climax_timelength": 29700,
+        "is_publish": 1,
+        "rec_sub_copy_write": "昨日超千人播放"
+      },
+      {
+        "filesize_flac": 22933728,
+        "official_songname": "",
+        "ori_audio_name": "大梦归",
+        "hash_192": "",
+        "hash_flac": "7A329F79ED1F8BF431C18606EA3353F3",
+        "songname": "大梦归",
+        "music_trac": 1,
+        "is_original": 1,
+        "pay_type": 3,
+        "song_type": "1",
+        "album_id": "208910910",
+        "remark": "",
+        "language": "国语",
+        "is_file_head_320": 100,
+        "alg_path": "t=1798368344;b=1;recall_v2_alg=a=0,rn=888-122-111_ydg&evd_ydg,crn=go_server;itid=e46f364a-b21e-42ed-2b3e-f658d4799453",
+        "is_file_head": 100,
+        "filename": "周深 - 大梦归",
+        "rank_id": "33163",
+        "cid": 0,
+        "scid": 1108314197,
+        "suffix_audio_name": "",
+        "rec_copy_write": "人气歌曲推荐",
+        "mv_hash": "656EC4FDA7BAC1D60292009A6BF5190D",
+        "hash": "FCEDAF78465CD283E1DA72A8DEAC553A",
+        "author_name": "周深",
+        "tags": [
+          {
+            "tag_id": "84",
+            "parent_id": "7",
+            "tag_name": "国语"
+          },
+          {
+            "tag_id": "593",
+            "parent_id": "1621",
+            "tag_name": "中国风"
+          },
+          {
+            "tag_id": "983",
+            "parent_id": "1541",
+            "tag_name": "国语流行"
+          },
+          {
+            "tag_id": "1701",
+            "parent_id": "4",
+            "tag_name": "抒情伤怀"
+          },
+          {
+            "tag_id": "1779",
+            "parent_id": "1773",
+            "tag_name": "独处时光"
+          },
+          {
+            "tag_id": "1810",
+            "parent_id": "6",
+            "tag_name": "人生与理想"
+          },
+          {
+            "tag_id": "1857",
+            "parent_id": "6",
+            "tag_name": "特别主题"
+          },
+          {
+            "tag_id": "3233",
+            "parent_id": "0",
+            "tag_name": "单曲"
+          },
+          {
+            "tag_id": "3271",
+            "parent_id": "0",
+            "tag_name": "蝰蛇全景声"
+          },
+          {
+            "tag_id": "3279",
+            "parent_id": "3252",
+            "tag_name": "男声版"
+          }
+        ],
+        "rank_label": "影视金曲榜第2名",
+        "bitrate": 128,
+        "is_mv_file_head": 1,
+        "has_accompany": 1,
+        "filesize_128": 3665276,
+        "album_name": "兰香如故 影视剧原声带",
+        "ztc_mark": "t_1185_1_1108314197_960566834_10",
+        "climax_end_time": 99800,
+        "songid": 695377175,
+        "quality_level": 3,
+        "filesize_192": 0,
+        "publish_date": "2026-09-11",
+        "file_size": 3665276,
+        "has_album": 0,
+        "extname": "mp3",
+        "type": "audio",
+        "level": 2,
+        "time_length": 229,
+        "filesize_320": 9162902,
+        "old_cpy": 0,
+        "rec_copy_write_id": "2",
+        "hash_128": "FCEDAF78465CD283E1DA72A8DEAC553A",
+        "hash_320": "5C864C1BA4A8FA3DE39170A3D3E4E8AE",
+        "relate_goods": {},
+        "mixsongid": "960566834",
+        "hash_other": "",
+        "sizable_cover": "http://imge.kugou.com/stdmusic/{size}/20260924/20260924211222376575.jpg",
+        "mv_type": 0,
+        "publish_time": 0,
+        "filesize_ape": 0,
+        "rec_label_type": 2,
+        "singerinfo": [
+          {
+            "name": "周深",
+            "is_publish": "1",
+            "id": "169967"
+          }
+        ],
+        "hash_ape": "",
+        "trans_param": {
+          "ogg_128_hash": "11C1006FD3D6E826F55B32D9BA1153AA",
+          "classmap": {
+            "attr0": 234881032
+          },
+          "language": "国语",
+          "cpy_attr0": 58735744,
+          "musicpack_advance": 1,
+          "display": 0,
+          "display_rate": 0,
+          "ogg_320_filesize": 8474690,
+          "union_cover": "http://imge.kugou.com/stdmusic/{size}/20260924/20260924211222376575.jpg",
+          "cpy_map": "6",
+          "provider": 2,
+          "flags": {},
+          "qualitymap": {
+            "bits": "28fffc0db411fefebf3bc074",
+            "attr0": 1060880500,
+            "attr1": 1747189245
+          },
+          "is_original": 1,
+          "ogg_320_hash": "13E3565E8436F04827319A497A1BD9D9",
+          "cid": 661971165,
+          "ogg_128_filesize": 2555252,
+          "cpy_grade": 5,
+          "ipmap": {
+            "attr0": 138613362688,
+            "bits": "2046001000"
+          },
+          "hash_offset": {
+            "clip_hash": "C77530B60C0AD0D112B0166495558050",
+            "start_byte": 0,
+            "end_ms": 60000,
+            "end_byte": 960115,
+            "file_type": 0,
+            "start_ms": 0,
+            "offset_hash": "9A7979B45DA5170369C154FE72340892"
+          },
+          "hash_multitrack": "DF541B05B3A906DEC0A4DC35153932B4",
+          "pay_block_tpl": 1,
+          "cpy_level": 1
+        },
+        "timelength_320": 229,
+        "album_audio_remark": "",
+        "album_audio_id": "960566834",
+        "filesize_other": 0,
+        "ips_tags": [
+          {
+            "name": "昨日超万人播放",
+            "ip_id": "96593",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top100",
+            "ip_id": "97192",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top1K",
+            "ip_id": "97193",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top1W",
+            "ip_id": "97194",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top10W",
+            "ip_id": "97195",
+            "pid": "96647"
+          }
+        ],
+        "privilege": 10,
+        "fail_process": 4,
+        "climax_start_time": 69800,
+        "climax_timelength": 30000,
+        "is_publish": 1
+      },
+      {
+        "filesize_flac": 17479453,
+        "official_songname": "",
+        "ori_audio_name": "变态的爱",
+        "hash_192": "",
+        "hash_flac": "BE0943E4DC746EF6EFD937718F0FA759",
+        "songname": "变态的爱",
+        "music_trac": 1,
+        "is_original": 0,
+        "pay_type": 3,
+        "song_type": "1",
+        "album_id": "152066310",
+        "remark": "",
+        "language": "国语",
+        "is_file_head_320": 100,
+        "alg_path": "t=1798368344;recall_v2_alg=a=0,rn=99-97_ydg&evd_ydg,crn=go_server;itid=e46f364a-b21e-42ed-2b3e-f658d4799453",
+        "is_file_head": 100,
+        "filename": "夏右恩 - 变态的爱",
+        "cid": 0,
+        "scid": 470173183,
+        "suffix_audio_name": "",
+        "rec_copy_write": "人气歌曲推荐",
+        "mv_hash": "C38E59F3C6037547BFF73662E765A7DD",
+        "hash": "D9DE6B7FDE0596A19A9BD5678FEB2A83",
+        "author_name": "夏右恩",
+        "tags": [
+          {
+            "tag_id": "84",
+            "parent_id": "7",
+            "tag_name": "国语"
+          },
+          {
+            "tag_id": "3233",
+            "parent_id": "0",
+            "tag_name": "单曲"
+          },
+          {
+            "tag_id": "3271",
+            "parent_id": "0",
+            "tag_name": "蝰蛇全景声"
+          },
+          {
+            "tag_id": "3278",
+            "parent_id": "3252",
+            "tag_name": "女声版"
+          }
+        ],
+        "bitrate": 128,
+        "is_mv_file_head": 1,
+        "has_accompany": 0,
+        "filesize_128": 2810137,
+        "album_name": "变态的爱",
+        "ztc_mark": "t_1185_1_470173183_767621305_8",
+        "climax_end_time": 87700,
+        "songid": 535681925,
+        "quality_level": 3,
+        "filesize_192": 0,
+        "publish_date": "2025-06-27",
+        "file_size": 2810137,
+        "has_album": 0,
+        "extname": "mp3",
+        "type": "audio",
+        "level": 2,
+        "time_length": 175,
+        "old_cpy": 0,
+        "filesize_320": 7024595,
+        "rec_copy_write_id": "2",
+        "hash_320": "B35B150A4CF58890FCB64C6DF13D13EC",
+        "relate_goods": {},
+        "mixsongid": "767621305",
+        "hash_other": "",
+        "sizable_cover": "http://imge.kugou.com/stdmusic/{size}/20260715/20260715232114351964.jpg",
+        "mv_type": 0,
+        "publish_time": 0,
+        "filesize_ape": 0,
+        "hash_128": "D9DE6B7FDE0596A19A9BD5678FEB2A83",
+        "singerinfo": [
+          {
+            "name": "夏右恩",
+            "is_publish": "1",
+            "id": "8053548"
+          }
+        ],
+        "hash_ape": "",
+        "trans_param": {
+          "cpy_grade": 20,
+          "classmap": {
+            "attr0": 234881032
+          },
+          "free_for_ad": 32,
+          "language": "国语",
+          "cpy_attr0": 41951232,
+          "musicpack_advance": 0,
+          "ogg_128_filesize": 2006437,
+          "display_rate": 0,
+          "cpy_map": "2",
+          "ogg_320_filesize": 6654852,
+          "qualitymap": {
+            "bits": "2801fe0db410007eb714c034",
+            "attr0": 924106804,
+            "attr1": 1746927869
+          },
+          "union_cover": "http://imge.kugou.com/stdmusic/{size}/20260715/20260715232114351964.jpg",
+          "flags": {},
+          "cid": 513239295,
+          "display": 0,
+          "ogg_320_hash": "20B817BB91CDF0BD90D67C3D588665A5",
+          "ipmap": {
+            "attr0": 33554432,
+            "bits": "10000002000000"
+          },
+          "ogg_128_hash": "CA62A577C39538A9D8FB73300D53FEEC",
+          "hash_multitrack": "F0315C93E824C775A8DF30EBDFE7873E",
+          "pay_block_tpl": 1,
+          "cpy_level": 1
+        },
+        "timelength_320": 175,
+        "album_audio_remark": "",
+        "album_audio_id": "767621305",
+        "filesize_other": 0,
+        "ips_tags": [
+          {
+            "name": "昨日千人播放",
+            "ip_id": "96592",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top10W",
+            "ip_id": "97195",
+            "pid": "96647"
+          },
+          {
+            "name": "上周搜播top10W",
+            "ip_id": "97216",
+            "pid": "96651"
+          },
+          {
+            "name": "昨日万人播放",
+            "ip_id": "97393",
+            "pid": "96647"
+          },
+          {
+            "name": "昨日热播歌曲汇总",
+            "ip_id": "99069",
+            "pid": "96647"
+          }
+        ],
+        "privilege": 8,
+        "fail_process": 4,
+        "climax_start_time": 56100,
+        "climax_timelength": 31600,
+        "is_publish": 1,
+        "rec_sub_copy_write": "本周万人收听"
+      },
+      {
+        "filesize_flac": 25647684,
+        "official_songname": "",
+        "ori_audio_name": "时过境迁",
+        "hash_192": "",
+        "hash_flac": "75D1927935025E56C31B0989412F1C9E",
+        "songname": "时过境迁",
+        "music_trac": 1,
+        "is_original": 1,
+        "pay_type": 3,
+        "song_type": "1",
+        "album_id": "208978587",
+        "remark": "",
+        "language": "国语",
+        "is_file_head_320": 100,
+        "alg_path": "t=1798368344;recall_v2_alg=a=0,rn=122-888-256_ydg&evd_ydg,crn=go_server;itid=e46f364a-b21e-42ed-2b3e-f658d4799453",
+        "is_file_head": 100,
+        "filename": "苏艺馨Chency - 时过境迁",
+        "cid": 0,
+        "scid": 656912730,
+        "suffix_audio_name": "",
+        "rec_copy_write": "人气歌曲推荐",
+        "mv_hash": "D8D1C9EE8CEEFBD3BE8F63745B6212BC",
+        "hash": "DB3014A58B305E63F94ECBE4AA8C9AE1",
+        "author_name": "苏艺馨Chency",
+        "tags": [
+          {
+            "tag_id": "84",
+            "parent_id": "7",
+            "tag_name": "国语"
+          },
+          {
+            "tag_id": "1534",
+            "parent_id": "988",
+            "tag_name": "未细分网络流行"
+          },
+          {
+            "tag_id": "1701",
+            "parent_id": "4",
+            "tag_name": "抒情伤怀"
+          },
+          {
+            "tag_id": "1720",
+            "parent_id": "988",
+            "tag_name": "质量一般"
+          },
+          {
+            "tag_id": "1780",
+            "parent_id": "1773",
+            "tag_name": "在路上"
+          },
+          {
+            "tag_id": "1817",
+            "parent_id": "1806",
+            "tag_name": "失恋"
+          },
+          {
+            "tag_id": "3233",
+            "parent_id": "0",
+            "tag_name": "单曲"
+          },
+          {
+            "tag_id": "3271",
+            "parent_id": "0",
+            "tag_name": "蝰蛇全景声"
+          },
+          {
+            "tag_id": "3278",
+            "parent_id": "3252",
+            "tag_name": "女声版"
+          }
+        ],
+        "bitrate": 128,
+        "is_mv_file_head": 1,
+        "has_accompany": 1,
+        "filesize_128": 3790251,
+        "album_name": "时过境迁",
+        "ztc_mark": "t_1185_1_656912730_967249675_10",
+        "climax_end_time": 102600,
+        "songid": 706929997,
+        "quality_level": 3,
+        "filesize_192": 0,
+        "publish_date": "2026-09-26",
+        "file_size": 3790251,
+        "has_album": 0,
+        "extname": "mp3",
+        "type": "audio",
+        "level": 2,
+        "time_length": 236,
+        "old_cpy": 0,
+        "filesize_320": 9475332,
+        "rec_copy_write_id": "2",
+        "hash_320": "8648A05FEC5ABDA68759BE6782EE2F19",
+        "relate_goods": {},
+        "mixsongid": "967249675",
+        "hash_other": "",
+        "sizable_cover": "http://imge.kugou.com/stdmusic/{size}/20260924/20260924154603458622.jpg",
+        "mv_type": 0,
+        "publish_time": 0,
+        "filesize_ape": 0,
+        "hash_128": "DB3014A58B305E63F94ECBE4AA8C9AE1",
+        "singerinfo": [
+          {
+            "name": "苏艺馨Chency",
+            "is_publish": "1",
+            "id": "6891977"
+          }
+        ],
+        "hash_ape": "",
+        "trans_param": {
+          "pay_block_tpl": 1,
+          "classmap": {
+            "attr0": 234881032
+          },
+          "language": "国语",
+          "cpy_attr0": 58735744,
+          "ogg_320_filesize": 9240075,
+          "musicpack_advance": 1,
+          "display": 0,
+          "display_rate": 0,
+          "union_cover": "http://imge.kugou.com/stdmusic/{size}/20260924/20260924154603458622.jpg",
+          "provider": 5,
+          "cpy_map": "2",
+          "hash_offset": {
+            "clip_hash": "7B83F777DAADAEA8769B9C04E244F003",
+            "start_byte": 0,
+            "end_ms": 60000,
+            "end_byte": 960121,
+            "file_type": 0,
+            "start_ms": 0,
+            "offset_hash": "90B7F80BC14F2C56CDC3E757E2F86CD3"
+          },
+          "ogg_320_hash": "949762B2C8E6DA2D3F6EDABC8C39E915",
+          "qualitymap": {
+            "bits": "28fffc0db411fefebf10e474",
+            "attr0": 1058071668,
+            "attr1": 1747189245
+          },
+          "is_original": 1,
+          "cid": 667309705,
+          "flags": {},
+          "ogg_128_hash": "03313E60BFC3A0FE2B0ED1B197B613B8",
+          "ogg_128_filesize": 2713812,
+          "ipmap": {
+            "attr0": 154652381184,
+            "bits": "10002402001000"
+          },
+          "appid_block": "3124",
+          "hash_multitrack": "4CE55A2ADBCECBF00EA2CC615A4E3F5F",
+          "cpy_grade": 5,
+          "cpy_level": 1
+        },
+        "timelength_320": 236,
+        "album_audio_remark": "",
+        "album_audio_id": "967249675",
+        "filesize_other": 0,
+        "ips_tags": [
+          {
+            "name": "昨日超万人播放",
+            "ip_id": "96593",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top100",
+            "ip_id": "97192",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top1K",
+            "ip_id": "97193",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top1W",
+            "ip_id": "97194",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top10W",
+            "ip_id": "97195",
+            "pid": "96647"
+          }
+        ],
+        "privilege": 10,
+        "fail_process": 4,
+        "climax_start_time": 73700,
+        "climax_timelength": 28900,
+        "is_publish": 1
+      }
+    ]
+  }
+}

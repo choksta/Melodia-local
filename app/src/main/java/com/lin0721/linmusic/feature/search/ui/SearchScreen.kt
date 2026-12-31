@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +29,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalGlobalOverlayOpen
+import com.lin0721.linmusic.LocalOpenSongComments
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Track
@@ -54,7 +55,6 @@ import com.lin0721.linmusic.feature.localmusic.ui.LocalLibraryStateGate
 import com.lin0721.linmusic.feature.localmusic.ui.LocalMusicViewModel
 import com.lin0721.linmusic.feature.playlist.ui.OptionRow
 import com.lin0721.linmusic.feature.playlist.ui.PlaylistSongOptionsSheet
-import com.lin0721.linmusic.feature.search.domain.SearchType
 import org.koin.androidx.compose.koinViewModel
 import com.lin0721.linmusic.core.deeplink.openEntity
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
@@ -128,12 +128,7 @@ fun SearchScreen(
 
     val hasCloudAccount = userProfile != null || ExternalBrowsablePlatforms.any { it in enabledPlatforms && platformAccounts[it] != null }
 
-    // 每个 Tab 各自持有滚动位置，切换 Tab 时不丢失浏览进度
-    val resultListStates = remember { SearchType.entries.associateWith { LazyListState() } }
-    val platformResultListStates = remember {
-        ExternalBrowsablePlatforms.associateWith { PlatformSearchType.entries.associateWith { LazyListState() } }
-    }
-    val externalResultListStates = remember { MusicPlatform.entries.associateWith { LazyListState() } }
+    val listStates = rememberSearchListStates(searchSessionId)
 
     var optionsTrack by remember { mutableStateOf<Track?>(null) }
     var externalOptionsTrack by remember { mutableStateOf<ExternalTrack?>(null) }
@@ -157,14 +152,6 @@ fun SearchScreen(
         }
         LaunchedEffect(localIndex) {
             viewModel.updateLocalCatalog(localIndex.toSearchCatalog())
-        }
-    }
-
-    LaunchedEffect(searchSessionId) {
-        if (searchSessionId > 0L) {
-            resultListStates.values.forEach { it.resetScrolledToTop() }
-            platformResultListStates.values.forEach { byType -> byType.values.forEach { it.resetScrolledToTop() } }
-            externalResultListStates.values.forEach { it.resetScrolledToTop() }
         }
     }
 
@@ -355,7 +342,7 @@ fun SearchScreen(
                             selectedType = selectedType,
                             resultsByType = viewModel.resultsByType,
                             externalResults = viewModel.externalResults,
-                            listStates = resultListStates,
+                            listStates = listStates.netease,
                             currentTrackId = currentTrack?.mediaId,
                             isPlaying = isPlaying,
                             likedSongIds = likedSongIds,
@@ -407,8 +394,8 @@ fun SearchScreen(
                             enabledPlatforms = enabledPlatforms,
                             platformSelectedTypes = platformSelectedTypes,
                             platformResultsByType = platformResultsByType,
-                            platformListStates = platformResultListStates,
-                            externalListStates = externalResultListStates,
+                            platformListStates = listStates.platforms,
+                            externalListStates = listStates.external,
                             onSelectPlatformType = viewModel::selectPlatformType,
                             onLoadMorePlatform = viewModel::loadMorePlatform,
                             onPlaylistEntityClick = onPlaylistEntityClick,
@@ -434,7 +421,11 @@ fun SearchScreen(
         var shareTarget by remember { mutableStateOf<Triple<Track, Boolean, String?>?>(null) }
 
         optionsTrack?.let { track ->
+            val openSongComments = LocalOpenSongComments.current
             val unified = unifiedTracks[track.id]
+            val commentRequest = remember(track, unified) {
+                SongCommentRequests.fromTrack(track, unified = unified)
+            }
             val trackPlatform = unified?.platform ?: MusicPlatform.NETEASE
             val artistEntityIds = remember(unified) {
                 unified?.artists?.mapNotNull { artist ->
@@ -468,6 +459,7 @@ fun SearchScreen(
                 },
                 showArtistOption = if (unified != null) artistEntityIds.isNotEmpty() else track.ar.any { it.id > 0L },
                 showAlbumOption = if (unified != null) albumEntityIds.isNotEmpty() else track.al.id > 0L,
+                onCommentsClick = commentRequest?.let { req -> { openSongComments(req) } },
                 onShareClick = { clicked ->
                     val isNetease = clicked.id > 0L && (unified == null || unified.platform == MusicPlatform.NETEASE)
                     val link = unified?.let(SongShareLink::from)
@@ -482,6 +474,10 @@ fun SearchScreen(
         }
 
         externalOptionsTrack?.let { external ->
+            val openSongComments = LocalOpenSongComments.current
+            val commentRequest = remember(external) {
+                SongCommentRequests.fromExternal(external)
+            }
             PlaylistSongOptionsSheet(
                 track = external.toPlaylistTrack(),
                 isLiked = false,
@@ -499,6 +495,7 @@ fun SearchScreen(
                 showLikeOption = false,
                 showArtistOption = false,
                 showAlbumOption = false,
+                onCommentsClick = { openSongComments(commentRequest) },
                 onShareClick = { clicked ->
                     shareTarget = Triple(clicked, false, SongShareLink.from(external))
                 },
@@ -575,10 +572,4 @@ private fun DiscoveryUiState.nonBlankDefaultKeyword(): String? = when (this) {
     is DiscoveryUiState.Success -> defaultKeyword.takeIf { it.isNotBlank() }
     is DiscoveryUiState.Error -> defaultKeyword.takeIf { it.isNotBlank() }
     DiscoveryUiState.Loading -> null
-}
-
-private suspend fun LazyListState.resetScrolledToTop() {
-    if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) {
-        scrollToItem(0)
-    }
 }

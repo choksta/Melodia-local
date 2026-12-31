@@ -182,7 +182,8 @@ val platformRouterModule = module {
         NeteasePlatformDiscoverRepository(
             homeRepository = get(),
             playbackRepository = getOrNull<PlaybackRepository>() ?: get<PlaybackRepositoryImpl>(),
-            playlistRepository = get()
+            playlistRepository = get(),
+            searchApi = get()
         )
     }
     single {

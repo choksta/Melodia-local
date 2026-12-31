@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.feature.player.ui
 
 import com.lin0721.linmusic.core.ui.font.LocalMelodiaFonts
+import com.lin0721.linmusic.core.ui.components.verticalEdgeFade
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
@@ -46,6 +47,7 @@ import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Sparkle
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaShortHeight
 import com.lin0721.linmusic.core.ui.theme.LocalUiMotion
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
@@ -68,6 +70,7 @@ private const val VisibleLyricLines = 4
 // 基准高度按「4 行单语原文」估算；当前行如果换行或带翻译，会在这个基准上动态往高长
 private val LyricsBaseViewportHeight = LyricItemHeightNoTransEst * VisibleLyricLines + LyricItemSpacing * (VisibleLyricLines - 1)
 private val LyricTranslationExtraHeight = 24.dp
+private val LyricPreviewEdgeFade = 24.dp
 
 // 歌词卡与导听卡共用的光斑背景外壳
 @Composable
@@ -456,12 +459,23 @@ fun LyricsPreview(
         )
     }
 
+    // 横屏里长句常折成几行，上下露出半行时淡出
+    val edgeFade = if (LocalMelodiaShortHeight.current) {
+        Modifier.verticalEdgeFade(
+            top = if (lazyListState.canScrollBackward) LyricPreviewEdgeFade else 0.dp,
+            bottom = if (lazyListState.canScrollForward) LyricPreviewEdgeFade else 0.dp
+        )
+    } else {
+        Modifier
+    }
+
     LazyColumn(
         state   = lazyListState,
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight()
-            .onSizeChanged { cardHeightPx = it.height.toFloat() },
+            .onSizeChanged { cardHeightPx = it.height.toFloat() }
+            .then(edgeFade),
         verticalArrangement = Arrangement.spacedBy(itemSpacingDp),
         userScrollEnabled   = false,
         contentPadding = PaddingValues(top = 0.dp, bottom = with(density) { (cardHeightPx / 2).toDp() })

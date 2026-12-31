@@ -86,6 +86,7 @@ internal fun desktopNavigator(
         goBack = state::popBack,
         toggleCommentsPanel = state::toggleCommentsPanel,
         isCommentsPanelOpen = state::isCommentsPanelOpen,
+        openSongComments = state::openSongComments,
         openShareCard = { kind -> state.shareCardTarget = DesktopAppState.ShareCardTarget(kind) },
         openSongShareCard = { song -> state.shareCardTarget = DesktopAppState.ShareCardTarget(ShareCardKind.SONG, song) },
         openCollectionShareCard = { info -> state.collectionShareTarget = info },

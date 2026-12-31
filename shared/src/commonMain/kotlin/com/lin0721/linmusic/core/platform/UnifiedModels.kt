@@ -18,7 +18,9 @@ data class KugouTrackMeta(
     val isCloudTrack: Boolean = false,
     val cloudAudioId: Long? = null,
     val cloudName: String? = null,
-    val cloudKvId: Long? = null
+    val cloudKvId: Long? = null,
+    val climaxStartMs: Long? = null,
+    val climaxEndMs: Long? = null
 )
 
 // 跨平台统一音质档位枚举，串联网易音质码、酷狗音质码与 UI 徽标/排序
@@ -151,7 +153,8 @@ data class UnifiedTrack(
     val playable: Boolean = true,
     val kugouMeta: KugouTrackMeta? = null,
     val qqSongId: Long? = null,
-    val localUri: String? = null
+    val localUri: String? = null,
+    val translatedName: String? = null
 ) {
     val platform: MusicPlatform
         get() = id.platform

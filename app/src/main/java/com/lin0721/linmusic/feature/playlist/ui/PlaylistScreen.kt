@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.feature.playlist.ui
 
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.comment.presentation.commentViewerId
 import com.lin0721.linmusic.core.platform.PlatformMessages
 import com.lin0721.linmusic.core.platform.usesPlatformRepository
@@ -141,6 +142,7 @@ fun PlaylistScreen(
     val playMode by viewModel.playerManager.playMode.collectAsStateWithLifecycle()
     val playContext by viewModel.playerManager.playContext.collectAsStateWithLifecycle()
     val likedSongIds by viewModel.likedSongIds.collectAsStateWithLifecycle()
+    val albumWorks by viewModel.albumWorks.collectAsStateWithLifecycle()
     val unplayableIds by viewModel.unplayableIds.collectAsStateWithLifecycle()
     val externalTracks by viewModel.externalTracks.collectAsStateWithLifecycle()
     val unifiedTracks by viewModel.unifiedTracks.collectAsStateWithLifecycle()
@@ -227,6 +229,12 @@ fun PlaylistScreen(
     var showCommentFloor by remember { mutableStateOf(false) }
     val composerState by viewModel.composerState.collectAsStateWithLifecycle()
     val floorState by viewModel.floorState.collectAsStateWithLifecycle()
+    val commentTargetVersion by viewModel.commentTargetVersion.collectAsStateWithLifecycle()
+    LaunchedEffect(floorState is CommentFloorState.Idle, showCommentFloor) {
+        if (viewModel.floorState.value is CommentFloorState.Idle) {
+            showCommentFloor = false
+        }
+    }
     var showMoreMenuSheet by remember { mutableStateOf(false) }
     var artistPickerEntries by remember { mutableStateOf<List<ArtistPickerEntry>>(emptyList()) }
     var showImportTargetSheet by remember { mutableStateOf(false) }
@@ -362,8 +370,8 @@ fun PlaylistScreen(
                 val canComment = !state.isReadOnlyKugou && (isExternalRepo || (state.playlist.id > 0L && !isPluginCollectionId(state.playlist.id)))
                 val canShare = state.shareRawId(isAlbum) != null
                 val isShuffleActive = playMode == PlayMode.SHUFFLE
-                // 当前播放队列的来源是否就是这个歌单（playContext 存的是歌单名）
-                val isThisPlaylistContext = playContext == state.playlist.name
+                // 当前播放队列的来源是否就是这个歌单（playContext 存的是来源名）
+                val isThisPlaylistContext = playContext == state.playSourceName(S)
                 val isCurrentlyPlayingThis = isThisPlaylistContext && isPlaying
 
                 // 进入/退出重排模式复用 MelodiaNavHost 的整屏切换动效（滑入+淡入/滑出+淡出），
@@ -587,7 +595,8 @@ fun PlaylistScreen(
                                             coverUrl = item.al.picUrl,
                                             qualitySongId = item.id.takeIf { it > 0L },
                                             maxBrLevel = item.privilege?.maxBrLevel,
-                                            privilegeSt = item.privilege?.st
+                                            privilegeSt = item.privilege?.st,
+                                            translatedName = item.translatedName
                                         ),
                                         isCurrent = currentTrack?.mediaId == item.id.toString(),
                                         isPlaying = isPlaying,
@@ -696,6 +705,10 @@ fun PlaylistScreen(
                         onAddToPlayNext = { track ->
                             viewModel.addTrackToPlayNext(track)
                         },
+                        isAlbum = isAlbum,
+                        albumWorks = if (isAlbum) albumWorks else emptyList(),
+                        onPlayWork = viewModel::playWork,
+                        onAddWorkToPlayNext = viewModel::addWorkToPlayNext,
                         onPlayAll = {
                             if (isThisPlaylistContext) {
                                 // 已经是当前播放队列，播放键只做暂停/继续切换
@@ -802,7 +815,18 @@ fun PlaylistScreen(
                             unifiedTracks[track.id]?.let(SongShareLink::from)
                                 ?: externalTracks[track.id]?.let(SongShareLink::from)
                                 ?: track.id.takeIf { it > 0L && !isExternalRepo && it !in externalPlatforms }?.let(SongShareLink::netease)
-                        }
+                        },
+                        resolveCommentRequest = { track ->
+                            SongCommentRequests.fromTrack(
+                                track = track,
+                                unified = unifiedTracks[track.id],
+                                external = externalTracks[track.id]
+                            )
+                        },
+                        rank = state.rank,
+                        onSelectRankPeriod = viewModel::selectRankPeriod,
+                        onSelectRankFilter = viewModel::selectRankFilter,
+                        onRetryRankSwitch = viewModel::retryRankSwitch
                     )
                 }
                 }
@@ -866,6 +890,7 @@ fun PlaylistScreen(
                     commentsState = commentsState,
                     currentUserId = currentCommentUserId,
                     composerState = composerState,
+                    targetVersion = commentTargetVersion,
                     onBack = { showCommentsSheet = false },
                     onSortChange = viewModel::changeCommentSort,
                     onLikeComment = viewModel::likeComment,
@@ -913,7 +938,7 @@ fun PlaylistScreen(
                     onRequireLogin = requireCommentLogin,
                     onDeleteClick = { comment -> viewModel.deleteCommentItem(comment) },
                     onLikeClick = { comment -> viewModel.likeComment(comment) },
-                    onRetry = { (floorState as? CommentFloorState.Success)?.ownerComment?.let(viewModel::openCommentFloor) },
+                    onRetry = { if (showCommentFloor) viewModel.retryCommentFloor() },
                     onUserClick = onNavigateToProfile,
                     isLikeClickable = commentSuccess?.canLike ?: true
                 )
@@ -1223,7 +1248,7 @@ fun PlaylistScreen(
                                 }
                             )
                         }
-                        if (!isPluginCollectionId(playlist.id)) {
+                        if (isExternalRepo || !isPluginCollectionId(playlist.id)) {
                             add(
                                 PlaylistMenuItem(
                                     icon = MelodiaIcons.Download,

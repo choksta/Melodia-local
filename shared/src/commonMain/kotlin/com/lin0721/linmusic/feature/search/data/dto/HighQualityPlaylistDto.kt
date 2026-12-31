@@ -38,10 +38,21 @@ data class HighQualityPlaylistResponse(
 }
 
 @Serializable
+data class HotPlaylistCategoryRequest(
+    val cat: String = "全部",
+    val order: String = "hot",
+    val limit: Int = 30,
+    val offset: Int = 0,
+    val total: Boolean = true
+)
+
+@Serializable
 data class HighQualityPlaylist(
     val id: Long = 0,
     val name: String = "",
     val coverImgUrl: String = "",
     val tags: List<String> = emptyList(),
-    val playCount: Long = 0
+    val playCount: Long = 0,
+    val description: String = "",
+    val copywriter: String = ""
 )

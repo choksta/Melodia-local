@@ -25,6 +25,9 @@ import com.lin0721.linmusic.core.plugin.PlayerLayoutView
 import com.lin0721.linmusic.core.plugin.layoutShape
 import com.lin0721.linmusic.desktop.ui.player.PlayerBarParts
 import com.lin0721.linmusic.desktop.ui.player.rememberPlaybackParts
+import com.lin0721.linmusic.desktop.ui.track.LocalShowSongTranslation
+import com.lin0721.linmusic.feature.playlist.domain.playingTranslation
+import com.lin0721.linmusic.feature.playlist.domain.resolveTrackWork
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -122,6 +125,10 @@ fun NowPlayingPanel(
     val currentLyricIndex by playerViewModel.currentLyricIndex.collectAsState()
     val isPlaying by controller.isPlaying.collectAsState()
     val podcast by playerViewModel.podcastState.collectAsState()
+    val currentWork by playerViewModel.currentTrackWork.collectAsState()
+    val activeWork = resolveTrackWork(currentWork, track.songId)
+    val showSongTranslation = LocalShowSongTranslation.current
+    val displayTranslation = playingTranslation(detailState.songDetail, track.songId, activeWork).takeIf { showSongTranslation }
 
     val navigator = LocalDesktopNavigator.current
     val scope = rememberCoroutineScope()
@@ -191,6 +198,26 @@ fun NowPlayingPanel(
                     maxLines = 2,
                     modifier = Modifier.padding(top = 16.dp)
                 )
+                if (displayTranslation != null) {
+                    Text(
+                        displayTranslation,
+                        color = DesktopColors.TextGray,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                if (activeWork != null) {
+                    Text(
+                        activeWork.workName,
+                        color = DesktopColors.TextGray,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
                 NowPlayingArtists(track, playerViewModel, 14.sp)
             }
             if (!podcast.isPodcast) {
@@ -351,7 +378,30 @@ private fun PluginNowPlayingTree(
             )
             LayoutNodeType.ARTIST -> Box(modifier) { NowPlayingArtists(track, playerViewModel, (14 * scale).sp) }
             LayoutNodeType.SONG_INFO -> Column(modifier) {
+                val currentWork by playerViewModel.currentTrackWork.collectAsState()
+                val activeWork = resolveTrackWork(currentWork, track.songId)
+                val detailState by playerViewModel.songDetailState.collectAsState()
+                val showSongTranslation = LocalShowSongTranslation.current
+                val displayTranslation = playingTranslation(detailState.songDetail, track.songId, activeWork).takeIf { showSongTranslation }
                 NowPlayingSongTitle(track, playerViewModel, fontSize = (22 * scale).sp, fontWeight = FontWeight.Bold, maxLines = node.maxLines)
+                if (displayTranslation != null) {
+                    Text(
+                        displayTranslation,
+                        color = DesktopColors.TextGray,
+                        fontSize = (13 * scale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (activeWork != null) {
+                    Text(
+                        activeWork.workName,
+                        color = DesktopColors.TextGray,
+                        fontSize = (13 * scale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 NowPlayingArtists(track, playerViewModel, (14 * scale).sp)
             }
             else -> parts.Component(node, modifier)
@@ -530,6 +580,7 @@ private fun PanelTitle(track: NowPlaying, controller: PlaybackController, player
 @Composable
 private fun PersonalFmPanelTitle(playerViewModel: PlayerViewModel, modifier: Modifier) {
     val personalFmMode by playerViewModel.personalFmMode.collectAsState()
+    val personalFmModes by playerViewModel.personalFmModes.collectAsState()
     var modeMenuOpen by remember { mutableStateOf(false) }
 
     Row(
@@ -546,19 +597,22 @@ private fun PersonalFmPanelTitle(playerViewModel: PlayerViewModel, modifier: Mod
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
         )
-        Box {
-            PersonalFmModePill(
-                mode = personalFmMode,
-                onClick = { modeMenuOpen = true }
-            )
-            PersonalFmModePopup(
-                expanded = modeMenuOpen,
-                onDismiss = { modeMenuOpen = false },
-                currentMode = personalFmMode,
-                onSelectMode = { mode ->
-                    if (mode != personalFmMode) playerViewModel.switchPersonalFmMode(mode)
-                }
-            )
+        if (personalFmModes.isNotEmpty()) {
+            Box {
+                PersonalFmModePill(
+                    mode = personalFmMode,
+                    onClick = { modeMenuOpen = true }
+                )
+                PersonalFmModePopup(
+                    expanded = modeMenuOpen,
+                    onDismiss = { modeMenuOpen = false },
+                    modes = personalFmModes,
+                    currentMode = personalFmMode,
+                    onSelectMode = { mode ->
+                        if (mode != personalFmMode) playerViewModel.switchPersonalFmMode(mode)
+                    }
+                )
+            }
         }
     }
 }

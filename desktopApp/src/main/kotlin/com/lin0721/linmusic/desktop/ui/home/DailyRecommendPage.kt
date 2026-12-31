@@ -80,6 +80,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.player.PlayMode
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.network.toUserMessage
 import com.lin0721.linmusic.core.player.PlaybackController
@@ -243,9 +244,15 @@ private fun DailyRecommendReadyContent(
 
     val successState = activeContentState as? DailyRecommendSourceState.Success
     val allItems = successState?.items.orEmpty()
+    val mode by controller.playMode.collectAsState()
+    val context by controller.playContext.collectAsState()
+    val playing by controller.playWhenReady.collectAsState()
+    val shuffle = mode == PlayMode.SHUFFLE
     val allTracks = remember(allItems) { allItems.map { it.song.toTrack() } }
     val itemById = remember(allItems) { allItems.associateBy { it.song.id } }
     val indexById = remember(allItems) { allItems.mapIndexed { idx, item -> item.song.id to idx }.toMap() }
+    val inCurrentQueue = context != null && context == state.playbackContext &&
+        nowPlaying?.songId?.let(indexById::containsKey) == true
     val displayedTracks = remember(allTracks, query, order) {
         sortTracks(filterTracks(allTracks, query), order, emptyMap())
     }
@@ -323,8 +330,16 @@ private fun DailyRecommendReadyContent(
                             if (!selectionActive) selectedIds = emptySet()
                         }
                     },
-                    onPlay = viewModel::play,
-                    onShuffle = viewModel::shuffle,
+                    isPlaying = inCurrentQueue && playing,
+                    shuffle = shuffle,
+                    onPlay = {
+                        when {
+                            inCurrentQueue -> controller.togglePlayPause()
+                            shuffle -> viewModel.shuffle()
+                            else -> viewModel.play()
+                        }
+                    },
+                    onShuffle = controller::toggleShuffle,
                     onAddAllToQueue = viewModel::addAllToQueue,
                     onPlayAllNext = viewModel::playAllNext,
                     onOpenHistory = { showHistoryDialog = true },
@@ -872,6 +887,8 @@ private fun DailyRecommendActionRow(
     query: String,
     onQueryChange: (String) -> Unit,
     onEnterSelection: () -> Unit,
+    isPlaying: Boolean,
+    shuffle: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onAddAllToQueue: () -> Unit,
@@ -891,15 +908,15 @@ private fun DailyRecommendActionRow(
             PlayCircleButton(
                 size = 48.dp,
                 iconSize = 22.dp,
-                isPlaying = false,
+                isPlaying = isPlaying,
                 onClick = { if (canPlay) onPlay() }
             )
         }
         ActionIcon(
             icon = MelodiaIcons.Shuffle,
-            description = S.home.dailyShufflePlayDesc,
-            tint = if (canPlay) DesktopColors.TextGray else DesktopColors.TextDisabled,
-            onClick = { if (canPlay) onShuffle() }
+            description = if (shuffle) S.desktop.shuffleOnToast else S.desktop.shuffleOffToast,
+            tint = if (shuffle) DesktopColors.Accent else DesktopColors.TextGray,
+            onClick = onShuffle
         )
         Box {
             ActionIcon(
@@ -1318,7 +1335,8 @@ private fun DailySong.toTrack(): Track = Track(
     al = al,
     fee = fee,
     privilege = privilege,
-    dt = dt
+    dt = dt,
+    tns = tns
 )
 
 private fun Track.toQueueItem(): QueueItem = QueueItem(

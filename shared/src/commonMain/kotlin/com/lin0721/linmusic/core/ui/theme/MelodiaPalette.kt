@@ -5,6 +5,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import com.lin0721.linmusic.core.source.MusicPlatform
 
 // 双端共用的界面语义色。层级：画布 windowBackground → 面板 pane → 面板内卡片 cardSurface → 浮层 popupSurface；
 // surface / surfaceLight 是控件底，fieldOnCanvas 是直接放在画布上的输入框与圆形按钮底。
@@ -225,14 +226,23 @@ object ThemeAccents {
     fun normalizeId(accentId: String, isDark: Boolean): String =
         if (isDark) accentId else legacyLightIds[accentId] ?: accentId
 
-    // dynamicColor 为平台提供的系统动态色，不支持时传 null
-    fun resolve(accentId: String, customHex: String?, isDark: Boolean, dynamicColor: Color? = null): Color {
-        val presets = presets(isDark)
-        val fallback = presets.first().color
-        return when (val id = normalizeId(accentId, isDark)) {
-            CUSTOM_ID -> customHex?.let(::parseRgbHex) ?: fallback
-            DYNAMIC_ID -> dynamicColor ?: fallback
-            else -> presets.firstOrNull { it.id == id }?.color ?: fallback
+    fun defaultColor(platform: MusicPlatform, isDark: Boolean): Color =
+        PlatformAccentColors.of(platform, isDark)?.accent ?: presets(isDark).first().color
+
+    // 用户自选的主色，未选或无法识别时返回 null；dynamicColor 为平台提供的系统动态色，不支持时传 null
+    fun pickedColor(accentId: String, customHex: String?, isDark: Boolean, dynamicColor: Color? = null): Color? =
+        when (val id = normalizeId(accentId, isDark)) {
+            DEFAULT_ID -> null
+            CUSTOM_ID -> customHex?.let(::parseRgbHex)
+            DYNAMIC_ID -> dynamicColor
+            else -> presets(isDark).firstOrNull { it.id == id }?.color
         }
-    }
+
+    fun resolve(
+        accentId: String,
+        customHex: String?,
+        isDark: Boolean,
+        dynamicColor: Color? = null,
+        platform: MusicPlatform = MusicPlatform.NETEASE
+    ): Color = pickedColor(accentId, customHex, isDark, dynamicColor) ?: defaultColor(platform, isDark)
 }

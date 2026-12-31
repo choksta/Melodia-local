@@ -58,6 +58,9 @@ fun LazyListScope.artistMusicTab(
         searching && songSearch.errorMessage != null -> item(key = "search_error") {
             CenteredStatus { StatusText(songSearch.errorMessage.orEmpty()) }
         }
+        !searching && songs.isEmpty() && loadingMore -> item(key = "songs_loading") {
+            CenteredStatus { CircularProgressIndicator(color = MaterialTheme.colorScheme.primary) }
+        }
         displaySongs.isEmpty() -> if (searching || loadMoreError == null) item(key = "empty_songs") {
             CenteredStatus { StatusText(if (searching) S.artist.emptySearchResult else S.artist.emptySongs) }
         }
@@ -75,7 +78,8 @@ fun LazyListScope.artistMusicTab(
                         isVip = track.fee == 1,
                         qualitySongId = track.id.takeIf { it > 0L },
                         maxBrLevel = track.privilege?.maxBrLevel,
-                        privilegeSt = track.privilege?.st
+                        privilegeSt = track.privilege?.st,
+                        translatedName = track.translatedName
                     ),
                     isActive = isActive,
                     isPlaying = isPlaying,

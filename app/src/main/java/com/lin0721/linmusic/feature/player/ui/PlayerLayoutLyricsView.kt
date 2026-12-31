@@ -41,7 +41,8 @@ data class LyricsDisplaySettings(
     val lineSpacing: Int,
     val secondarySpacing: Int,
     val karaokeAdvanced: Boolean,
-    val springScroll: Boolean = false
+    val springScroll: Boolean = false,
+    val playNearTop: Boolean = false
 )
 
 @Composable
@@ -52,6 +53,7 @@ fun rememberLyricsDisplaySettings(): LyricsDisplaySettings {
     val secondaryMode by preferences.fullScreenLyricSecondaryMode.collectAsStateWithLifecycle(initialValue = "translation")
     val karaokeAdvanced by preferences.fullScreenKaraokeAdvancedEffect.collectAsStateWithLifecycle(initialValue = true)
     val springScroll by preferences.fullScreenLyricSpringScroll.collectAsStateWithLifecycle(initialValue = false)
+    val playNearTop by preferences.fullScreenLyricPlayNearTop.collectAsStateWithLifecycle(initialValue = false)
     val lineSpacing by preferences.fullScreenLyricLineSpacing.collectAsStateWithLifecycle(initialValue = 24)
     val secondarySpacing by preferences.fullScreenLyricSecondarySpacing.collectAsStateWithLifecycle(initialValue = 6)
     return LyricsDisplaySettings(
@@ -61,7 +63,8 @@ fun rememberLyricsDisplaySettings(): LyricsDisplaySettings {
         lineSpacing = lineSpacing,
         secondarySpacing = secondarySpacing,
         karaokeAdvanced = karaokeAdvanced,
-        springScroll = springScroll
+        springScroll = springScroll,
+        playNearTop = playNearTop
     )
 }
 
@@ -84,6 +87,9 @@ fun EmbeddedLyricsView(
     var viewportPx by remember { mutableFloatStateOf(0f) }
     var isUserScrolling by remember { mutableStateOf(false) }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(settings.playNearTop) {
+        isUserScrolling = false
+    }
     LaunchedEffect(isDragged, isPlaying) {
         if (isDragged) {
             isUserScrolling = true
@@ -131,6 +137,7 @@ fun EmbeddedLyricsView(
         secondarySpacing = settings.secondarySpacing,
         advancedKaraokeEffect = settings.karaokeAdvanced,
         springScrollEnabled = settings.springScroll,
+        playNearTop = settings.playNearTop,
         isPlaying = isPlaying,
         onSeek = { timeMs ->
             isUserScrolling = false

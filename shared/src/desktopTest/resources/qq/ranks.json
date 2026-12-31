@@ -1,0 +1,343 @@
+{
+  "code": 0,
+  "data": {
+    "group": [
+      {
+        "groupId": 0,
+        "groupName": "巅峰榜",
+        "toplist": [
+          {
+            "topId": 62,
+            "title": "飙升榜",
+            "titleDetail": "飙升榜 第361天",
+            "listenNum": 18633712,
+            "totalNum": 100,
+            "updateTips": "每日更新",
+            "updateTime": "2026-12-27",
+            "intro": "1. 榜单定义：QQ音乐站内播放热度飙升最快的前100首歌曲。<br>2. 更新频率：每日更新。 <br>3. 排序依据：根据歌曲在QQ音乐移动端登陆用户中产生的完整播放日环比增长率进行排序。",
+            "frontPicUrl": "http://y.gtimg.cn/music/photo_new/T003R300x300M000000UHmtt3vrZiQ.jpg",
+            "headPicUrl": "http://y.gtimg.cn/music/photo_new/T003R500x500M000000arjEY4YXwoS.jpg",
+            "musichallPicUrl": "https://y.gtimg.cn/music/photo_new/T002R300x300M000004cbkZ94Dt0hS_1.jpg",
+            "song": [
+              {
+                "rank": 1,
+                "rankType": 6,
+                "rankValue": "167%",
+                "songId": 758084173,
+                "title": "Edge of the Knife",
+                "singerName": "周深"
+              },
+              {
+                "rank": 2,
+                "rankType": 6,
+                "rankValue": "126%",
+                "songId": 758657250,
+                "title": "失心 (Heartbreak)",
+                "singerName": "张真源"
+              },
+              {
+                "rank": 3,
+                "rankType": 6,
+                "rankValue": "96%",
+                "songId": 759574661,
+                "title": "慢性病 (Live)",
+                "singerName": "周深/薛之谦"
+              }
+            ]
+          },
+          {
+            "topId": 26,
+            "title": "热歌榜",
+            "titleDetail": "热歌榜 第361天",
+            "listenNum": 19200000,
+            "totalNum": 300,
+            "updateTips": "每日更新",
+            "updateTime": "2026-12-27",
+            "intro": "1.榜单定义：QQ音乐站内播放热度前300首歌曲。<br>2.更新频率：每日更新。<br>3.排序依据：按照歌曲在QQ音乐移动端登录用户中产生的完整播放，下载数，收藏数综合热度进行排名。",
+            "frontPicUrl": "http://y.gtimg.cn/music/photo_new/T003R300x300M0000009J6z53razCu.jpg",
+            "headPicUrl": "http://y.gtimg.cn/music/photo_new/T003R500x500M000001T7nze1hIRXE.jpg",
+            "musichallPicUrl": "https://y.gtimg.cn/music/photo_new/T002R300x300M000004cbkZ94Dt0hS_1.jpg",
+            "song": [
+              {
+                "rank": 1,
+                "rankType": 4,
+                "rankValue": "0",
+                "songId": 758084173,
+                "title": "Edge of the Knife",
+                "singerName": "周深"
+              },
+              {
+                "rank": 2,
+                "rankType": 4,
+                "rankValue": "0",
+                "songId": 758657250,
+                "title": "失心 (Heartbreak)",
+                "singerName": "张真源"
+              },
+              {
+                "rank": 3,
+                "rankType": 4,
+                "rankValue": "0",
+                "songId": 759574661,
+                "title": "慢性病 (Live)",
+                "singerName": "周深/薛之谦"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "groupId": 1,
+        "groupName": "地区榜",
+        "toplist": [
+          {
+            "topId": 5,
+            "title": "内地榜",
+            "titleDetail": "内地榜 第52周",
+            "listenNum": 1409345,
+            "totalNum": 100,
+            "updateTips": "每周更新",
+            "updateTime": "2026-12-24",
+            "intro": "QQ音乐每周播放热度最高的内地歌曲TOP100，发行期为90天内。",
+            "frontPicUrl": "http://y.gtimg.cn/music/photo_new/T003R300x300M0000029UCbK4SnBlj.jpg",
+            "headPicUrl": "http://y.gtimg.cn/music/photo_new/T003R500x500M0000029pvJG0pp017.jpg",
+            "musichallPicUrl": "https://y.gtimg.cn/music/photo_new/T002R300x300M000004cbkZ94Dt0hS_1.jpg",
+            "song": [
+              {
+                "rank": 1,
+                "rankType": 4,
+                "rankValue": "0",
+                "songId": 758084168,
+                "title": "Enough",
+                "singerName": "周深"
+              },
+              {
+                "rank": 2,
+                "rankType": 2,
+                "rankValue": "1",
+                "songId": 756292102,
+                "title": "尘埃",
+                "singerName": "王菲"
+              },
+              {
+                "rank": 3,
+                "rankType": 4,
+                "rankValue": "0",
+                "songId": 758212253,
+                "title": "农民与土地",
+                "singerName": "薛之谦"
+              }
+            ]
+          },
+          {
+            "topId": 59,
+            "title": "香港地区榜",
+            "titleDetail": "香港地区榜 第52周",
+            "listenNum": 916685,
+            "totalNum": 100,
+            "updateTips": "每周更新",
+            "updateTime": "2026-12-24",
+            "intro": "QQ音乐每周播放热度最高的中国香港地区歌曲TOP100，发行期为180天内。",
+            "frontPicUrl": "http://y.gtimg.cn/music/photo_new/T003R300x300M000001imw231bwejE.jpg",
+            "headPicUrl": "http://y.gtimg.cn/music/photo_new/T003R500x500M000003SqT5m0ngK68.jpg",
+            "musichallPicUrl": "https://y.gtimg.cn/music/photo_new/T002R300x300M000001pXvy74Z5Ka2_2.jpg",
+            "song": [
+              {
+                "rank": 1,
+                "rankType": 3,
+                "rankValue": "0",
+                "songId": 755429827,
+                "title": "白日梦醒",
+                "singerName": "陈小春"
+              },
+              {
+                "rank": 2,
+                "rankType": 3,
+                "rankValue": "0",
+                "songId": 745950730,
+                "title": "心动一半",
+                "singerName": "Gareth.T"
+              },
+              {
+                "rank": 3,
+                "rankType": 1,
+                "rankValue": "10",
+                "songId": 735708780,
+                "title": "好想好想",
+                "singerName": "古巨基"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "groupId": 2,
+        "groupName": "特色榜",
+        "toplist": [
+          {
+            "topId": 58,
+            "title": "说唱榜",
+            "titleDetail": "说唱榜 第52周",
+            "listenNum": 1972830,
+            "totalNum": 50,
+            "updateTips": "每周更新",
+            "updateTime": "2026-12-24",
+            "intro": "QQ音乐每周播放热度最高的中文说唱歌曲TOP 50，发行期180天内。",
+            "frontPicUrl": "http://y.gtimg.cn/music/photo_new/T003R300x300M000000ODYs440Q4Wg.jpg",
+            "headPicUrl": "http://y.gtimg.cn/music/photo_new/T003R500x500M0000049PExb4T3Luf.jpg",
+            "musichallPicUrl": "https://y.gtimg.cn/music/photo_new/T002R300x300M000000TFXPO1bLY2u_1.jpg",
+            "song": [
+              {
+                "rank": 1,
+                "rankType": 1,
+                "rankValue": "1",
+                "songId": 706257656,
+                "title": "周旋",
+                "singerName": "王以太/艾热AIR"
+              },
+              {
+                "rank": 2,
+                "rankType": 1,
+                "rankValue": "2",
+                "songId": 693891289,
+                "title": "Keep Real",
+                "singerName": "白敬亭/Melo/邓典果DDG"
+              },
+              {
+                "rank": 3,
+                "rankType": 3,
+                "rankValue": "0",
+                "songId": 749641183,
+                "title": "10000小时",
+                "singerName": "TizzyT"
+              }
+            ]
+          },
+          {
+            "topId": 57,
+            "title": "电音榜",
+            "titleDetail": "电音榜 第52周",
+            "listenNum": 1403255,
+            "totalNum": 50,
+            "updateTips": "每周更新",
+            "updateTime": "2026-12-24",
+            "intro": "QQ音乐播放热度最高的电音歌曲TOP50，每周更新。",
+            "frontPicUrl": "http://y.gtimg.cn/music/photo_new/T003R300x300M000001W1E2Q3ZGaUR.jpg",
+            "headPicUrl": "http://y.gtimg.cn/music/photo_new/T003R500x500M000001FkxlV00hNQp.jpg",
+            "musichallPicUrl": "https://y.gtimg.cn/music/photo_new/T002R300x300M0000026EGot2vlsbH_1.jpg",
+            "song": [
+              {
+                "rank": 1,
+                "rankType": 4,
+                "rankValue": "0",
+                "songId": 750945969,
+                "title": "Gouyza!(FUNK)",
+                "singerName": "VodKe"
+              },
+              {
+                "rank": 2,
+                "rankType": 3,
+                "rankValue": "0",
+                "songId": 719094554,
+                "title": "FALA SÉRIO",
+                "singerName": "GOLD999/Vico8"
+              },
+              {
+                "rank": 3,
+                "rankType": 2,
+                "rankValue": "2",
+                "songId": 754433435,
+                "title": "My Only Vice [From GTAVI: Original Score]",
+                "singerName": "Justice/The Weeknd/Grand Theft Auto VI"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "groupId": 3,
+        "groupName": "全球榜",
+        "toplist": [
+          {
+            "topId": 108,
+            "title": "美国公告牌榜",
+            "titleDetail": "美国公告牌榜 第51周",
+            "listenNum": 1950000,
+            "totalNum": 97,
+            "updateTips": "每周更新",
+            "updateTime": "2026-12-23",
+            "intro": "Billboard 公告牌Hot 100榜单集结了当下在美国最流行的全风格歌曲，以周为单位计算，根据流媒体播放量，电台播放影响力及线上单曲订购等数据综合而成，经过数十年的改善，如今Billboard榜单已成为音乐界最著名的榜单。",
+            "frontPicUrl": "http://y.gtimg.cn/music/photo_new/T003R300x300M000000aedNA3Rykrz.jpg",
+            "headPicUrl": "http://y.gtimg.cn/music/photo_new/T003R500x500M000002UhVcB2IWgH7.jpg",
+            "musichallPicUrl": "https://y.gtimg.cn/music/photo_new/T002R300x300M000003dTCt83IFvnA_3.jpg",
+            "song": [
+              {
+                "rank": 1,
+                "rankType": 0,
+                "rankValue": "",
+                "songId": 1630706,
+                "title": "All I Want For Christmas Is You",
+                "singerName": "Mariah Carey"
+              },
+              {
+                "rank": 2,
+                "rankType": 0,
+                "rankValue": "",
+                "songId": 213389136,
+                "title": "Jingle Bell Rock (Single Version)",
+                "singerName": "Bobby Helms"
+              },
+              {
+                "rank": 3,
+                "rankType": 0,
+                "rankValue": "",
+                "songId": 1920400,
+                "title": "Last Christmas (Single Version)",
+                "singerName": "Wham!"
+              }
+            ]
+          },
+          {
+            "topId": 129,
+            "title": "韩国Melon榜",
+            "titleDetail": "韩国Melon榜 第51周",
+            "listenNum": 1919130,
+            "totalNum": 98,
+            "updateTips": "每周更新",
+            "updateTime": "2026-12-21",
+            "intro": "韩国Melon周榜，每周一更新。",
+            "frontPicUrl": "http://y.gtimg.cn/music/photo_new/T003R300x300M000002TpHHT3jCGnQ.jpg",
+            "headPicUrl": "http://y.gtimg.cn/music/photo_new/T003R500x500M000001To25u0JxkGe.jpg",
+            "musichallPicUrl": "https://y.gtimg.cn/music/photo_new/T002R300x300M000001OhKDT2DZCB7_1.jpg",
+            "song": [
+              {
+                "rank": 1,
+                "rankType": 0,
+                "rankValue": "",
+                "songId": 725446940,
+                "title": "The Adult I Dreamed Of",
+                "singerName": "머무르"
+              },
+              {
+                "rank": 2,
+                "rankType": 0,
+                "rankValue": "",
+                "songId": 101795183,
+                "title": "연애의 조건(LOVE OPTIONS) (恋爱的条件)",
+                "singerName": "BESTie (베스티)"
+              },
+              {
+                "rank": 3,
+                "rankType": 0,
+                "rankValue": "",
+                "songId": 736279949,
+                "title": "You're Under Arrest",
+                "singerName": "ILLIT (아일릿)"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

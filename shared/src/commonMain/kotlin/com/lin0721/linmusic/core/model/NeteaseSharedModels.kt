@@ -53,8 +53,16 @@ data class Track(
     val sq: SongFileInfo? = null,
     val h: SongFileInfo? = null,
     val m: SongFileInfo? = null,
-    val l: SongFileInfo? = null
-)
+    val l: SongFileInfo? = null,
+    // 网易云下发的歌名译名，部分接口为 null 或缺失
+    val tns: List<String> = emptyList()
+) {
+    val translatedName: String?
+        get() {
+            val first = tns.firstOrNull { it.isNotBlank() }?.trim() ?: return null
+            return if (first.equals(name.trim(), ignoreCase = true)) null else first
+        }
+}
 
 @Serializable
 data class SongFileInfo(
@@ -122,6 +130,8 @@ data class PlaylistDetail(
     val trackIds: List<PlaylistTrackId> = emptyList(),
     // 仅专辑详情填充：专辑署名歌手
     val artists: List<Artist> = emptyList(),
+    // 仅专辑详情填充：发行时间戳（毫秒），0 为未知
+    val albumPublishTime: Long = 0,
     // 歌单可见性：0 公开，10 隐私；专辑无此字段
     val privacy: Int = 0
 )
@@ -189,7 +199,9 @@ data class CommentItem(
     val commentKey: String = "",
     val parentCommentKey: String = "",
     // 仅 QQ 评论下发，用于判断能否删除
-    val isSelf: Boolean = false
+    val isSelf: Boolean = false,
+    // 网易云 AI 评论的标注文案，普通评论为空
+    val aiCommentLabel: String? = null
 )
 
 @Serializable

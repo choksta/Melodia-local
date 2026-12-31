@@ -124,7 +124,7 @@ fun PersonalFmModePill(
     ) {
         PersonalFmModeOrb(mode = mode, size = 18.dp)
         Text(
-            text = S.player.core.fmModeChipLabel(mode.displayName),
+            text = S.player.core.fmModeChipLabel(S.home.fmModeName(mode)),
             color = DesktopColors.TextPrimary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -145,10 +145,12 @@ fun PersonalFmModePill(
 fun PersonalFmModePopup(
     expanded: Boolean,
     onDismiss: () -> Unit,
+    modes: List<PersonalFmMode>,
     currentMode: PersonalFmMode,
     onSelectMode: (PersonalFmMode) -> Unit,
     offset: DpOffset = DpOffset(0.dp, 6.dp)
 ) {
+    if (modes.isEmpty()) return
     DesktopMenu(
         expanded = expanded,
         onDismiss = onDismiss,
@@ -158,6 +160,7 @@ fun PersonalFmModePopup(
         contentPadding = PopupPadding
     ) {
         PersonalFmModeGrid(
+            modes = modes,
             currentMode = currentMode,
             onSelectMode = { mode ->
                 onDismiss()
@@ -167,18 +170,21 @@ fun PersonalFmModePopup(
     }
 }
 
-// 3列×2行极光渐变模式卡片网格，供独立弹层与二级菜单共用
+// 极光渐变模式卡片网格，供独立弹层与二级菜单共用
 @Composable
 fun PersonalFmModeGrid(
+    modes: List<PersonalFmMode>,
     currentMode: PersonalFmMode,
     onSelectMode: (PersonalFmMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (modes.isEmpty()) return
+    val columns = if (modes.size <= 2) modes.size else 3
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(GridGap)
     ) {
-        PersonalFmMode.entries.chunked(3).forEach { rowModes ->
+        modes.chunked(columns).forEach { rowModes ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GridGap)
@@ -295,7 +301,7 @@ private fun PersonalFmModeAuroraCard(
                 }
             }
             Text(
-                text = mode.displayName,
+                text = S.home.fmModeName(mode),
                 color = Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,

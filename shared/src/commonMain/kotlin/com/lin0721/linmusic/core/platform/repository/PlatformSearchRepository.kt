@@ -92,7 +92,18 @@ data class UnifiedHotSearch(
     val keyword: String,
     val score: Int = 0,
     val description: String = "",
-    val iconUrl: String? = null
+    val iconUrl: String? = null,
+    val coverUrl: String? = null
+)
+
+data class UnifiedHotSearchBoard(
+    val name: String,
+    val items: List<UnifiedHotSearch>
+)
+
+data class UnifiedHotSearchBoards(
+    val boards: List<UnifiedHotSearchBoard>,
+    val updatedAt: Long = 0L
 )
 
 sealed interface UnifiedSearchSuggestion {
@@ -141,6 +152,14 @@ interface PlatformSearchRepository {
     ): Flow<Result<UnifiedSearchPageResult>>
 
     fun getHotSearches(platform: MusicPlatform): Flow<Result<List<UnifiedHotSearch>>>
+
+    fun getHotSearchBoards(platform: MusicPlatform): Flow<Result<UnifiedHotSearchBoards>> =
+        getHotSearches(platform).map { result ->
+            result.map { list ->
+                val boards = if (list.isEmpty()) emptyList() else listOf(UnifiedHotSearchBoard(name = "", items = list))
+                UnifiedHotSearchBoards(boards = boards)
+            }
+        }
 
     fun getSuggestions(platform: MusicPlatform, keyword: String): Flow<Result<List<UnifiedSearchSuggestion>>>
 
@@ -378,24 +397,37 @@ class KugouPlatformSearchRepository(
         )
     }
 
-    override fun getHotSearches(platform: MusicPlatform): Flow<Result<List<UnifiedHotSearch>>> = flow {
+    override fun getHotSearchBoards(platform: MusicPlatform): Flow<Result<UnifiedHotSearchBoards>> = flow {
         if (!isEnabled()) {
             emit(Result.failure(IllegalStateException("酷狗音乐平台已关闭")))
             return@flow
         }
-        val res = searchService.getHotSearches().map { list ->
-            list.mapIndexed { index, item ->
-                UnifiedHotSearch(
-                    platform = MusicPlatform.KUGOU,
-                    keyword = item.keyword,
-                    score = (list.size - index).coerceAtLeast(0),
-                    description = item.reason,
-                    iconUrl = item.iconUrl
-                )
-            }
+        val res = searchService.getHotSearchBoards().map { data ->
+            UnifiedHotSearchBoards(
+                boards = data.boards.map { board ->
+                    UnifiedHotSearchBoard(
+                        name = board.name,
+                        items = board.items.map { item ->
+                            UnifiedHotSearch(
+                                platform = MusicPlatform.KUGOU,
+                                keyword = item.keyword,
+                                score = 0,
+                                description = item.reason,
+                                iconUrl = item.iconUrl
+                            )
+                        }
+                    )
+                },
+                updatedAt = data.updatedAt
+            )
         }
         emit(res)
     }
+
+    override fun getHotSearches(platform: MusicPlatform): Flow<Result<List<UnifiedHotSearch>>> =
+        getHotSearchBoards(platform).map { result ->
+            result.map { it.boards.firstOrNull()?.items.orEmpty() }
+        }
 
     override fun getSuggestions(platform: MusicPlatform, keyword: String): Flow<Result<List<UnifiedSearchSuggestion>>> = flow {
         if (!isEnabled()) {
@@ -486,6 +518,9 @@ class PlatformSearchRouter(
 
     override fun getHotSearches(platform: MusicPlatform): Flow<Result<List<UnifiedHotSearch>>> =
         route(platform) { it.getHotSearches(platform) }
+
+    override fun getHotSearchBoards(platform: MusicPlatform): Flow<Result<UnifiedHotSearchBoards>> =
+        route(platform) { it.getHotSearchBoards(platform) }
 
     override fun getSuggestions(platform: MusicPlatform, keyword: String): Flow<Result<List<UnifiedSearchSuggestion>>> =
         route(platform) { it.getSuggestions(platform, keyword) }

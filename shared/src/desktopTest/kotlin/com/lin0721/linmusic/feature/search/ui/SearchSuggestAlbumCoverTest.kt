@@ -64,7 +64,6 @@ import com.lin0721.linmusic.feature.search.data.dto.SuggestArtist
 import com.lin0721.linmusic.feature.search.data.dto.VoiceSearchRequest
 import com.lin0721.linmusic.feature.search.data.dto.VoiceSearchResponse
 import com.lin0721.linmusic.feature.search.domain.HotSearch
-import com.lin0721.linmusic.feature.search.domain.PlaylistCategoryPage
 import com.lin0721.linmusic.feature.search.domain.PlaylistTag
 import com.lin0721.linmusic.feature.search.domain.SearchPageResult
 import com.lin0721.linmusic.feature.search.domain.SearchSuggestion
@@ -242,6 +241,7 @@ class SearchSuggestAlbumCoverTest {
             override suspend fun searchVoices(body: VoiceSearchRequest): VoiceSearchResponse = error("unused")
             override suspend fun getHighQualityTags(body: EmptyBody): HighQualityTagsResponse = error("unused")
             override suspend fun getHighQualityPlaylists(body: HighQualityPlaylistRequest): HighQualityPlaylistResponse = error("unused")
+            override suspend fun getHotPlaylistsByCategory(body: com.lin0721.linmusic.feature.search.data.dto.HotPlaylistCategoryRequest): HighQualityPlaylistResponse = error("unused")
             override suspend fun getSearchSuggest(body: SearchSuggestRequest) = SearchSuggestResponse(200, null)
             override suspend fun getSearchSuggestMobile(body: SearchSuggestMobileRequest) = SearchSuggestMobileResponse(200, null)
             override suspend fun searchLyrics(body: LyricSearchRequest): LyricSearchResponse = error("unused")
@@ -398,8 +398,6 @@ private class AlbumCoverStubSearchRepository(
     override fun getPlaylistTags(): Flow<Result<List<PlaylistTag>>> = flowOf(Result.success(emptyList()))
     override fun getSuggestions(keyword: String): Flow<Result<List<SearchSuggestion>>> =
         flowOf(Result.success(suggestionsProvider(keyword)))
-    override fun getPlaylistsByCategory(category: String, cursor: Long, limit: Int): Flow<Result<PlaylistCategoryPage>> =
-        flowOf(Result.failure(UnsupportedOperationException()))
 }
 
 private class AlbumCoverStubPlatformSearchRepo : PlatformSearchRepository {

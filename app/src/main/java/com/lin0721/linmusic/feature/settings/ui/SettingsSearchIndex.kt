@@ -48,7 +48,15 @@ object SettingsSearchIndex {
     private fun subMenuOf(entry: SettingsSearchEntryText): SettingsSubMenu? =
         runCatching { SettingsSubMenu.valueOf(entry.subMenuKey) }.getOrNull()
 
-    private fun isEntrySupported(id: String): Boolean = when (id) {
+    private val tabletPlayerEntryIds = setOf(
+        "appearance_player_mode",
+        "appearance_player_style",
+        "appearance_side_position",
+        "appearance_side_pinned"
+    )
+
+    private fun isEntrySupported(id: String, supportsTabletPlayer: Boolean): Boolean = when (id) {
+        in tabletPlayerEntryIds -> supportsTabletPlayer
         "appearance_predictive_back" -> Build.VERSION.SDK_INT >= 34
         "lyrics_flyme_status_bar" -> FlymeStatusBarLyric.isSupported
         else -> true
@@ -57,10 +65,11 @@ object SettingsSearchIndex {
     fun search(
         query: String,
         localMode: Boolean = false,
-        strings: SettingsStrings = AppI18n.current.settings
+        strings: SettingsStrings = AppI18n.current.settings,
+        supportsTabletPlayer: Boolean = true
     ): SettingsSearchResult {
         val entriesById = strings.searchEntries.mapNotNull { entryText ->
-            if (!isEntrySupported(entryText.id)) return@mapNotNull null
+            if (!isEntrySupported(entryText.id, supportsTabletPlayer)) return@mapNotNull null
             val subMenu = subMenuOf(entryText) ?: return@mapNotNull null
             val section = subMenu.text(strings).sectionTitles.getOrNull(entryText.sectionIndex) ?: return@mapNotNull null
             SettingsSearchEntry(

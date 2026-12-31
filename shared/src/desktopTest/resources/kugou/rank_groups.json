@@ -1,0 +1,158 @@
+{
+  "status": 1,
+  "errcode": 0,
+  "data": {
+    "info": [
+      {
+        "rankid": 8888,
+        "rank_cid": 244719,
+        "rankname": "TOP500",
+        "imgurl": "http://imge.kugou.com/mcommon/{size}/20241219/20241219164209670219.png",
+        "album_img_9": "http://imge.kugou.com/stdmusic/{size}/20261224/20261224111759308805.jpg",
+        "img_cover": "http://imge.kugou.com/mcommon/{size}/20241219/20241219164226731176.png",
+        "img_9": "http://imge.kugou.com/mcommon/{size}/20241219/20241219164221229666.png",
+        "intro": "数据来源：全曲库歌曲\r\n排序方式：按照歌曲产生的完整播放，收藏和分享数据综合进行排名\r\n更新频率：每天",
+        "update_frequency": "每天",
+        "play_times": 10260520,
+        "classify": 1,
+        "songinfo": [
+          {
+            "songname": "张太保 - 借漫天的雪",
+            "name": "借漫天的雪",
+            "author": "张太保"
+          },
+          {
+            "songname": "金志文 - 小熊 (依然依然)",
+            "name": "小熊 (依然依然)",
+            "author": "金志文"
+          },
+          {
+            "songname": "陈小春 - 白日梦醒",
+            "name": "白日梦醒",
+            "author": "陈小春"
+          }
+        ]
+      },
+      {
+        "rankid": 31310,
+        "rank_cid": 241248,
+        "rankname": "欧美榜",
+        "imgurl": "http://imge.kugou.com/mcommon/{size}/20241211/20241211192454699571.jpg",
+        "album_img_9": "http://imge.kugou.com/stdmusic/{size}/20261104/20261104171653227343.jpg",
+        "img_cover": "",
+        "img_9": "http://imge.kugou.com/mcommon/{size}/20241211/20241211192501998650.jpg",
+        "intro": "数据来源：30天内发行的欧美新歌\r\n排序方式：酷狗音乐的喜爱用户数和发行时间等综合评分排序取前100名\r\n更新频率：每周一至周五",
+        "update_frequency": "工作日",
+        "play_times": 46481,
+        "classify": 2,
+        "songinfo": [
+          {
+            "songname": "XG - DEPENDS",
+            "name": "DEPENDS",
+            "author": "XG"
+          },
+          {
+            "songname": "DEAMN - What Are You Doing",
+            "name": "What Are You Doing",
+            "author": "DEAMN"
+          },
+          {
+            "songname": "J. Cole - Javari (Explicit)",
+            "name": "Javari (Explicit)",
+            "author": "J. Cole"
+          }
+        ]
+      },
+      {
+        "rankid": 49225,
+        "rank_cid": 244867,
+        "rankname": "80后热歌榜",
+        "imgurl": "http://imge.kugou.com/mcommon/{size}/20241211/20241211185822886829.jpg",
+        "album_img_9": "http://imge.kugou.com/stdmusic/{size}/20261225/20261225142840292840.jpg",
+        "img_cover": "",
+        "img_9": "http://imge.kugou.com/mcommon/{size}/20241211/20241211185830898787.jpg",
+        "intro": "排序方式：按年龄段的喜爱热度高低排序\r\n更新频率：每天",
+        "update_frequency": "每天",
+        "play_times": 106501,
+        "classify": 3,
+        "songinfo": [
+          {
+            "songname": "刘宇宁 - 放开你的假温柔 (Live)",
+            "name": "放开你的假温柔 (Live)",
+            "author": "刘宇宁"
+          },
+          {
+            "songname": "人间客 - 大雪落满天",
+            "name": "大雪落满天",
+            "author": "人间客"
+          },
+          {
+            "songname": "刘宇宁 - 归期雨抄 (Live)",
+            "name": "归期雨抄 (Live)",
+            "author": "刘宇宁"
+          }
+        ]
+      },
+      {
+        "rankid": 4681,
+        "rank_cid": 237951,
+        "rankname": "美国BillBoard榜",
+        "imgurl": "http://imge.kugou.com/mcommon/{size}/20241129/20241129191451959672.jpg",
+        "album_img_9": "http://imge.kugou.com/stdmusic/{size}/20250417/20250417180131304980.jpg",
+        "img_cover": "",
+        "img_9": "http://imge.kugou.com/mcommon/{size}/20241129/20241129191455181782.jpg",
+        "intro": "数据来源：美国Billboard Top100\r\n排序方式：根据歌曲在美国的实体销量、电台播放量、流媒体下载量等指标进行排序\r\n更新频率：每周三",
+        "update_frequency": "周三",
+        "play_times": 13754,
+        "classify": 4,
+        "songinfo": [
+          {
+            "songname": "Mariah Carey - All I Want For Christmas Is You (Original Version)",
+            "name": "All I Want For Christmas Is You (Original Version)",
+            "author": "Mariah Carey"
+          },
+          {
+            "songname": "Bobby Helms - Jingle Bell Rock",
+            "name": "Jingle Bell Rock",
+            "author": "Bobby Helms"
+          },
+          {
+            "songname": "Wham! - Last Christmas",
+            "name": "Last Christmas",
+            "author": "Wham!"
+          }
+        ]
+      },
+      {
+        "rankid": 85897,
+        "rank_cid": 240725,
+        "rankname": "国潮音乐榜",
+        "imgurl": "http://imge.kugou.com/mcommon/{size}/20241120/20241120202644296668.jpg",
+        "album_img_9": "http://imge.kugou.com/stdmusic/{size}/20260328/20260328134050311250.jpg",
+        "img_cover": "http://imge.kugou.com/mcommon/{size}/20241120/20241120202704171523.jpg",
+        "img_9": "http://imge.kugou.com/mcommon/{size}/20241120/20241120202652582516.jpg",
+        "intro": "酷狗音乐结合平台特色，通过播放、传播、互动等维度，结合歌曲自身播放热度等综合评估推出的全新音乐榜单",
+        "update_frequency": "周五凌晨更新周榜",
+        "play_times": 14952,
+        "classify": 5,
+        "songinfo": [
+          {
+            "songname": "刀郎、奚晓天 - 大江南",
+            "name": "大江南",
+            "author": "刀郎、奚晓天"
+          },
+          {
+            "songname": "刀郎、徐子尧、张旖旎、奚晓天 - 鸿雁于飞",
+            "name": "鸿雁于飞",
+            "author": "刀郎、徐子尧、张旖旎、奚晓天"
+          },
+          {
+            "songname": "云朵 - 月半满",
+            "name": "月半满",
+            "author": "云朵"
+          }
+        ]
+      }
+    ]
+  }
+}

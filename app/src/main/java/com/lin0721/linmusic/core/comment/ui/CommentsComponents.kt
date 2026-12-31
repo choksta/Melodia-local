@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.core.comment.ui
 
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -15,13 +16,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import com.lin0721.linmusic.core.comment.CommentBlockStore
 import com.lin0721.linmusic.core.comment.data.CommentSortType
+import com.lin0721.linmusic.core.comment.visible
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.model.CommentUser
+import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.ui.components.shimmerBackground
+import com.lin0721.linmusic.core.ui.icons.PersonRemove
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.PillRadius
 import androidx.compose.ui.Alignment
@@ -51,6 +58,8 @@ import com.lin0721.linmusic.core.ui.icons.Share
 import com.lin0721.linmusic.core.ui.icons.Comment
 import com.lin0721.linmusic.core.ui.icons.Reply
 import com.lin0721.linmusic.core.ui.icons.ThumbUp
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 
 @Composable
 fun CommentsPreviewCard(
@@ -60,6 +69,7 @@ fun CommentsPreviewCard(
     onRetry: () -> Unit
 ) {
     val c = S.social.comment
+    val blockStore = koinInject<SettingsPreferences>().commentBlockStore
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -103,7 +113,7 @@ fun CommentsPreviewCard(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            when (commentsState) {
+            when (val commentsState = blockStore.visible(commentsState)) {
                 is CommentsState.Loading -> {
                     Box(
                         modifier = Modifier
@@ -257,6 +267,7 @@ fun CommentRowItem(
     onUserClick: (Long) -> Unit = {},
     onReplyClick: () -> Unit = {},
     onExpandFloorClick: () -> Unit = {},
+    onBlockClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null
 ) {
     val userClickModifier = if (comment.user.platform == MusicPlatform.NETEASE && comment.user.userId > 0L) {
@@ -430,6 +441,16 @@ fun CommentRowItem(
                                     context.startActivity(android.content.Intent.createChooser(intent, c.shareCommentChooserTitle))
                                 }
                             )
+                            if (onBlockClick != null) {
+                                CommentActionMenuItem(
+                                    icon = MelodiaIcons.PersonRemove,
+                                    label = c.actionBlock,
+                                    onClick = {
+                                        showActionMenu = false
+                                        onBlockClick()
+                                    }
+                                )
+                            }
                             if (onDeleteClick != null) {
                                 CommentActionMenuItem(
                                     icon = MelodiaIcons.Delete,
@@ -455,6 +476,30 @@ fun CommentRowItem(
                     modifier = Modifier.pressable(MelodiaPress.Pill, onClick = onExpandFloorClick)
                 )
             }
+        }
+    }
+}
+
+// 屏蔽评论用户并提示结果
+@Composable
+internal fun rememberBlockCommenter(store: CommentBlockStore): (CommentUser) -> Unit {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val c = S.social.comment
+    return { user ->
+        scope.launch {
+            val message = if (store.block(user)) c.blockedToast else c.blockFailedToast
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+// 整页评论都被屏蔽时停止自动翻页，由用户点击继续
+@Composable
+internal fun BlockedPageHint(onLoadMore: () -> Unit) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        MelodiaTextButton(onClick = onLoadMore) {
+            Text(S.social.comment.blockedPageHint, color = MelodiaColors.TextSecondary, fontSize = 13.sp)
         }
     }
 }

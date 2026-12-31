@@ -9,6 +9,8 @@ import com.lin0721.linmusic.core.preferences.FullPlayerCardSetting
 import com.lin0721.linmusic.core.preferences.PlayerButtonLayout
 import com.lin0721.linmusic.core.preferences.PlayerButtonLayoutConfig
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
+import com.lin0721.linmusic.core.preferences.TabletLandscapeStyle
+import com.lin0721.linmusic.core.preferences.TabletPortraitStyle
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.kugou.KugouArtistLink
@@ -48,19 +50,28 @@ import com.lin0721.linmusic.core.ui.components.CollectPromptEvent
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectItem
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectState
 import com.lin0721.linmusic.feature.playlist.domain.SongCollectDelegate
+import com.lin0721.linmusic.feature.playlist.domain.TrackWorkInfo
+import com.lin0721.linmusic.feature.podcast.domain.PodcastProgram
 import com.lin0721.linmusic.feature.podcast.domain.PodcastProgressEntry
+import com.lin0721.linmusic.feature.podcast.domain.playPodcastPrograms
 import com.lin0721.linmusic.feature.podcast.ui.PodcastPlayerController
 import com.lin0721.linmusic.feature.podcast.ui.PodcastPlayerState
+import com.lin0721.linmusic.feature.podcast.ui.PodcastRadioContentState
 import com.lin0721.linmusic.core.player.data.PlaybackRepository
 import com.lin0721.linmusic.feature.player.data.PlayerRepository
 import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
+import com.lin0721.linmusic.feature.player.domain.CurrentTrackWorkSource
 import com.lin0721.linmusic.feature.player.domain.SongWikiData
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -192,7 +203,8 @@ class PlayerViewModel(
     private val artistAvatarResolver: ArtistAvatarResolver? = null,
     private val platformEnablement: PlatformEnablement = PlatformEnablement(settingsPreferences),
     private val platformArtistRouter: PlatformArtistRouter? = null,
-    private val qqPlaybackService: QqPlaybackService? = null
+    private val qqPlaybackService: QqPlaybackService? = null,
+    trackWorkSource: CurrentTrackWorkSource? = null
 ) : ViewModel() {
 
     // 当前正在播放曲目所属的音质设置平台（非三大平台统一归到网易云）
@@ -229,11 +241,35 @@ class PlayerViewModel(
     // 判断当前是否连接 WiFi
     fun isWifiConnected(): Boolean = networkStateProvider.isWifiConnected()
 
-    val personalFmMode: StateFlow<PersonalFmMode> = settingsPreferences.personalFmMode.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = PersonalFmMode.DEFAULT
-    )
+    // 不在放私人 FM 时为 null
+    private val currentFmPlatform: Flow<MusicPlatform?> = combine(
+        playerManager.playContext,
+        playerManager.currentQueueItem
+    ) { context, item ->
+        if (context == PlaybackController.CONTEXT_PERSONAL_FM) {
+            item?.effectivePlatform ?: MusicPlatform.NETEASE
+        } else {
+            null
+        }
+    }.distinctUntilChanged()
+
+    // 可选模式跟随正在放的平台，不支持选模式的平台为空
+    val personalFmModes: StateFlow<List<PersonalFmMode>> = currentFmPlatform
+        .map { platform -> platform?.let(PersonalFmMode::modesOf).orEmpty() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val personalFmMode: StateFlow<PersonalFmMode> = currentFmPlatform
+        .flatMapLatest { platform -> settingsPreferences.personalFmModeOf(platform ?: MusicPlatform.NETEASE) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = PersonalFmMode.DEFAULT
+        )
 
     // 根据网络状态与当前歌曲平台动态组合活动播放音质 Flow
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -343,6 +379,21 @@ class PlayerViewModel(
         initialValue = PlayerButtonLayout.DEFAULT
     )
 
+    // 平板横竖屏样式：初值为空，等配置落地后再渲染，避免首帧闪一下默认样式
+    val tabletLandscapeStyle: StateFlow<TabletLandscapeStyle?> =
+        settingsPreferences.tabletLandscapeStyle.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null
+        )
+
+    val tabletPortraitStyle: StateFlow<TabletPortraitStyle?> =
+        settingsPreferences.tabletPortraitStyle.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null
+        )
+
     // 播放页小歌词显隐
     val showMiniLyric: StateFlow<Boolean> = settingsPreferences.showMiniLyric.stateIn(
         scope = viewModelScope,
@@ -353,6 +404,19 @@ class PlayerViewModel(
     fun toggleMiniLyric(show: Boolean) {
         viewModelScope.launch {
             settingsPreferences.saveShowMiniLyric(show)
+        }
+    }
+
+    // 播放页首屏撑满
+    val fillPlayerFirstScreen: StateFlow<Boolean> = settingsPreferences.fillPlayerFirstScreen.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false
+    )
+
+    fun toggleFillPlayerFirstScreen(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsPreferences.saveFillPlayerFirstScreen(enabled)
         }
     }
 
@@ -494,6 +558,8 @@ class PlayerViewModel(
     private val _songDetailState = MutableStateFlow(PlayerSongDetailState())
     val songDetailState: StateFlow<PlayerSongDetailState> = _songDetailState.asStateFlow()
 
+    val currentTrackWork: StateFlow<TrackWorkInfo?> = trackWorkSource?.current ?: MutableStateFlow(null)
+
     private val commentsController = CommentsSectionController(
         scope = viewModelScope,
         repository = commentRepository,
@@ -504,6 +570,7 @@ class PlayerViewModel(
     val commentsState: StateFlow<CommentsState> = commentsController.commentsState
     val composerState: StateFlow<com.lin0721.linmusic.core.comment.domain.CommentComposerState> = commentsController.composerState
     val floorState: StateFlow<com.lin0721.linmusic.core.comment.domain.CommentFloorState> = commentsController.floorState
+    val commentTargetVersion: StateFlow<Int> = commentsController.targetVersion
 
     val userProfile = userPreferences.userProfile.stateIn(
         scope = viewModelScope,
@@ -526,12 +593,28 @@ class PlayerViewModel(
 
     // 播客节目的电台订阅状态；非播客播放时 isPodcast 为假
     val podcastState: StateFlow<PodcastPlayerState> = podcastPlayer.state
+    val podcastRadioContent: StateFlow<PodcastRadioContentState> = podcastPlayer.radioContent
     val podcastProgress: StateFlow<Map<Long, PodcastProgressEntry>> = podcastPlayer.progressMap
 
     fun toggleSubscribe() = podcastPlayer.toggleSubscribe { _toastEvent.emit(it) }
 
+    fun loadPodcastRadioContent(radioId: Long, songId: Long) = podcastPlayer.loadRadioContent(radioId, songId)
+
+    fun playPodcastProgram(program: PodcastProgram) {
+        val programs = podcastPlayer.radioContent.value.programs
+        val index = programs.indexOfFirst { it.songId == program.songId }
+        if (index < 0) return
+        playerManager.playPodcastPrograms(
+            programs = programs,
+            index = index,
+            progress = podcastPlayer.progressMap.value,
+            reverseQueue = true
+        )
+    }
+
     private var currentSongId: Long = -1L
     private var currentQueueAlbumName: String = ""
+    private var artistRelatedJob: Job? = null
 
     init {
         loadLikedSongIds()
@@ -790,7 +873,17 @@ class PlayerViewModel(
                 .map { it?.songId ?: -1L }
                 .distinctUntilChanged()
                 .collectLatest { songId ->
-                    if (songId != -1L && songId != currentSongId) {
+                    // 聚焦艺人的请求独立于歌曲详情协程，切歌（包含停止）时一并取消。
+                    cancelArtistRelatedJob()
+                    if (songId == -1L) {
+                        if (currentSongId != -1L) {
+                            currentSongId = -1L
+                            currentQueueAlbumName = ""
+                            clearState()
+                        }
+                        return@collectLatest
+                    }
+                    if (songId != currentSongId) {
                         currentSongId = songId
                         val currentItem = playerManager.currentQueueItem.value?.takeIf { it.songId == songId }
                             ?: playerManager.queue.value.firstOrNull { it.songId == songId }
@@ -891,6 +984,7 @@ class PlayerViewModel(
     ) {
         _songDetailState.value = PlayerSongDetailState(
             songId = songId,
+            isMiniLyricLoading = songId != -1L,
             isLiked = isLiked,
             isLocalOnly = isLocalOnly,
             isExternal = isExternal,
@@ -993,23 +1087,28 @@ class PlayerViewModel(
                             selectedArtistIndex = 0
                         )
                     }
+                    // 初始选择和手动选择共享同一个请求，避免先前的艺人覆盖新选择。
+                    val firstId = validArtists.first().id
+                    replaceArtistRelatedJob {
+                        launch { loadArtistAlbums(firstId) }
+                        launch { loadSimilarArtists(firstId) }
+                    }
                     coroutineScope {
                         // 并发异步加载全部艺人的卡片详情与关注状态
                         validArtists.forEach { ar ->
                             launch { loadSingleArtistCard(ar.id) }
                         }
-                        // 优先加载首位聚焦艺人的更多专辑与类似推荐
-                        val firstId = validArtists.first().id
-                        launch { loadArtistAlbums(firstId) }
-                        launch { loadSimilarArtists(firstId) }
                     }
                 } else {
+                    cancelArtistRelatedJob()
                     _songDetailState.update {
                         it.copy(
                             artists = emptyList(),
                             selectedArtistIndex = 0,
                             artistAlbums = emptyList(),
-                            similarArtists = emptyList()
+                            similarArtists = emptyList(),
+                            isArtistAlbumsLoading = false,
+                            isSimilarArtistsLoading = false
                         )
                     }
                 }
@@ -1124,11 +1223,13 @@ class PlayerViewModel(
                 isArtistAlbumsLoading = true
             )
         }
+        replaceArtistRelatedJob {
+            loadKugouArtistAlbums(service, links.artists.first().id)
+        }
         coroutineScope {
             links.artists.forEachIndexed { index, artistLink ->
                 launch { loadKugouSingleArtistCard(service, index, artistLink, item.artist) }
             }
-            launch { loadKugouArtistAlbums(service, links.artists.first().id) }
         }
     }
 
@@ -1139,6 +1240,7 @@ class PlayerViewModel(
         fallbackArtistName: String
     ) {
         val dto = service.getArtistDetail(artistLink.id).getOrNull()
+        currentCoroutineContext().ensureActive()
         val numericId = artistLink.id.toLongOrNull() ?: 0L
         _songDetailState.update { state ->
             val updated = state.artists.mapIndexed { idx, card ->
@@ -1187,6 +1289,7 @@ class PlayerViewModel(
                 )
             }
             .orEmpty()
+        currentCoroutineContext().ensureActive()
         _songDetailState.update {
             it.copy(artistAlbums = albums, isArtistAlbumsLoading = false)
         }
@@ -1331,10 +1434,19 @@ class PlayerViewModel(
     }
     fun deleteCommentItem(comment: CommentItem) = commentsController.deleteComment(comment)
     fun openCommentFloor(comment: CommentItem) = commentsController.openFloor(comment)
+    fun retryCommentFloor() = commentsController.retryFloor()
     fun loadMoreCommentFloor() = commentsController.loadMoreFloor()
     fun closeCommentFloor() = commentsController.closeFloor()
 
-    private var artistRelatedJob: Job? = null
+    private fun cancelArtistRelatedJob() {
+        artistRelatedJob?.cancel()
+        artistRelatedJob = null
+    }
+
+    private fun replaceArtistRelatedJob(block: suspend CoroutineScope.() -> Unit) {
+        cancelArtistRelatedJob()
+        artistRelatedJob = viewModelScope.launch(block = block)
+    }
 
     // 切换聚焦选中的艺人，按当前曲目平台分流刷新专辑与相似艺人
     fun selectArtist(index: Int) {
@@ -1345,15 +1457,14 @@ class PlayerViewModel(
         if (state.artistEntityIds.isNotEmpty()) return
         val targetArtist = state.artists[index]
         val isKugou = state.isKugou || playerManager.currentQueueItem.value?.effectivePlatform == MusicPlatform.KUGOU
-        artistRelatedJob?.cancel()
-        artistRelatedJob = viewModelScope.launch {
+        replaceArtistRelatedJob {
             if (isKugou) {
                 _songDetailState.update { it.copy(similarArtists = emptyList(), isSimilarArtistsLoading = false) }
-                val service = kugouArtistService ?: return@launch
+                val service = kugouArtistService ?: return@replaceArtistRelatedJob
                 val singerId = targetArtist.rawArtistId.takeIf { it.isNotBlank() }
                     ?: state.kugouLinks?.artists?.getOrNull(index)?.id
                     ?: targetArtist.artistId.takeIf { it > 0L }?.toString()
-                    ?: return@launch
+                    ?: return@replaceArtistRelatedJob
                 launch { loadKugouArtistAlbums(service, singerId) }
                 if (targetArtist.artistDetail == null && !targetArtist.isLoading) {
                     launch {
@@ -1599,7 +1710,8 @@ class PlayerViewModel(
                     _toastEvent.emit(PlatformMessages.loginPlatformFirstHomeToast(targetPlatform))
                     return@launch
                 }
-                val targetMode = mode ?: settingsPreferences.personalFmMode.first()
+                val targetMode = mode?.takeIf { it.platform == targetPlatform }
+                    ?: settingsPreferences.personalFmModeOf(targetPlatform).first()
                 platformDiscoverRouter.getPersonalFmSongs(targetPlatform, targetMode).first().fold(
                     onSuccess = { tracks ->
                         val items = tracks.map(QueueItem::fromUnified)
@@ -1655,7 +1767,9 @@ class PlayerViewModel(
 
     fun switchPersonalFmMode(mode: PersonalFmMode) {
         viewModelScope.launch {
-            val targetPlatform = resolveEffectiveBrowsePlatform()
+            val isFmActive = playerManager.playContext.value == PlaybackController.CONTEXT_PERSONAL_FM
+            // 正在放 FM 时按模式所属平台切，浏览平台可能已经换了
+            val targetPlatform = if (isFmActive) mode.platform else resolveEffectiveBrowsePlatform()
             if (targetPlatform.usesPlatformRepository) {
                 if (userPreferences.activeAccountOf(targetPlatform).first() == null) {
                     _toastEvent.emit(PlatformMessages.loginPlatformFirstHomeToast(targetPlatform))
@@ -1665,7 +1779,7 @@ class PlayerViewModel(
                 _toastEvent.emit(AppI18n.current.home.toastLoginAccountFirst)
                 return@launch
             }
-            if (playerManager.playContext.value == PlaybackController.CONTEXT_PERSONAL_FM) {
+            if (isFmActive) {
                 playerManager.switchPersonalFmMode(mode)
             } else {
                 startPersonalFm(mode)

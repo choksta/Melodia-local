@@ -1,13 +1,14 @@
 package com.lin0721.linmusic.core.player.decrypt
 
 import android.content.Context
-import android.os.Build
 import com.lin0721.linmusic.core.component.ENCRYPTED_AUDIO_COMPONENT_ID
 import com.lin0721.linmusic.core.component.ENCRYPTED_AUDIO_REQUIREMENT
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.player.component.NativeComponentCatalogInfo
 import com.lin0721.linmusic.core.player.component.NativeComponentInstaller
 import com.lin0721.linmusic.core.player.component.NativeComponentState
+import com.lin0721.linmusic.core.player.component.nativeComponentRoot
+import com.lin0721.linmusic.core.player.component.processSupportedAbis
 import com.lin0721.linmusic.core.plugin.DEFAULT_PLUGIN_CATALOG_URL
 import com.lin0721.linmusic.core.plugin.PluginHostInfo
 import com.lin0721.linmusic.core.source.SourceHttpClient
@@ -37,7 +38,7 @@ class DecryptComponentManager(
     componentDir: File = defaultComponentDir(context),
     catalogUrl: String = DEFAULT_PLUGIN_CATALOG_URL,
     httpClient: OkHttpClient = defaultHttpClient(),
-    supportedAbisProvider: () -> List<String> = { Build.SUPPORTED_ABIS.toList() },
+    supportedAbisProvider: () -> List<String> = ::processSupportedAbis,
     appVersionProvider: () -> String? = { PluginHostInfo.appVersion },
     private val libraryLoader: (String) -> Boolean = NativeDecryptBridge::loadLibrary,
     private val loadErrorProvider: () -> String? = { NativeDecryptBridge.loadError },
@@ -45,7 +46,7 @@ class DecryptComponentManager(
 ) {
     companion object {
         fun defaultComponentDir(context: Context): File =
-            File(context.filesDir, "components/$ENCRYPTED_AUDIO_COMPONENT_ID")
+            File(nativeComponentRoot(context), ENCRYPTED_AUDIO_COMPONENT_ID)
 
         private fun defaultHttpClient(): OkHttpClient =
             SourceHttpClient.client.newBuilder()

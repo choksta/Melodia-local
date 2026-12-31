@@ -37,7 +37,6 @@ import com.lin0721.linmusic.feature.playlist.domain.SongCollectDelegate
 import com.lin0721.linmusic.feature.search.data.SearchHistoryPreferences
 import com.lin0721.linmusic.feature.search.data.SearchRepository
 import com.lin0721.linmusic.feature.search.domain.HotSearch
-import com.lin0721.linmusic.feature.search.domain.PlaylistCategoryPage
 import com.lin0721.linmusic.feature.search.domain.PlaylistTag
 import com.lin0721.linmusic.feature.search.domain.SearchPageResult
 import com.lin0721.linmusic.feature.search.domain.SearchResultItem
@@ -191,8 +190,6 @@ class PlatformHomeAndSearchTest {
             override fun getDefaultSearchKeyword() = flowOf(Result.success(""))
             override fun getHotSearches() = flowOf(Result.success(emptyList<HotSearch>()))
             override fun getPlaylistTags() = flowOf(Result.success(emptyList<PlaylistTag>()))
-            override fun getPlaylistsByCategory(category: String, cursor: Long, limit: Int) =
-                flowOf(Result.success(PlaylistCategoryPage(emptyList(), false, 0L, 0)))
             override fun search(keyword: String, type: SearchType, offset: Int, limit: Int) =
                 flowOf(Result.success(SearchPageResult(emptyList(), 0, false, 0)))
             override fun getSuggestions(keyword: String) =

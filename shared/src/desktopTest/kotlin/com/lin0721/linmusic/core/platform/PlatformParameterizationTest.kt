@@ -132,10 +132,6 @@ class PlatformParameterizationTest {
         assertEquals(MusicPlatform.KUGOU, PlatformSpecialIds.recentPlaylistPlatformOf("kugou_recent"))
         assertNull(PlatformSpecialIds.recentPlaylistPlatformOf("qq_recent"))
 
-        assertEquals("QQ 音乐排行榜", PlatformMessages.toplistsShelfTitle(MusicPlatform.QQ))
-        assertEquals("酷狗排行榜", PlatformMessages.toplistsShelfTitle(MusicPlatform.KUGOU))
-        assertEquals("QQ 音乐发现", PlatformMessages.discoverSourceName(MusicPlatform.QQ))
-        assertEquals("酷狗发现", PlatformMessages.discoverSourceName(MusicPlatform.KUGOU))
         assertEquals("QQ 音乐每日精选推荐", PlatformMessages.dailyDescription(MusicPlatform.QQ))
         assertEquals("酷狗每日精选推荐", PlatformMessages.dailyDescription(MusicPlatform.KUGOU))
         assertEquals("QQ 音乐排行榜", PlatformMessages.rankDefaultName(MusicPlatform.QQ))
@@ -281,12 +277,12 @@ class PlatformParameterizationTest {
         val kugouState = PlatformHomeState(
             platform = MusicPlatform.KUGOU,
             accountKey = "kugou:1",
-            discoverTracks = listOf(kugouTrack)
+            dailySongs = listOf(com.lin0721.linmusic.core.platform.repository.UnifiedDailySong(kugouTrack))
         )
         val qqState = PlatformHomeState(
             platform = MusicPlatform.QQ,
             accountKey = "qq:2",
-            discoverTracks = listOf(qqTrack)
+            dailySongs = listOf(com.lin0721.linmusic.core.platform.repository.UnifiedDailySong(qqTrack))
         )
         val data = HomeFeedData(
             browsePlatform = MusicPlatform.KUGOU,
@@ -296,9 +292,9 @@ class PlatformParameterizationTest {
             )
         )
 
-        assertEquals(listOf("酷狗曲目"), data.platformState()?.discoverTracks?.map { it.name })
-        assertEquals(listOf("酷狗曲目"), data.platformState(MusicPlatform.KUGOU)?.discoverTracks?.map { it.name })
-        assertEquals(listOf("QQ曲目"), data.platformState(MusicPlatform.QQ)?.discoverTracks?.map { it.name })
+        assertEquals(listOf("酷狗曲目"), data.platformState()?.dailySongs?.map { it.track.name })
+        assertEquals(listOf("酷狗曲目"), data.platformState(MusicPlatform.KUGOU)?.dailySongs?.map { it.track.name })
+        assertEquals(listOf("QQ曲目"), data.platformState(MusicPlatform.QQ)?.dailySongs?.map { it.track.name })
         assertNull(data.platformState(MusicPlatform.NETEASE))
     }
 

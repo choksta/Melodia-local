@@ -18,7 +18,6 @@ import com.lin0721.linmusic.core.preferences.PreferencesStores
 import com.lin0721.linmusic.desktop.data.download.DesktopDownloadPreferences
 import com.lin0721.linmusic.feature.search.data.SearchRepository
 import com.lin0721.linmusic.feature.search.domain.HotSearch
-import com.lin0721.linmusic.feature.search.domain.PlaylistCategoryPage
 import com.lin0721.linmusic.feature.search.domain.PlaylistTag
 import com.lin0721.linmusic.feature.search.domain.SearchPageResult
 import com.lin0721.linmusic.feature.search.domain.SearchResultItem
@@ -68,7 +67,6 @@ class LocalLibraryRepositoryTest {
         override fun getHotSearches(): Flow<Result<List<HotSearch>>> = emptyFlow()
         override fun getPlaylistTags(): Flow<Result<List<PlaylistTag>>> = emptyFlow()
         override fun getSuggestions(keyword: String): Flow<Result<List<SearchSuggestion>>> = emptyFlow()
-        override fun getPlaylistsByCategory(category: String, cursor: Long, limit: Int): Flow<Result<PlaylistCategoryPage>> = emptyFlow()
     }
 
     private object Online : OnlineStateProvider {

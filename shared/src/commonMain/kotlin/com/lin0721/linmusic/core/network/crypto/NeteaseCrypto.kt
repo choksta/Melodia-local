@@ -26,6 +26,7 @@ object NeteaseCrypto {
 
     private const val LINUX_API_KEY = "rpaWUfe92PZ4WjM9"
     private const val EAPI_KEY = "e82ckenh8dichen8"
+    private const val ALBUM_CACHE_KEY_SECRET = ")(13daqP@ssw0rd~"
 
     // WeApi 加密 (Web, 小程序)
     fun weapi(text: String): Map<String, String> {
@@ -65,6 +66,15 @@ object NeteaseCrypto {
         return mapOf(
             "params" to aesEncryptHex(data, EAPI_KEY, mode = "AES/ECB/PKCS5Padding").uppercase()
         )
+    }
+
+    // 专辑 v3 详情接口所需的 cache_key 参数
+    fun albumCacheKey(albumId: Long): String {
+        val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
+        val keySpec = SecretKeySpec(ALBUM_CACHE_KEY_SECRET.toByteArray(Charsets.UTF_8), "AES")
+        cipher.init(Cipher.ENCRYPT_MODE, keySpec)
+        val encrypted = cipher.doFinal("id=$albumId".toByteArray(Charsets.UTF_8))
+        return Base64.getEncoder().encodeToString(encrypted)
     }
 
     // AES 加密 (Base64)

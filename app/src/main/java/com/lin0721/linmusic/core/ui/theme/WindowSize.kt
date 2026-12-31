@@ -1,10 +1,18 @@
 package com.lin0721.linmusic.core.ui.theme
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -51,6 +59,47 @@ fun rememberMelodiaOrientationClass(): MelodiaOrientationClass {
 }
 
 val LocalMelodiaOrientationClass = compositionLocalOf { MelodiaOrientationClass.Portrait }
+
+// 矮屏：宽度够平板断点、高度放不下平板布局的窗口，主要是手机横屏。
+// 与宽度断点、横竖方向并列，矮屏下前两者仍是 Expanded + Landscape
+private const val SHORT_MAX_HEIGHT_DP = 480
+
+internal fun isMelodiaShortWindow(widthDp: Int, heightDp: Int): Boolean =
+    widthDp >= EXPANDED_MIN_WIDTH_DP && heightDp < SHORT_MAX_HEIGHT_DP
+
+@Composable
+fun rememberMelodiaShortHeight(): Boolean {
+    val configuration = LocalConfiguration.current
+    return isMelodiaShortWindow(configuration.screenWidthDp, configuration.screenHeightDp)
+}
+
+val LocalMelodiaShortHeight = compositionLocalOf { false }
+
+// 列表行与字号是否按平板加码；矮屏宽度够但高度紧，沿用手机尺寸
+val usesMelodiaTabletSizing: Boolean
+    @Composable get() = LocalMelodiaWindowSizeClass.current == MelodiaWindowSizeClass.Expanded &&
+        !LocalMelodiaShortHeight.current
+
+// 侧边播放页与播放页样式只在平板上可用。面板展开会把内容区断点压成 Compact，所以按整窗判断
+val supportsMelodiaTabletPlayer: Boolean
+    @Composable get() = rememberMelodiaWindowSizeClass() == MelodiaWindowSizeClass.Expanded &&
+        !LocalMelodiaShortHeight.current
+
+private const val SHORT_PANE_MAX_FRACTION = 0.46f
+
+// 矮屏左右分栏的左栏宽度：等于窗口高度，正好放一张顶满的方形封面；窗口偏方时收到不过半
+@Composable
+fun rememberMelodiaShortPaneWidth(): Dp {
+    val window = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) {
+        minOf(window.height.toFloat(), window.width * SHORT_PANE_MAX_FRACTION).toDp()
+    }
+}
+
+// 矮屏两侧避让：挖孔与侧边导航键
+val MelodiaShortSideInsets: WindowInsets
+    @Composable get() = WindowInsets.displayCutout.union(WindowInsets.navigationBars)
+        .only(WindowInsetsSides.Horizontal)
 
 // 网格列数按断点取值的通用工具，各调用点自带一套
 // compact/expandedPortrait/expandedLandscape 数值，避免各处重复写 when 分支

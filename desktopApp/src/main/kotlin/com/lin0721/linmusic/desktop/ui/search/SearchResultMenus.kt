@@ -3,6 +3,7 @@ package com.lin0721.linmusic.desktop.ui.search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Artist
@@ -30,6 +31,7 @@ import com.lin0721.linmusic.feature.search.ui.SearchViewModel
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Play
 import com.lin0721.linmusic.core.ui.icons.Queue
+import com.lin0721.linmusic.core.ui.icons.Comment
 import com.lin0721.linmusic.core.ui.icons.Copy
 import com.lin0721.linmusic.core.ui.icons.Link
 import com.lin0721.linmusic.core.ui.icons.PlaylistAdd
@@ -247,6 +249,10 @@ internal fun MenuScope.ExternalTrackMenuItems(
             navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
         })
     }
+    MenuItem(S.playlist.commentsDesc, icon = MelodiaIcons.Comment, onClick = {
+        dismiss()
+        navigator.openSongComments(SongCommentRequests.fromExternal(track))
+    })
     MenuDivider()
     MenuItem(S.search.searchInNetease, icon = MelodiaIcons.Search, onClick = {
         dismiss()

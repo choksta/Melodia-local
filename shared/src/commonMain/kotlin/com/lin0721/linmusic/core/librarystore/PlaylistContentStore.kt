@@ -93,6 +93,15 @@ internal fun buildPlaylistEntityIdMaps(
     return artistIds to albumIds
 }
 
+// 旧版缓存的曲目没有译名，合并后仍须以远端为准
+private fun List<Track>.withTranslationsFrom(remote: List<Track>): List<Track> {
+    val remoteById = remote.associateBy { it.id }
+    return map { track ->
+        val tns = remoteById[track.id]?.tns
+        if (tns == null || tns == track.tns) track else track.copy(tns = tns)
+    }
+}
+
 // 刷新结果按曲目 ID 增量合并：保留未变曲目的原对象引用与已分页加载的曲目详情
 internal fun mergePlaylistContent(old: PlaylistContent, new: PlaylistContent): PlaylistContent {
     if (new.platform == MusicPlatform.NETEASE && !new.isAlbum) {
@@ -107,12 +116,13 @@ internal fun mergePlaylistContent(old: PlaylistContent, new: PlaylistContent): P
             merged.orderedIds.mapNotNull { merged.loadedItems[it] }
         } else {
             mergeOrderedByKey(old.detail.tracks, new.detail.tracks) { it.id }
-        }
+        }.withTranslationsFrom(new.detail.tracks)
         return new.copy(detail = new.detail.copy(tracks = mergedTracks))
     }
 
     if (new.platform == MusicPlatform.NETEASE && new.isAlbum) {
         val mergedTracks = mergeOrderedByKey(old.detail.tracks, new.detail.tracks) { it.id }
+            .withTranslationsFrom(new.detail.tracks)
         return new.copy(detail = new.detail.copy(tracks = mergedTracks))
     }
 

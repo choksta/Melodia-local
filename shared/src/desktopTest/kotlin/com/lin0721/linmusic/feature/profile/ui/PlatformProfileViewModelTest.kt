@@ -8,15 +8,25 @@ import com.lin0721.linmusic.core.auth.PlatformUserDetail
 import com.lin0721.linmusic.core.auth.QrLoginMethod
 import com.lin0721.linmusic.core.auth.StoredAccount
 import com.lin0721.linmusic.core.auth.UserPreferences
+import com.lin0721.linmusic.core.kugou.KugouConfig
+import com.lin0721.linmusic.core.kugou.KugouDeviceStore
+import com.lin0721.linmusic.core.kugou.KugouGatewayClient
+import com.lin0721.linmusic.core.kugou.KugouPlaybackService
 import com.lin0721.linmusic.core.platform.AccountId
+import com.lin0721.linmusic.core.platform.AlbumId
+import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlaylistId
+import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedArtist
+import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRepository
 import com.lin0721.linmusic.core.platform.repository.UnifiedCollectedAlbum
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserPlaylist
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserRecordTrack
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserSubcount
+import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.source.MusicPlatform
+import java.lang.reflect.Proxy
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +40,12 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,6 +54,7 @@ import org.junit.Test
 class PlatformProfileViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
+    private val json = Json { ignoreUnknownKeys = true }
 
     @Before
     fun setUp() {
@@ -60,20 +75,46 @@ class PlatformProfileViewModelTest {
         vipLabel = "酷狗 VIP"
     )
 
-    private fun samplePlaylist(id: String, name: String): UnifiedUserPlaylist = UnifiedUserPlaylist(
-        id = PlaylistId.kugou(id),
-        name = name,
-        coverUrl = "https://imge.kugou.com/pl_$id.jpg",
-        trackCount = 12
+    private fun qqAccount(uid: String, nickname: String = "QQ用户$uid"): StoredAccount = StoredAccount(
+        uid = uid.toLongOrNull() ?: 0L,
+        nickname = nickname,
+        avatarUrl = "https://y.gtimg.cn/$uid.jpg",
+        platform = MusicPlatform.QQ,
+        platformUid = uid,
+        vipLabel = "绿钻"
     )
 
+    private fun samplePlaylist(id: String, name: String, collected: Boolean = false): UnifiedUserPlaylist =
+        UnifiedUserPlaylist(
+            id = PlaylistId.kugou(id),
+            name = name,
+            coverUrl = "https://imge.kugou.com/pl_$id.jpg",
+            trackCount = 12,
+            isCollected = collected
+        )
+
+    private fun sampleRecord(hash: String, name: String, count: Int): UnifiedUserRecordTrack =
+        UnifiedUserRecordTrack(
+            track = UnifiedTrack(id = TrackId.kugou(hash), name = name, artistNames = "歌手"),
+            playCount = count
+        )
+
+    private fun dummyPlaybackController(): PlaybackController =
+        Proxy.newProxyInstance(
+            PlaybackController::class.java.classLoader,
+            arrayOf(PlaybackController::class.java)
+        ) { _, _, _ -> null } as PlaybackController
+
     @Test
-    fun loadSuccessPopulatesDetailAndPlaylists() = runTest {
+    fun kugouTabsLazyLoadAndListenRankTwoPeriodCache() = runTest {
         val prefs = UserPreferences(InMemoryPreferencesStore())
         val account = kugouAccount("1001", "旧昵称")
         prefs.upsertPlatformAccount(account, activate = true)
 
-        val authProvider = FakeKugouProfileAuthProvider {
+        var playlistCalls = 0
+        var artistCalls = 0
+        val recordCalls = mutableListOf<Boolean>()
+        val authProvider = FakeProfileAuthProvider(MusicPlatform.KUGOU) {
             Result.success(
                 PlatformUserDetail(
                     accountId = account.accountId,
@@ -85,143 +126,193 @@ class PlatformProfileViewModelTest {
                 )
             )
         }
-        val libraryRepo = FakeKugouProfileLibraryRepository {
-            flowOf(Result.success(listOf(samplePlaylist("p1", "我喜欢"))))
-        }
-
-        val vm = PlatformProfileViewModel(prefs, authProvider, libraryRepo)
-        advanceUntilIdle()
-
-        val state = vm.uiState.value as PlatformProfileUiState.Success
-        assertEquals("新昵称", state.userInfo.nickname)
-        assertEquals("https://imge.kugou.com/new.jpg", state.userInfo.avatarUrl)
-        assertEquals("酷狗 VIP", state.userInfo.vipLabel)
-        assertEquals("你好酷狗", state.userInfo.signature)
-        assertEquals(1, state.playlists.size)
-        assertEquals("kugou:p1", state.playlists.first().id.canonical)
-    }
-
-    @Test
-    fun playlistsFailureEntersErrorAndRetryRecovers() = runTest {
-        val prefs = UserPreferences(InMemoryPreferencesStore())
-        val account = kugouAccount("1002")
-        prefs.upsertPlatformAccount(account, activate = true)
-
-        var shouldFail = true
-        val authProvider = FakeKugouProfileAuthProvider {
-            Result.success(PlatformUserDetail(accountId = account.accountId, nickname = "酷狗用户1002"))
-        }
-        val libraryRepo = FakeKugouProfileLibraryRepository {
-            if (shouldFail) {
-                flowOf(Result.failure(IllegalStateException("歌单拉取失败")))
-            } else {
-                flowOf(Result.success(listOf(samplePlaylist("p2", "收藏歌单"))))
+        val libraryRepo = FakeProfileLibraryRepository(
+            onGetUserPlaylists = {
+                playlistCalls++
+                flowOf(Result.success(listOf(samplePlaylist("p1", "自建"), samplePlaylist("p2", "收藏", collected = true))))
+            },
+            onGetArtists = {
+                artistCalls++
+                flowOf(Result.success(listOf(UnifiedArtist(id = ArtistId.kugou("a1"), name = "周杰伦"))))
+            },
+            onGetListenRank = { weekly ->
+                recordCalls += weekly
+                val list = if (weekly) listOf(sampleRecord("h1", "周榜歌", 8)) else listOf(sampleRecord("h2", "总榜歌", 99))
+                flowOf(Result.success(list))
+            },
+            onGetSubcount = {
+                flowOf(Result.success(UnifiedUserSubcount(artistCount = 1, createdPlaylistCount = 1, subPlaylistCount = 1)))
             }
-        }
+        )
 
-        val vm = PlatformProfileViewModel(prefs, authProvider, libraryRepo)
+        val vm = PlatformProfileViewModel(prefs, authProvider, libraryRepo, dummyPlaybackController())
         advanceUntilIdle()
 
-        val errorState = vm.uiState.value as PlatformProfileUiState.Error
-        assertEquals("歌单拉取失败", errorState.message)
+        val initial = vm.uiState.value as PlatformProfileUiState.Success
+        assertEquals(listOf(PlatformProfileTab.RECORD, PlatformProfileTab.PLAYLIST, PlatformProfileTab.ARTIST), initial.tabs)
+        assertEquals(PlatformProfileTab.RECORD, initial.selectedTab)
+        assertEquals("新昵称", initial.userInfo.nickname)
+        assertEquals("你好酷狗", initial.userInfo.signature)
+        assertEquals(0, playlistCalls)
+        assertEquals(0, artistCalls)
+        assertEquals(listOf(true), recordCalls)
+        assertEquals("周榜歌", initial.recordWeeklyTab.items?.single()?.track?.name)
 
-        shouldFail = false
-        vm.retry()
+        // 切全部时间再切回最近一周，各自缓存不重复请求
+        vm.selectRecordPeriod(false)
         advanceUntilIdle()
+        assertEquals(listOf(true, false), recordCalls)
+        assertEquals("总榜歌", (vm.uiState.value as PlatformProfileUiState.Success).activeRecordTab.items?.single()?.track?.name)
 
-        val successState = vm.uiState.value as PlatformProfileUiState.Success
-        assertEquals(1, successState.playlists.size)
-        assertEquals("收藏歌单", successState.playlists.first().name)
+        vm.selectRecordPeriod(true)
+        advanceUntilIdle()
+        assertEquals(listOf(true, false), recordCalls)
+        assertEquals("周榜歌", (vm.uiState.value as PlatformProfileUiState.Success).activeRecordTab.items?.single()?.track?.name)
+
+        // 切到歌单页签才加载歌单，且区分自建/收藏
+        vm.selectTab(PlatformProfileTab.PLAYLIST)
+        advanceUntilIdle()
+        val withPlaylists = vm.uiState.value as PlatformProfileUiState.Success
+        assertEquals(1, playlistCalls)
+        assertEquals(listOf("自建"), withPlaylists.createdPlaylists.map { it.name })
+        assertEquals(listOf("收藏"), withPlaylists.collectedPlaylists.map { it.name })
+        assertNotNull(withPlaylists.subcount)
     }
 
     @Test
-    fun detailFailureStillDisplaysPlaylists() = runTest {
+    fun qqTabsAndSingleTabFailureRetryDoesNotAffectOthers() = runTest {
         val prefs = UserPreferences(InMemoryPreferencesStore())
-        val account = kugouAccount("1003", "本地昵称")
+        val account = qqAccount("2001")
         prefs.upsertPlatformAccount(account, activate = true)
 
-        val authProvider = FakeKugouProfileAuthProvider {
-            Result.failure(IllegalStateException("签名获取失败"))
+        var shouldFailAlbum = true
+        val authProvider = FakeProfileAuthProvider(MusicPlatform.QQ) {
+            Result.success(PlatformUserDetail(accountId = account.accountId, nickname = "QQ用户2001"))
         }
-        val libraryRepo = FakeKugouProfileLibraryRepository {
-            flowOf(Result.success(listOf(samplePlaylist("p3", "自建歌单"))))
-        }
+        val libraryRepo = FakeProfileLibraryRepository(
+            onGetUserPlaylists = { flowOf(Result.success(listOf(samplePlaylist("qp1", "QQ歌单")))) },
+            onGetAlbums = {
+                if (shouldFailAlbum) {
+                    flowOf(Result.failure(IllegalStateException("专辑加载失败")))
+                } else {
+                    flowOf(Result.success(listOf(UnifiedCollectedAlbum(id = AlbumId(MusicPlatform.QQ, "alb1"), name = "范特西"))))
+                }
+            }
+        )
 
-        val vm = PlatformProfileViewModel(prefs, authProvider, libraryRepo)
+        val vm = PlatformProfileViewModel(prefs, authProvider, libraryRepo, dummyPlaybackController())
         advanceUntilIdle()
 
-        val state = vm.uiState.value as PlatformProfileUiState.Success
-        assertEquals("本地昵称", state.userInfo.nickname)
-        assertEquals("https://imge.kugou.com/1003.jpg", state.userInfo.avatarUrl)
-        assertEquals("", state.userInfo.signature)
-        assertEquals(1, state.playlists.size)
+        val initial = vm.uiState.value as PlatformProfileUiState.Success
+        assertEquals(listOf(PlatformProfileTab.PLAYLIST, PlatformProfileTab.ALBUM, PlatformProfileTab.ARTIST), initial.tabs)
+        assertEquals(1, initial.playlistTab.items?.size)
+
+        vm.selectTab(PlatformProfileTab.ALBUM)
+        advanceUntilIdle()
+        val failed = vm.uiState.value as PlatformProfileUiState.Success
+        assertEquals("专辑加载失败", failed.albumTab.error)
+        assertEquals(1, failed.playlistTab.items?.size)
+
+        shouldFailAlbum = false
+        vm.retryTab(PlatformProfileTab.ALBUM)
+        advanceUntilIdle()
+        val recovered = vm.uiState.value as PlatformProfileUiState.Success
+        assertEquals("范特西", recovered.albumTab.items?.single()?.name)
+        assertEquals(null, recovered.albumTab.error)
     }
 
     @Test
-    fun noAccountEmitsNoAccountState() = runTest {
+    fun switchingAccountDiscardsStaleResponses() = runTest {
         val prefs = UserPreferences(InMemoryPreferencesStore())
-        val authProvider = FakeKugouProfileAuthProvider { Result.failure(AssertionError("should not be called")) }
-        val libraryRepo = FakeKugouProfileLibraryRepository { flowOf(Result.success(emptyList())) }
-
-        val vm = PlatformProfileViewModel(prefs, authProvider, libraryRepo)
-        advanceUntilIdle()
-
-        assertTrue(vm.uiState.value is PlatformProfileUiState.NoAccount)
-    }
-
-    @Test
-    fun switchingAccountDiscardsStaleDataAndLoadsNewAccount() = runTest {
-        val prefs = UserPreferences(InMemoryPreferencesStore())
-        val accountA = kugouAccount("2001", "账号A")
-        val accountB = kugouAccount("2002", "账号B")
+        val accountA = kugouAccount("3001", "账号A")
+        val accountB = kugouAccount("3002", "账号B")
         prefs.upsertPlatformAccount(accountA, activate = true)
         prefs.upsertPlatformAccount(accountB, activate = false)
 
-        val accountAGate = CompletableDeferred<Unit>()
-        val authProvider = FakeKugouProfileAuthProvider { account ->
-            if (account.effectivePlatformUid == "2001") {
-                accountAGate.await()
-            }
-            Result.success(
-                PlatformUserDetail(
-                    accountId = account.accountId,
-                    nickname = account.nickname,
-                    avatarUrl = account.avatarUrl,
-                    extra = mapOf("signature" to "签名-${account.effectivePlatformUid}")
-                )
-            )
+        val gate = CompletableDeferred<Unit>()
+        val authProvider = FakeProfileAuthProvider(MusicPlatform.KUGOU) { account ->
+            if (account.effectivePlatformUid == "3001") gate.await()
+            Result.success(PlatformUserDetail(accountId = account.accountId, nickname = account.nickname))
         }
-        val libraryRepo = FakeKugouProfileLibraryRepository { accountId ->
-            flow {
-                if (accountId.rawId == "2001") {
-                    accountAGate.await()
-                    emit(Result.success(listOf(samplePlaylist("old", "旧账号歌单"))))
-                } else {
-                    emit(Result.success(listOf(samplePlaylist("new", "新账号歌单"))))
+        val libraryRepo = FakeProfileLibraryRepository(
+            onGetListenRank = {
+                flow {
+                    if (!gate.isCompleted) {
+                        gate.await()
+                        emit(Result.success(listOf(sampleRecord("old", "旧歌", 1))))
+                    } else {
+                        emit(Result.success(listOf(sampleRecord("new", "新歌", 5))))
+                    }
                 }
             }
-        }
+        )
 
-        val vm = PlatformProfileViewModel(prefs, authProvider, libraryRepo)
+        val vm = PlatformProfileViewModel(prefs, authProvider, libraryRepo, dummyPlaybackController())
         runCurrent()
-        assertTrue(vm.uiState.value is PlatformProfileUiState.Loading)
+        assertTrue(vm.uiState.value is PlatformProfileUiState.Success)
 
         prefs.switchPlatformAccount(accountB.accountId)
-        advanceUntilIdle()
-        accountAGate.complete(Unit)
+        gate.complete(Unit)
         advanceUntilIdle()
 
         val state = vm.uiState.value as PlatformProfileUiState.Success
         assertEquals(accountB.accountId, state.userInfo.accountId)
         assertEquals("账号B", state.userInfo.nickname)
-        assertEquals("签名-2002", state.userInfo.signature)
-        assertEquals(listOf("kugou:new"), state.playlists.map { it.id.canonical })
+        assertFalse(state.recordWeeklyTab.isLoading)
     }
 
-    private class FakeKugouProfileAuthProvider(
+    @Test
+    fun noAccountEmitsNoAccountState() = runTest {
+        val prefs = UserPreferences(InMemoryPreferencesStore())
+        val vm = PlatformProfileViewModel(
+            prefs,
+            FakeProfileAuthProvider(MusicPlatform.KUGOU) { Result.failure(AssertionError("unused")) },
+            FakeProfileLibraryRepository(),
+            dummyPlaybackController()
+        )
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value is PlatformProfileUiState.NoAccount)
+    }
+
+    @Test
+    fun kugouListenRankParserHandlesFallbackFieldsAndMissingArray() {
+        val store = InMemoryPreferencesStore()
+        val config = KugouConfig()
+        val deviceStore = KugouDeviceStore(store)
+        val prefs = UserPreferences(store)
+        val service = KugouPlaybackService(
+            config = config,
+            deviceStore = deviceStore,
+            gatewayClient = KugouGatewayClient(config, deviceStore, prefs),
+            userPreferences = prefs
+        )
+        val okData = json.parseToJsonElement(
+            """
+            {
+              "lists": [
+                {"hash": "ABC", "songname": "歌1", "author_name": "歌手1", "listen_count": 12, "duration": 200},
+                {"hash": "DEF", "name": "歌2", "singername": "歌手2", "count": 5, "timelength": 180000},
+                {"hash": "GHI", "name": "周深 - 大鱼 - Live", "listen_count": 3}
+              ]
+            }
+            """.trimIndent()
+        ).jsonObject
+        val okRes = service.parseListenRank(okData).getOrThrow()
+        assertEquals(3, okRes.size)
+        assertEquals("大鱼 - Live" to "周深", okRes[2].songName to okRes[2].singerName)
+        assertEquals(12, okRes[0].playCount)
+        assertEquals(200_000L, okRes[0].durationMs)
+        assertEquals(5, okRes[1].playCount)
+        assertEquals(180_000L, okRes[1].durationMs)
+
+        val badData = json.parseToJsonElement("""{"foo": "bar"}""").jsonObject
+        assertTrue(service.parseListenRank(badData).isFailure)
+    }
+
+    private class FakeProfileAuthProvider(
+        override val platform: MusicPlatform,
         private val onFetchDetail: suspend (StoredAccount) -> Result<PlatformUserDetail>
     ) : PlatformAuthProvider {
-        override val platform: MusicPlatform = MusicPlatform.KUGOU
         override suspend fun createQrLogin(method: QrLoginMethod): Result<PlatformQrKey> = error("unused")
         override suspend fun pollQrLogin(key: String): Result<PlatformQrPollResult> = error("unused")
         override suspend fun sendPhoneCaptcha(mobile: String): Result<Unit> = error("unused")
@@ -230,17 +321,20 @@ class PlatformProfileViewModelTest {
         override suspend fun fetchUserDetail(account: StoredAccount): Result<PlatformUserDetail> = onFetchDetail(account)
     }
 
-    private class FakeKugouProfileLibraryRepository(
-        private val onGetUserPlaylists: (AccountId) -> Flow<Result<List<UnifiedUserPlaylist>>>
+    private class FakeProfileLibraryRepository(
+        private val onGetUserPlaylists: (AccountId) -> Flow<Result<List<UnifiedUserPlaylist>>> = { flowOf(Result.success(emptyList())) },
+        private val onGetAlbums: () -> Flow<Result<List<UnifiedCollectedAlbum>>> = { flowOf(Result.success(emptyList())) },
+        private val onGetArtists: () -> Flow<Result<List<UnifiedArtist>>> = { flowOf(Result.success(emptyList())) },
+        private val onGetListenRank: (Boolean) -> Flow<Result<List<UnifiedUserRecordTrack>>> = { flowOf(Result.success(emptyList())) },
+        private val onGetSubcount: () -> Flow<Result<UnifiedUserSubcount>> = { flowOf(Result.success(UnifiedUserSubcount())) }
     ) : PlatformLibraryRepository {
-        override fun getUserPlaylists(accountId: AccountId, limit: Int): Flow<Result<List<UnifiedUserPlaylist>>> =
-            onGetUserPlaylists(accountId)
-
-        override fun getFavoriteArtists(platform: MusicPlatform): Flow<Result<List<UnifiedArtist>>> = error("unused")
-        override fun getCollectedAlbums(platform: MusicPlatform, limit: Int): Flow<Result<List<UnifiedCollectedAlbum>>> = error("unused")
-        override fun getUserRecord(accountId: AccountId, type: Int): Flow<Result<List<UnifiedUserRecordTrack>>> = error("unused")
-        override fun getUserSubcount(platform: MusicPlatform): Flow<Result<UnifiedUserSubcount>> = error("unused")
-        override fun updatePlaylistOrder(platform: MusicPlatform, playlistIds: List<PlaylistId>): Flow<Result<Unit>> = error("unused")
-        override fun setPlaylistTop(playlistId: PlaylistId, top: Boolean): Flow<Result<Unit>> = error("unused")
+        override fun getUserPlaylists(accountId: AccountId, limit: Int) = onGetUserPlaylists(accountId)
+        override fun getFavoriteArtists(platform: MusicPlatform) = onGetArtists()
+        override fun getCollectedAlbums(platform: MusicPlatform, limit: Int) = onGetAlbums()
+        override fun getUserRecord(accountId: AccountId, type: Int) = flowOf(Result.success(emptyList<UnifiedUserRecordTrack>()))
+        override fun getListenRank(platform: MusicPlatform, weekly: Boolean) = onGetListenRank(weekly)
+        override fun getUserSubcount(platform: MusicPlatform) = onGetSubcount()
+        override fun updatePlaylistOrder(platform: MusicPlatform, playlistIds: List<PlaylistId>) = flowOf(Result.success(Unit))
+        override fun setPlaylistTop(playlistId: PlaylistId, top: Boolean) = flowOf(Result.success(Unit))
     }
 }

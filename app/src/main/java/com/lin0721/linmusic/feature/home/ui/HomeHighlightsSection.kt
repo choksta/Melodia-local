@@ -44,6 +44,7 @@ import com.lin0721.linmusic.core.ui.skin.CoverGroup
 import com.lin0721.linmusic.core.ui.skin.coverBase
 import com.lin0721.linmusic.core.ui.theme.FallbackBase
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaOrientationClass
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaShortHeight
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaWindowSizeClass
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaOrientationClass
@@ -109,18 +110,22 @@ fun HomeHighlightsSection(
         onRadarClick = onRadarClick,
         onRoamingClick = onRoamingClick
     )
-    val sideBySide = LocalMelodiaWindowSizeClass.current == MelodiaWindowSizeClass.Expanded &&
-        LocalMelodiaOrientationClass.current == MelodiaOrientationClass.Landscape
+    val isShortHeight = LocalMelodiaShortHeight.current
+    val sideBySide = isShortHeight || (LocalMelodiaWindowSizeClass.current == MelodiaWindowSizeClass.Expanded &&
+        LocalMelodiaOrientationClass.current == MelodiaOrientationClass.Landscape)
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val cardWidth = rememberHomeCardWidth(maxWidth)
+        val baseCardWidth = rememberHomeCardWidth(maxWidth)
+        // 矮屏卡片高度收一档，确保标题加完整一排卡片能在一屏内放下
+        val cardWidth = if (isShortHeight) min(baseCardWidth, 128.dp) else baseCardWidth
+        val sectionTopGap = if (isShortHeight) 10.dp else HomeSectionSpacing
 
         if (sideBySide && showForYou && dailySongs.isNotEmpty()) {
             val forYouWidth = min(
                 HomeEdgePadding + cardWidth * entries.size + HomeCardGap * entries.size,
                 maxWidth * FOR_YOU_SIDE_MAX_FRACTION
             )
-            Row(modifier = Modifier.fillMaxWidth().padding(top = HomeSectionSpacing)) {
+            Row(modifier = Modifier.fillMaxWidth().padding(top = sectionTopGap)) {
                 // 卡片拉到与右侧入口方块等高，两列底边对齐
                 DailySpotlightSection(
                     songs = dailySongs,

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
@@ -26,7 +25,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -51,7 +49,7 @@ import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.theme.RadiusCompact
 import com.lin0721.linmusic.core.ui.theme.PillRadius
 import com.lin0721.linmusic.core.platform.usesPlatformRepository
-import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.ui.components.LikedHeartCoverOverlay
 import com.lin0721.linmusic.core.ui.components.PlatformBadge
 import com.lin0721.linmusic.core.ui.theme.themedShadow
 import com.lin0721.linmusic.core.ui.theme.uiSpring
@@ -62,9 +60,12 @@ import com.lin0721.linmusic.core.ui.icons.PushPin
 import com.lin0721.linmusic.core.ui.icons.Lock
 import com.lin0721.linmusic.core.ui.icons.Menu
 
+// 「听歌排行」是本地补的一行，不是真实歌单
+private const val LISTEN_RANK_ITEM_ID = "-2"
+
 // 听歌排行统计无固定曲目数，不拼接歌曲数
 private fun playlistSubtitle(lib: LibraryStrings, item: LibraryItem): String =
-    if (item.id == "-2") item.subtitle else lib.itemSubtitleWithCount(item.subtitle, item.trackCount)
+    if (item.id == LISTEN_RANK_ITEM_ID) item.subtitle else lib.itemSubtitleWithCount(item.subtitle, item.trackCount)
 
 // ────────────────────────────────────────────────────────────────────────────
 // 分类筛选胶囊行：默认（未筛选）展示全部胶囊；选中某个胶囊后仅保留该胶囊，
@@ -288,6 +289,27 @@ fun NotLoggedInView(onLoginClick: () -> Unit) {
     }
 }
 
+// 歌手为圆形封面；「我喜欢的音乐」借用外部曲目封面时叠加心形
+@Composable
+internal fun LibraryItemCover(item: LibraryItem, thumbParam: String, modifier: Modifier = Modifier) {
+    if (item.id == LISTEN_RANK_ITEM_ID) {
+        LibraryRankCover(modifier)
+        return
+    }
+    val shape = if (item.type == LibraryItemType.ARTIST) CircleShape else RoundedCornerShape(RadiusCompact)
+    BoxWithConstraints(modifier.clip(shape)) {
+        SubcomposeAsyncImage(
+            model = item.coverUrl.toSizedCoverUrl(thumbParam),
+            contentDescription = item.title,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            loading = { CoverPlaceholder() },
+            error = { CoverPlaceholder() }
+        )
+        if (item.overlayLikedHeart && item.coverUrl.isNotBlank()) LikedHeartCoverOverlay(maxWidth)
+    }
+}
+
 // 混合列表的单行条目
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -307,25 +329,7 @@ fun LibraryItemRow(
             .padding(horizontal = MelodiaSpacing.md, vertical = MelodiaSpacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 左侧封面图（针对歌手做圆图，歌单/专辑方图，已点赞歌曲做定制心形渐变图）
-        if (item.isLikedSongs) {
-            LibrarySpecialCover(SpecialCoverKind.Liked, Modifier.size(60.dp))
-        } else if (item.id == "-2") {
-            LibrarySpecialCover(SpecialCoverKind.Rank, Modifier.size(60.dp))
-        } else {
-            val shape = if (item.type == LibraryItemType.ARTIST) CircleShape else RoundedCornerShape(RadiusCompact)
-
-            SubcomposeAsyncImage(
-                model = item.coverUrl.toSizedCoverUrl("150y150"),
-                contentDescription = item.title,
-                modifier = Modifier
-                    .size(60.dp)
-                    .clip(shape),
-                contentScale = ContentScale.Crop,
-                loading = { CoverPlaceholder() },
-                error = { CoverPlaceholder() }
-            )
-        }
+        LibraryItemCover(item, thumbParam = "150y150", modifier = Modifier.size(60.dp))
 
         Spacer(modifier = Modifier.width(MelodiaSpacing.md))
 
@@ -379,7 +383,6 @@ fun LibraryGridItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
-    val shape = if (item.type == LibraryItemType.ARTIST) CircleShape else RoundedCornerShape(RadiusCompact)
     val interactionSource = remember { MutableInteractionSource() }
 
     Column(
@@ -393,23 +396,7 @@ fun LibraryGridItem(
             ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (item.isLikedSongs) {
-            LibrarySpecialCover(SpecialCoverKind.Liked, Modifier.fillMaxWidth().aspectRatio(1f))
-        } else if (item.id == "-2") {
-            LibrarySpecialCover(SpecialCoverKind.Rank, Modifier.fillMaxWidth().aspectRatio(1f))
-        } else {
-            SubcomposeAsyncImage(
-                model = item.coverUrl.toSizedCoverUrl("300y300"),
-                contentDescription = item.title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(shape),
-                contentScale = ContentScale.Crop,
-                loading = { CoverPlaceholder() },
-                error = { CoverPlaceholder() }
-            )
-        }
+        LibraryItemCover(item, thumbParam = "300y300", modifier = Modifier.fillMaxWidth().aspectRatio(1f))
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = item.title,

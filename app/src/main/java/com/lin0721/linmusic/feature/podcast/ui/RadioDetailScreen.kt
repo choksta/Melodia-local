@@ -9,12 +9,12 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -74,6 +75,11 @@ import com.lin0721.linmusic.core.ui.components.CoverPreviewBounds
 import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.LocalCoverPreview
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
+import com.lin0721.linmusic.core.ui.components.ShortSplitBackdrop
+import com.lin0721.linmusic.core.ui.components.ShortSplitDetailScaffold
+import com.lin0721.linmusic.core.ui.components.ShortSplitPaneActions
+import com.lin0721.linmusic.core.ui.components.ShortSplitPaneTitle
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaShortHeight
 import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
 import com.lin0721.linmusic.core.ui.components.PlaceholderTextField
 import com.lin0721.linmusic.core.ui.components.SelectionAction
@@ -85,9 +91,9 @@ import com.lin0721.linmusic.core.ui.components.toCoverPreviewBounds
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
-import com.lin0721.linmusic.core.ui.theme.LocalMelodiaWindowSizeClass
-import com.lin0721.linmusic.core.ui.theme.MelodiaWindowSizeClass
+import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.theme.RadiusCompact
+import com.lin0721.linmusic.core.ui.theme.usesMelodiaTabletSizing
 import com.lin0721.linmusic.feature.home.ui.ErrorContent
 import com.lin0721.linmusic.feature.home.ui.LoadingIndicator
 import com.lin0721.linmusic.feature.podcast.domain.PodcastProgram
@@ -140,6 +146,7 @@ fun RadioDetailScreen(
     }
 
     val success = uiState as? RadioDetailUiState.Success
+    val isShortHeight = LocalMelodiaShortHeight.current
     val canLoadMore = success != null && success.hasMore && !success.isLoadingMore && success.loadMoreError == null && !success.isLoadingRange
     val selectionBottomPadding = rememberSelectionBottomPadding(selection.active)
 
@@ -167,25 +174,51 @@ fun RadioDetailScreen(
             ) { ErrorContent(message = state.message, onRetry = { viewModel.load(radioId) }) }
 
             is RadioDetailUiState.Success -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = LocalBottomOverlayInset.current + 16.dp + selectionBottomPadding)
-                ) {
-                    item {
-                        RadioDetailHeader(
-                            detail = state.detail,
-                            isSubscribing = state.isSubscribing,
-                            playLabel = when {
-                                state.resumeProgram != null -> p.continuePlaying
-                                state.sortAscending -> p.playFromBeginning
-                                else -> p.playLatestEpisode
-                            },
-                            onPlay = { viewModel.playPrimary() },
-                            onToggleSubscribe = { viewModel.toggleSubscribe() }
-                        )
-                    }
-
+                val selectionUi = remember(selection) {
+                    TrackSelectionUi(
+                        active = selection.active,
+                        selectedIds = selection.selectedIds,
+                        onEnter = { viewModel.enterSelection(it) },
+                        onToggle = { viewModel.toggleSelected(it) }
+                    )
+                }
+                val visibleIds = remember(state.programs) { state.programs.map { it.songId } }
+                val selectionActions = listOf(
+                    SelectionAction(
+                        label = p.selectRangeAction,
+                        icon = MelodiaIcons.Tune,
+                        enabledWhenEmpty = true,
+                        onClick = { showRangeDialog = true }
+                    ),
+                    SelectionAction(
+                        label = p.playNextAction,
+                        icon = MelodiaIcons.AddToQueue,
+                        onClick = { viewModel.playSelectedNext() }
+                    ),
+                    SelectionAction(
+                        label = common.download,
+                        icon = MelodiaIcons.Download,
+                        onClick = {
+                            if (state.askDownloadQuality) {
+                                showBatchDownloadSheet = true
+                            } else {
+                                viewModel.downloadSelected()
+                            }
+                        }
+                    )
+                )
+                val selectionOverlay: @Composable BoxScope.() -> Unit = {
+                    TrackSelectionOverlay(
+                        selectionUi = selectionUi,
+                        actions = selectionActions,
+                        visibleIds = visibleIds,
+                        headerColor = MelodiaColors.PageFill,
+                        onToggleSelectAll = { viewModel.toggleSelectAll() },
+                        onExit = { viewModel.exitSelection() },
+                        unit = p.episodeUnit
+                    )
+                }
+                val episodesContent: LazyListScope.() -> Unit = {
                     item {
                         PodcastSectionTitle(p.allEpisodesTitle, p.episodeCount(state.detail.programCount))
                     }
@@ -305,49 +338,79 @@ fun RadioDetailScreen(
                     }
                 }
 
-                val selectionUi = remember(selection) {
-                    TrackSelectionUi(
-                        active = selection.active,
-                        selectedIds = selection.selectedIds,
-                        onEnter = { viewModel.enterSelection(it) },
-                        onToggle = { viewModel.toggleSelected(it) }
-                    )
-                }
-                val visibleIds = remember(state.programs) { state.programs.map { it.songId } }
-                val selectionActions = listOf(
-                    SelectionAction(
-                        label = p.selectRangeAction,
-                        icon = MelodiaIcons.Tune,
-                        enabledWhenEmpty = true,
-                        onClick = { showRangeDialog = true }
-                    ),
-                    SelectionAction(
-                        label = p.playNextAction,
-                        icon = MelodiaIcons.AddToQueue,
-                        onClick = { viewModel.playSelectedNext() }
-                    ),
-                    SelectionAction(
-                        label = common.download,
-                        icon = MelodiaIcons.Download,
-                        onClick = {
-                            if (state.askDownloadQuality) {
-                                showBatchDownloadSheet = true
-                            } else {
-                                viewModel.downloadSelected()
+                if (isShortHeight) {
+                    ShortSplitDetailScaffold(
+                        backdrop = ShortSplitBackdrop.Image(url = state.detail.picUrl, title = state.detail.name),
+                        onBack = onBack,
+                        leftPaneContent = {
+                            ShortSplitPaneTitle(
+                                title = state.detail.name,
+                                subtitle = listOfNotNull(
+                                    state.detail.djName.takeIf { it.isNotBlank() },
+                                    p.episodeCount(state.detail.programCount)
+                                ).joinToString(" · ")
+                            )
+                            if (state.detail.desc.isNotBlank()) {
+                                Text(
+                                    text = state.detail.desc,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = MelodiaSpacing.xs)
+                                )
+                            }
+                            ShortSplitPaneActions(
+                                isPlaying = false,
+                                onPlay = { viewModel.playPrimary() },
+                                onShuffle = null
+                            ) {
+                                MelodiaIconButton(
+                                    onClick = { viewModel.toggleSubscribe() },
+                                    enabled = !state.isSubscribing
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.detail.subscribed) MelodiaIcons.CheckCircleFilled else MelodiaIcons.Plus,
+                                        contentDescription = if (state.detail.subscribed) p.subscribedLabel else p.subscribeLabel,
+                                        tint = if (state.detail.subscribed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
                         }
-                    )
-                )
+                    ) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = LocalBottomOverlayInset.current + 16.dp + selectionBottomPadding),
+                            content = episodesContent
+                        )
+                        selectionOverlay()
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = LocalBottomOverlayInset.current + 16.dp + selectionBottomPadding)
+                    ) {
+                        item {
+                            RadioDetailHeader(
+                                detail = state.detail,
+                                isSubscribing = state.isSubscribing,
+                                playLabel = when {
+                                    state.resumeProgram != null -> p.continuePlaying
+                                    state.sortAscending -> p.playFromBeginning
+                                    else -> p.playLatestEpisode
+                                },
+                                onPlay = { viewModel.playPrimary() },
+                                onToggleSubscribe = { viewModel.toggleSubscribe() }
+                            )
+                        }
+                        episodesContent()
+                    }
 
-                TrackSelectionOverlay(
-                    selectionUi = selectionUi,
-                    actions = selectionActions,
-                    visibleIds = visibleIds,
-                    headerColor = MelodiaColors.PageFill,
-                    onToggleSelectAll = { viewModel.toggleSelectAll() },
-                    onExit = { viewModel.exitSelection() },
-                    unit = p.episodeUnit
-                )
+                    selectionOverlay()
+                }
 
                 if (state.isLoadingRange) {
                     Row(
@@ -417,8 +480,8 @@ fun RadioDetailScreen(
             }
         }
 
-        // 返回键浮在最上层，保证加载态与错误态也能退出；多选态下让位给多选顶栏
-        if (!selection.active) {
+        // 返回键浮在最上层，保证加载态与错误态也能退出；矮屏成功态由分栏左栏自带返回键
+        if (!selection.active && !(isShortHeight && success != null)) {
             Box(
                 modifier = Modifier
                     .statusBarsPadding()
@@ -667,7 +730,7 @@ private fun RadioProgramRow(
 ) {
     // 平板 Expanded 断点下行高/封面/字号统一加码，结构不变
     val p = S.podcast
-    val isExpanded = LocalMelodiaWindowSizeClass.current == MelodiaWindowSizeClass.Expanded
+    val isExpanded = usesMelodiaTabletSizing
     val coverSize = if (isExpanded) 58.dp else 50.dp
     val verticalPadding = if (isExpanded) 13.dp else 9.dp
     val titleFontSize = if (isExpanded) 15.sp else 13.sp

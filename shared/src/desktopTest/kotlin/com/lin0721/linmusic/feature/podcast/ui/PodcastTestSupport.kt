@@ -50,13 +50,14 @@ class FakePlaybackController : PlaybackController {
         val items: List<QueueItem>,
         val startIndex: Int,
         val playContext: String?,
-        val startPositionMs: Long
+        val startPositionMs: Long,
+        val source: PlaySource? = null
     )
 
     val queueCalls = mutableListOf<QueueCall>()
 
     override val isPlaying: StateFlow<Boolean> = MutableStateFlow(false)
-    override val playWhenReady: StateFlow<Boolean> = MutableStateFlow(false)
+    override val playWhenReady = MutableStateFlow(false)
     override val nowPlaying: StateFlow<NowPlaying?> = MutableStateFlow(null)
     override val currentPosition: StateFlow<Long> = MutableStateFlow(0L)
     override val duration: StateFlow<Long> = MutableStateFlow(0L)
@@ -66,7 +67,7 @@ class FakePlaybackController : PlaybackController {
     val mutableQueueItem = MutableStateFlow<QueueItem?>(null)
 
     override val playContext: StateFlow<String?> = mutablePlayContext
-    override val playSource: StateFlow<PlaySource?> = MutableStateFlow(null)
+    override val playSource = MutableStateFlow<PlaySource?>(null)
     override val currentIndex: StateFlow<Int> = MutableStateFlow(0)
     override val playMode: StateFlow<PlayMode> = MutableStateFlow(PlayMode.LIST_LOOP)
     override val queue: StateFlow<List<QueueItem>> = MutableStateFlow(emptyList())
@@ -83,7 +84,7 @@ class FakePlaybackController : PlaybackController {
         source: PlaySource?,
         startPositionMs: Long
     ) {
-        queueCalls += QueueCall(items, startIndex, playContext, startPositionMs)
+        queueCalls += QueueCall(items, startIndex, playContext, startPositionMs, source)
     }
 
     override fun playAudio(
@@ -124,7 +125,10 @@ class FakePlaybackController : PlaybackController {
     override fun rotatePlayMode() = Unit
     override fun pause() = Unit
     override fun resume() = Unit
-    override fun togglePlayPause() = Unit
+    var togglePlayPauseCalls = 0
+    override fun togglePlayPause() {
+        togglePlayPauseCalls++
+    }
     override fun seekTo(positionMs: Long) = Unit
     override fun reloadCurrentTrack() = Unit
     override fun setSleepTimer(minutes: Int) = Unit

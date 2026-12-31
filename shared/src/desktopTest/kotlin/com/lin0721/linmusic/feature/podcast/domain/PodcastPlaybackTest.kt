@@ -60,4 +60,50 @@ class PodcastPlaybackTest {
         assertEquals(0, controller.queueCalls.last().startIndex)
         assertEquals(10L, controller.queueCalls.last().items[0].songId)
     }
+
+    @Test
+    fun `selectRelatedPrograms空列表与非正上限返回空`() {
+        val programs = listOf(testProgram(1), testProgram(2))
+        assertTrue(selectRelatedPrograms(emptyList(), currentSongId = 10L, limit = 6).isEmpty())
+        assertTrue(selectRelatedPrograms(programs, currentSongId = 10L, limit = 0).isEmpty())
+    }
+
+    @Test
+    fun `selectRelatedPrograms当前在中间时前取两期其余往后补`() {
+        val programs = (10L downTo 1L).map { testProgram(it) }
+        // index = 4 (id=6, songId=60) -> 前两期 8,7，后四期 5,4,3,2
+        val result = selectRelatedPrograms(programs, currentSongId = 60L, limit = 6)
+        assertEquals(listOf(80L, 70L, 50L, 40L, 30L, 20L), result.map { it.songId })
+    }
+
+    @Test
+    fun `selectRelatedPrograms当前在头尾时向另一侧补足`() {
+        val programs = (10L downTo 1L).map { testProgram(it) }
+        val atHead = selectRelatedPrograms(programs, currentSongId = 100L, limit = 6)
+        assertEquals(listOf(90L, 80L, 70L, 60L, 50L, 40L), atHead.map { it.songId })
+
+        val atTail = selectRelatedPrograms(programs, currentSongId = 10L, limit = 6)
+        assertEquals(listOf(70L, 60L, 50L, 40L, 30L, 20L), atTail.map { it.songId })
+    }
+
+    @Test
+    fun `selectRelatedPrograms不在列表时取最新的几期`() {
+        val programs = (10L downTo 1L).map { testProgram(it) }
+        val result = selectRelatedPrograms(programs, currentSongId = 999L, limit = 4)
+        assertEquals(listOf(100L, 90L, 80L, 70L), result.map { it.songId })
+    }
+
+    @Test
+    fun `selectRelatedPrograms数量不足与重复songId去重`() {
+        val few = listOf(testProgram(3), testProgram(2), testProgram(1))
+        assertEquals(listOf(30L, 10L), selectRelatedPrograms(few, currentSongId = 20L, limit = 6).map { it.songId })
+
+        val dup = listOf(
+            testProgram(3, songId = 30L),
+            testProgram(2, songId = 20L),
+            testProgram(99, songId = 20L),
+            testProgram(1, songId = 10L)
+        )
+        assertEquals(listOf(30L, 10L), selectRelatedPrograms(dup, currentSongId = 20L, limit = 6).map { it.songId })
+    }
 }

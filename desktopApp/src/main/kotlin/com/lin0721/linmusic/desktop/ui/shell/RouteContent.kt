@@ -8,7 +8,9 @@ import com.lin0721.linmusic.desktop.ui.artist.ArtistPage
 import com.lin0721.linmusic.desktop.ui.cloud.CloudPage
 import com.lin0721.linmusic.desktop.ui.home.DailyRecommendPage
 import com.lin0721.linmusic.desktop.ui.home.HomePage
-import com.lin0721.linmusic.desktop.ui.home.PlatformCategoryPage
+import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.desktop.ui.home.CategoryPlaylistsPage
+import com.lin0721.linmusic.desktop.ui.home.PlatformSceneDetailPage
 import com.lin0721.linmusic.desktop.ui.home.StyleDetailPage
 import com.lin0721.linmusic.desktop.ui.local.LocalPlaylistPage
 import com.lin0721.linmusic.desktop.ui.navigation.DesktopEntry
@@ -24,14 +26,15 @@ import com.lin0721.linmusic.desktop.ui.profile.PlatformProfilePage
 import com.lin0721.linmusic.desktop.ui.profile.ProfilePage
 import com.lin0721.linmusic.desktop.ui.profile.RecentPlayPage
 import com.lin0721.linmusic.desktop.ui.search.BrowsePage
-import com.lin0721.linmusic.desktop.ui.search.PlaylistCategoryPage
 import com.lin0721.linmusic.desktop.ui.search.SearchPage
 import com.lin0721.linmusic.desktop.ui.listendata.ListenDataPage
 import com.lin0721.linmusic.desktop.ui.listentogether.ListenTogetherPage
 import com.lin0721.linmusic.desktop.ui.message.MessagesPage
+import com.lin0721.linmusic.core.platform.repository.UnifiedPlaylistTag
 import com.lin0721.linmusic.core.ui.components.CollectPromptEvent
 import com.lin0721.linmusic.desktop.ui.settings.SettingsPage
 import com.lin0721.linmusic.feature.music.ui.PlatformCategoryPlaylistsViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformSceneDetailViewModel
 import com.lin0721.linmusic.feature.profile.ui.PlatformProfileViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -66,6 +69,15 @@ internal fun RouteContent(
                 musicViewModel = deps.musicViewModel,
                 platformMusicViewModelFor = deps::platformMusicViewModel,
                 platformFollowNewViewModelFor = deps::platformFollowNewViewModel,
+                platformRankViewModelFor = deps::platformRankViewModel,
+                platformNewReleaseViewModelFor = deps::platformNewReleaseViewModel,
+                platformStyleRecommendViewModelFor = deps::platformStyleRecommendViewModel,
+                platformPersonalFmViewModelFor = deps::platformPersonalFmViewModel,
+                platformRadioViewModelFor = deps::platformRadioViewModel,
+                platformSceneViewModelFor = deps::platformSceneViewModel,
+                platformArtistLibraryViewModelFor = deps::platformArtistLibraryViewModel,
+                playerViewModel = deps.playerViewModel,
+                songActions = deps.songActions,
                 podcastViewModel = deps.podcastViewModel,
                 newWorksViewModel = deps.newWorksViewModel,
                 selectedTab = state.homeTab,
@@ -74,9 +86,8 @@ internal fun RouteContent(
                 onNewWorksSelectedChange = state::selectNewWorks,
                 onPlaylistClick = { id, title -> state.navigate(DesktopRoute.Playlist(id, title)) },
                 onStyleClick = { id, name -> state.navigate(DesktopRoute.Style(id, name)) },
-                onPlatformCategoryClick = { platform, id, name, parentId, parentName, colorIndex ->
-                    state.navigate(DesktopRoute.PlatformCategory(id, name, parentId, parentName, colorIndex, platform))
-                }
+                onPlatformCategoryClick = { platform, category -> state.navigate(DesktopRoute.PlatformCategory(platform, category)) },
+                onOpenScene = { scene -> state.navigate(DesktopRoute.PlatformScene(scene)) }
             )
         }
         is DesktopRoute.Style -> StyleDetailPage(
@@ -115,27 +126,28 @@ internal fun RouteContent(
                 state.navigate(DesktopRoute.Search)
                 deps.searchViewModel.searchWithKeyword(keyword)
             },
-            onCategoryClick = { state.navigate(DesktopRoute.PlaylistCategory(it)) }
+            onCategoryClick = { name ->
+                // 网易云分类按名字查，没有 id
+                state.navigate(DesktopRoute.PlatformCategory(MusicPlatform.NETEASE, UnifiedPlaylistTag(id = 0, name = name)))
+            }
         )
-        is DesktopRoute.PlaylistCategory -> PlaylistCategoryPage(
-            category = route.name,
-            viewModel = frameHost.pageViewModel(entry, factory),
-            onPlaylistClick = { id, title -> state.navigate(DesktopRoute.Playlist(id, title)) }
-        )
-        is DesktopRoute.PlatformCategory -> PlatformCategoryPage(
+        is DesktopRoute.PlatformCategory -> CategoryPlaylistsPage(
             platform = route.platform,
-            parentCategoryId = route.parentCategoryId,
-            parentCategoryName = route.parentCategoryName,
-            initialCategoryId = route.categoryId,
-            initialCategoryName = route.name,
-            initialColorIndex = route.colorIndex,
-            musicViewModel = deps.platformMusicViewModel(route.platform),
+            category = route.category,
             viewModel = frameHost.viewModelFor(
                 entry.id,
                 PlatformCategoryPlaylistsViewModel::class,
-                { emptyFlow() }
+                { it.toastEvent }
             ) { deps.platformCategoryPlaylistsViewModel(route.platform) },
-            onPlaylistClick = { playlist -> state.openPlaylistEntity(playlist.id.canonical, playlist.name, false) }
+            onPlaylistClick = { state.openPlaylistEntity(it.id.canonical, it.name) }
+        )
+        is DesktopRoute.PlatformScene -> PlatformSceneDetailPage(
+            viewModel = frameHost.viewModelFor(
+                entry.id,
+                PlatformSceneDetailViewModel::class,
+                { emptyFlow() }
+            ) { deps.platformSceneDetailViewModel(route.scene) },
+            controller = controller
         )
         is DesktopRoute.Artist -> ArtistPage(
             artistId = route.id,
@@ -170,7 +182,8 @@ internal fun RouteContent(
         is DesktopRoute.PlatformProfile -> PlatformProfilePage(
             viewModel = frameHost.viewModelFor(entry.id, PlatformProfileViewModel::class, { emptyFlow() }) {
                 deps.platformProfileViewModel(route.platform)
-            }
+            },
+            controller = controller
         )
         is DesktopRoute.FollowList -> FollowListPage(
             uid = route.uid,

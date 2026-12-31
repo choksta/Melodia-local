@@ -45,7 +45,12 @@ data class KugouTrackItemDto(
     val fee: Int = 0,
     val playable: Boolean = true,
     val publishTimeMs: Long = 0L,
-    val addTimeMs: Long = 0L
+    val addTimeMs: Long = 0L,
+    val publishDate: String = "",
+    val reason: String? = null,
+    val subReason: String? = null,
+    val climaxStartMs: Long? = null,
+    val climaxEndMs: Long? = null
 ) {
     fun toUnifiedTrack(): UnifiedTrack {
         val unifiedArtists = artists.map { it.toUnifiedArtist() }
@@ -76,7 +81,9 @@ data class KugouTrackItemDto(
                 albumAudioId = albumAudioId.takeIf { it > 0L },
                 albumId = albumId.takeIf { it.isNotBlank() && it != "0" },
                 playlistFileId = fileId.takeIf { it > 0L },
-                playlistAddTimeMs = addTimeMs.takeIf { it > 0L }
+                playlistAddTimeMs = addTimeMs.takeIf { it > 0L },
+                climaxStartMs = climaxStartMs,
+                climaxEndMs = climaxEndMs
             )
         )
     }

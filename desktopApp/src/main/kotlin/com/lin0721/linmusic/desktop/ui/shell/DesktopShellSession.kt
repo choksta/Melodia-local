@@ -42,7 +42,12 @@ fun rememberDesktopShellSession(
     val pane = rememberPaneLayoutState(deps.desktopPreferences, scope, startupSnapshot)
     val saveableStateHolder = rememberSaveableStateHolder()
     return remember(lyricsView, pane, saveableStateHolder) {
-        val state = DesktopAppState(lyricsView, pane, deps.libraryViewModel.asViewControl()) { open ->
+        val state = DesktopAppState(
+            lyricsView,
+            pane,
+            deps.libraryViewModel.asViewControl(),
+            songCommentController = deps.songCommentController
+        ) { open ->
             scope.launch { deps.desktopPreferences.saveNowPlayingPanelOpen(open) }
         }
         val frameHost = DesktopFrameHost(

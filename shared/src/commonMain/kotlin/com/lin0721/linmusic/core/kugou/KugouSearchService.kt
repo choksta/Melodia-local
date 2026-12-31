@@ -187,7 +187,7 @@ class KugouSearchService(
     }
 
     // module/search_hot.js
-    suspend fun getHotSearches(): Result<List<KugouHotSearchItem>> = runCatchingCancellable {
+    suspend fun getHotSearchBoards(): Result<KugouHotSearchBoards> = runCatchingCancellable {
         val response = gatewayClient.executeRequest(
             KugouRequestOptions(
                 method = "GET",
@@ -201,8 +201,14 @@ class KugouSearchService(
             )
         )
         ensureKugouBizSuccess(response, "获取酷狗热搜失败")
+        parseHotSearchBoards(response.bodyJson?.get("data"))
+    }
 
-        val dataNode = response.bodyJson?.get("data")
+    suspend fun getHotSearches(): Result<List<KugouHotSearchItem>> =
+        getHotSearchBoards().map { it.boards.firstOrNull()?.items.orEmpty() }
+
+    internal fun parseHotSearchBoards(dataNode: JsonElement?): KugouHotSearchBoards {
+        val updatedAt = (dataNode as? JsonObject)?.long("timestamp")?.takeIf { it > 0L }?.times(1000L) ?: 0L
         val rawTabsOrList = when (dataNode) {
             is JsonObject -> dataNode["list"]?.jsonArrayOrNull()
                 ?: dataNode["info"]?.jsonArrayOrNull()
@@ -211,18 +217,30 @@ class KugouSearchService(
             else -> emptyList()
         }
 
-        val collected = ArrayList<KugouHotSearchItem>()
+        val boards = ArrayList<KugouHotSearchBoard>()
+        val flatItems = ArrayList<KugouHotSearchItem>()
         for (elem in rawTabsOrList) {
             val obj = elem.jsonObjectOrNull() ?: continue
             val nested = obj["keywords"]?.jsonArrayOrNull() ?: obj["list"]?.jsonArrayOrNull()
             if (nested != null) {
-                nested.mapNotNull { it.jsonObjectOrNull()?.let(::parseHotItem) }
-                    .forEach { collected.add(it) }
+                val boardItems = nested.mapNotNull { it.jsonObjectOrNull()?.let(::parseHotItem) }
+                    .distinctBy { it.keyword }
+                if (boardItems.isNotEmpty()) {
+                    boards.add(
+                        KugouHotSearchBoard(
+                            name = obj.string("name").trim(),
+                            items = boardItems
+                        )
+                    )
+                }
             } else {
-                parseHotItem(obj)?.let { collected.add(it) }
+                parseHotItem(obj)?.let(flatItems::add)
             }
         }
-        collected.distinctBy { it.keyword }
+        if (boards.isEmpty() && flatItems.isNotEmpty()) {
+            boards.add(KugouHotSearchBoard(name = "", items = flatItems.distinctBy { it.keyword }))
+        }
+        return KugouHotSearchBoards(boards = boards, updatedAt = updatedAt)
     }
 
     // module/search_suggest.js
@@ -480,10 +498,11 @@ class KugouSearchService(
     private fun parseHotItem(obj: JsonObject): KugouHotSearchItem? {
         val keyword = stripKugouEmTags(obj.firstNonBlank("keyword", "searchWord", "name"))
         if (keyword.isBlank()) return null
+        val rawIcon = obj.firstNonBlank("icon", "icon_url").takeIf { it.isNotBlank() && it != "0" }
         return KugouHotSearchItem(
             keyword = keyword,
             reason = obj.firstNonBlank("reason", "desc", "description"),
-            iconUrl = obj.firstNonBlank("icon", "icon_url").takeIf { it.isNotBlank() }?.let(::normalizeKugouCoverUrl),
+            iconUrl = rawIcon?.let(::normalizeKugouCoverUrl),
             jumpUrl = obj.string("jumpurl").trim()
         )
     }

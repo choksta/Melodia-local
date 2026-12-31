@@ -13,6 +13,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,11 +23,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.comment.visible
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.comment.presentation.previewComments
 import com.lin0721.linmusic.core.comment.ui.CommentsState
+import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.desktop.ui.comments.CommentRow
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
+import org.koin.java.KoinJavaComponent.getKoin
 
 private const val PREVIEW_MAX_LINES = 3
 
@@ -38,9 +42,10 @@ fun CommentsPreviewCard(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val blockStore = remember { getKoin().get<SettingsPreferences>() }.commentBlockStore
     val title = if (state is CommentsState.Success) S.desktop.commentsTitleWithCount(state.total) else S.playlist.commentsDesc
     InfoCard(title, modifier.clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpen)) {
-        when (state) {
+        when (val state = blockStore.visible(state)) {
             is CommentsState.Loading -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = DesktopColors.Accent, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
             }

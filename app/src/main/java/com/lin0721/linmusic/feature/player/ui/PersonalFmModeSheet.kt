@@ -50,6 +50,7 @@ import com.lin0721.linmusic.core.ui.icons.Check
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersonalFmModeSheet(
+    modes: List<PersonalFmMode>,
     currentMode: PersonalFmMode,
     onSelectMode: (PersonalFmMode) -> Unit,
     onDismiss: () -> Unit
@@ -57,8 +58,8 @@ fun PersonalFmModeSheet(
     val queueStrings = S.player.queue
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val recommendModes = remember { PersonalFmMode.entries.filter { !it.isScene } }
-    val sceneModes = remember { PersonalFmMode.entries.filter { it.isScene } }
+    val recommendModes = remember(modes) { modes.filter { !it.isScene } }
+    val sceneModes = remember(modes) { modes.filter { it.isScene } }
 
     fun handleSelect(mode: PersonalFmMode) {
         onSelectMode(mode)
@@ -98,23 +99,27 @@ fun PersonalFmModeSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            if (recommendModes.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                if (sceneModes.isNotEmpty()) {
+                    ModeGroupTitle(queueStrings.fmGroupRecommend)
+                }
+                ModeAuroraRow(
+                    modes = recommendModes,
+                    currentMode = currentMode,
+                    onSelect = ::handleSelect
+                )
+            }
 
-            ModeGroupTitle(queueStrings.fmGroupRecommend)
-            ModeAuroraRow(
-                modes = recommendModes,
-                currentMode = currentMode,
-                onSelect = ::handleSelect
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            ModeGroupTitle(queueStrings.fmGroupScene)
-            ModeAuroraRow(
-                modes = sceneModes,
-                currentMode = currentMode,
-                onSelect = ::handleSelect
-            )
+            if (sceneModes.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                ModeGroupTitle(queueStrings.fmGroupScene)
+                ModeAuroraRow(
+                    modes = sceneModes,
+                    currentMode = currentMode,
+                    onSelect = ::handleSelect
+                )
+            }
         }
     }
 }

@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lin0721.linmusic.BuildConfig
 import com.lin0721.linmusic.core.player.AudioEffectSettings
+import com.lin0721.linmusic.core.comment.BlockedCommenter
+import com.lin0721.linmusic.core.comment.CommentBlockList
 import com.lin0721.linmusic.core.player.CrossfadePolicy
 import com.lin0721.linmusic.core.player.domain.LyricFilterConfig
 import com.lin0721.linmusic.core.player.domain.LyricFilterRules
@@ -16,6 +18,8 @@ import com.lin0721.linmusic.core.preferences.NotificationButtonSetting
 import com.lin0721.linmusic.core.preferences.PlayerButtonLayout
 import com.lin0721.linmusic.core.preferences.PlayerButtonLayoutConfig
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
+import com.lin0721.linmusic.core.preferences.TabletLandscapeStyle
+import com.lin0721.linmusic.core.preferences.TabletPortraitStyle
 import com.lin0721.linmusic.core.preferences.ThemeMode
 import com.lin0721.linmusic.core.preferences.ThemeSettings
 import com.lin0721.linmusic.core.preferences.UiScale
@@ -115,6 +119,7 @@ class SettingsViewModel(
     val hotSearchEnabled = settingsPreferences.hotSearchEnabled.asState(true)
     val playlistTagsEnabled = settingsPreferences.playlistTagsEnabled.asState(true)
     val searchSuggestionEnabled = settingsPreferences.searchSuggestionEnabled.asState(true)
+    val commentBlockList = settingsPreferences.commentBlockStore.blockList.asState(CommentBlockList())
     val homeRecentPlayEnabled = settingsPreferences.homeRecentPlayEnabled.asState(true)
     val homeForYouEnabled = settingsPreferences.homeForYouEnabled.asState(true)
     val homeSearchButtonEnabled = settingsPreferences.homeSearchButtonEnabled.asState(true)
@@ -148,6 +153,7 @@ class SettingsViewModel(
     val showPlaybackSource = settingsPreferences.showPlaybackSource.asState(false)
     val showSongMaxQuality = settingsPreferences.showSongMaxQuality.asState(false)
     val showSongVipBadge = settingsPreferences.showSongVipBadge.asState(true)
+    val showSongTranslation = settingsPreferences.showSongTranslation.asState(true)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val mobileQuality: StateFlow<String> = qualityPlatform
@@ -246,6 +252,10 @@ class SettingsViewModel(
     val startInLibrary = settingsPreferences.startInLibrary.asState(false)
 
     val playerPageMode = settingsPreferences.playerPageMode.asState(SettingsPreferences.PLAYER_PAGE_MODE_AUTO)
+
+    val tabletLandscapeStyle = settingsPreferences.tabletLandscapeStyle.asState(TabletLandscapeStyle.COVER)
+
+    val tabletPortraitStyle = settingsPreferences.tabletPortraitStyle.asState(TabletPortraitStyle.COVER)
 
     val sidePlayerPinned = settingsPreferences.sidePlayerPinned.asState(true)
 
@@ -405,6 +415,7 @@ class SettingsViewModel(
     fun updatePlaylistTagsEnabled(enabled: Boolean) = launchSave { settingsPreferences.savePlaylistTagsEnabled(enabled) }
 
     fun updateSearchSuggestionEnabled(enabled: Boolean) = launchSave { settingsPreferences.saveSearchSuggestionEnabled(enabled) }
+    fun unblockCommenter(user: BlockedCommenter) = launchSave { settingsPreferences.commentBlockStore.unblock(user) }
 
     fun updateHomeRecentPlayEnabled(enabled: Boolean) = launchSave { settingsPreferences.saveHomeRecentPlayEnabled(enabled) }
 
@@ -500,6 +511,7 @@ class SettingsViewModel(
     fun updateShowPlaybackSource(show: Boolean) = launchSave { settingsPreferences.saveShowPlaybackSource(show) }
     fun updateShowSongMaxQuality(show: Boolean) = launchSave { settingsPreferences.saveShowSongMaxQuality(show) }
     fun updateShowSongVipBadge(show: Boolean) = launchSave { settingsPreferences.saveShowSongVipBadge(show) }
+    fun updateShowSongTranslation(show: Boolean) = launchSave { settingsPreferences.saveShowSongTranslation(show) }
 
     fun updateMobileQuality(quality: String) = launchSave {
         settingsPreferences.saveMobileQuality(qualityPlatform.value, quality)
@@ -642,6 +654,14 @@ class SettingsViewModel(
     fun updateStartInLibrary(enabled: Boolean) = launchSave { settingsPreferences.saveStartInLibrary(enabled) }
 
     fun updatePlayerPageMode(mode: String) = launchSave { settingsPreferences.savePlayerPageMode(mode) }
+
+    fun updateTabletLandscapeStyle(style: TabletLandscapeStyle) = launchSave {
+        settingsPreferences.saveTabletLandscapeStyle(style)
+    }
+
+    fun updateTabletPortraitStyle(style: TabletPortraitStyle) = launchSave {
+        settingsPreferences.saveTabletPortraitStyle(style)
+    }
 
     fun updateSidePlayerPinned(pinned: Boolean) = launchSave { settingsPreferences.saveSidePlayerPinned(pinned) }
 

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.lin0721.linmusic.core.comment.domain.SongCommentController
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequest
 import com.lin0721.linmusic.core.platform.AlbumId
 import com.lin0721.linmusic.core.platform.ArtistId
 import com.lin0721.linmusic.core.platform.PlatformEntityId
@@ -15,11 +17,13 @@ import com.lin0721.linmusic.core.ui.components.CoverPreviewRequest
 import com.lin0721.linmusic.desktop.data.LibraryMode
 import com.lin0721.linmusic.desktop.data.LibraryViewMode
 import com.lin0721.linmusic.desktop.ui.comments.CommentsHost
+import com.lin0721.linmusic.desktop.ui.comments.asCommentsHost
 import com.lin0721.linmusic.desktop.ui.home.HOME_TAB_ALL
 import com.lin0721.linmusic.desktop.ui.home.HOME_TAB_MUSIC
 import com.lin0721.linmusic.desktop.ui.library.LibraryExtraFilter
 import com.lin0721.linmusic.desktop.ui.lyricsview.LyricsViewState
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.desktop.ui.navigation.BackStack
 import com.lin0721.linmusic.desktop.ui.navigation.DesktopRoute
 import com.lin0721.linmusic.desktop.ui.nowplaying.DockOverlay
@@ -30,6 +34,7 @@ import com.lin0721.linmusic.feature.library.ui.LibraryFilter
 import com.lin0721.linmusic.feature.library.ui.LibraryItem
 import com.lin0721.linmusic.feature.library.ui.LibraryItemType
 import com.lin0721.linmusic.feature.library.ui.LibrarySortOrder
+import com.lin0721.linmusic.feature.music.ui.PlatformHomePage
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -40,8 +45,11 @@ class DesktopAppState(
     val lyricsView: LyricsViewState,
     val pane: PaneLayoutState,
     private val library: LibraryViewControl,
+    private val songCommentController: SongCommentController? = null,
     private val persistDockOpen: (Boolean) -> Unit
 ) {
+    var homePlatform by mutableStateOf(MusicPlatform.NETEASE)
+        private set
     var homeTab by mutableStateOf(HOME_TAB_ALL)
         private set
     var showNewWorks by mutableStateOf(false)
@@ -85,6 +93,7 @@ class DesktopAppState(
         private set
     var playlistComments by mutableStateOf<CommentsHost?>(null)
         private set
+    val songCommentsHost: CommentsHost? = songCommentController?.asCommentsHost()
 
     // 歌单评论所属页面的栈帧，还原时只在同一栈帧上恢复该面板
     private var playlistCommentsEntryId: Long? = null
@@ -159,8 +168,12 @@ class DesktopAppState(
     }
 
     private fun restore(ui: UiSnapshot) {
-        homeTab = ui.homeTab
-        showNewWorks = ui.showNewWorks
+        homeTab = normalizeHomeTab(ui.homeTab, homePlatform)
+        showNewWorks = if (homePlatform.usesPlatformRepository || homePlatform == MusicPlatform.LOCAL) {
+            false
+        } else {
+            ui.showNewWorks
+        }
         applyLibraryMode(ui.libraryMode)
         pane.updateViewMode(ui.libraryViewMode, LibraryMode.DEFAULT)
         pane.updateViewMode(ui.libraryExpandedViewMode, LibraryMode.EXPANDED)
@@ -190,11 +203,34 @@ class DesktopAppState(
         showNewWorks = false
     }
 
-    // 点任意主胶囊都回到该 tab 的默认内容，「最新」只能由二级胶囊单独选中；
-    // 已在「音乐」默认内容时再点「音乐」则回到「全部」，收起二级胶囊
-    fun selectHomeTab(tab: Int) = record {
-        homeTab = if (tab == HOME_TAB_MUSIC && homeTab == HOME_TAB_MUSIC && !showNewWorks) HOME_TAB_ALL else tab
+    private fun normalizeHomeTab(tab: Int, platform: MusicPlatform): Int = when {
+        platform == MusicPlatform.LOCAL -> HOME_TAB_ALL
+        platform.usesPlatformRepository -> if (tab in PlatformHomePage.entries.indices) tab else HOME_TAB_ALL
+        else -> tab
+    }
+
+    // 切换浏览平台时回到首页默认页（推荐/全部），不额外增加历史步骤
+    fun syncHomePlatform(platform: MusicPlatform) {
+        if (homePlatform == platform) return
+        homePlatform = platform
+        homeTab = HOME_TAB_ALL
         showNewWorks = false
+        absorbUiChange()
+    }
+
+    // 网易云再点「音乐」回到「全部」；外部平台四个胶囊平级，重复点击停留在当前页
+    fun selectHomeTab(tab: Int) {
+        val isExternal = homePlatform.usesPlatformRepository
+        val normalized = normalizeHomeTab(tab, homePlatform)
+        if (isExternal && normalized == homeTab && !showNewWorks) return
+        record {
+            homeTab = if (!isExternal && homePlatform == MusicPlatform.NETEASE && normalized == HOME_TAB_MUSIC && homeTab == HOME_TAB_MUSIC && !showNewWorks) {
+                HOME_TAB_ALL
+            } else {
+                normalized
+            }
+            showNewWorks = false
+        }
     }
 
     fun selectNewWorks(selected: Boolean) = record { showNewWorks = selected }
@@ -396,6 +432,17 @@ class DesktopAppState(
             playlistCommentsEntryId = backStack.currentEntry.id
             dockOverlay = DockOverlay.PlaylistComments
             applyDockOpen(true)
+        }
+    }
+
+    // 单曲评论不绑定当前页面，换页时保持展开以支持边看评论边跳转用户主页
+    fun openSongComments(request: SongCommentRequest) {
+        songCommentController?.open(request)
+        if (!isOverlayOpen(DockOverlay.SongComments)) {
+            record {
+                dockOverlay = DockOverlay.SongComments
+                applyDockOpen(true)
+            }
         }
     }
 

@@ -3,6 +3,8 @@ package com.lin0721.linmusic.desktop.player
 import com.lin0721.linmusic.core.platform.KugouTrackMeta
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.UnifiedAudioQuality
+import com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRouter
+import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlaybackPreferences
 import com.lin0721.linmusic.core.player.PlaybackTrackMeta
 import com.lin0721.linmusic.core.player.PlatformPlaybackProvider
@@ -126,7 +128,8 @@ class MpvPlaybackControllerKugouTest {
 
     private fun newController(
         provider: FakeKugouPlaybackProvider,
-        fallbackUrl: String? = null
+        fallbackUrl: String? = null,
+        platformDiscoverRouter: PlatformDiscoverRouter? = null
     ): MpvPlaybackController {
         val repository = Proxy.newProxyInstance(
             PlaybackRepository::class.java.classLoader,
@@ -163,7 +166,8 @@ class MpvPlaybackControllerKugouTest {
             scope = scope,
             engineOptions = mapOf("ao" to "null"),
             externalResolver = ExternalTrackResolver(listOf(pluginProvider), sourcePreferences = null),
-            platformPlaybackRouter = PlatformPlaybackRouter(listOf(provider))
+            platformPlaybackRouter = PlatformPlaybackRouter(listOf(provider)),
+            platformDiscoverRouter = platformDiscoverRouter
         ).also { controller = it }
     }
 
@@ -235,5 +239,32 @@ class MpvPlaybackControllerKugouTest {
         assertTrue("换源失败时应兜底播放官方试听并提示", await(10_000) {
             controller.currentPosition.value > 200L && messages.any { it.contains("试听") }
         })
+    }
+
+    @Test
+    fun climaxStartBeyondActualAudioReplaysSameTrackFromBeginning() {
+        val clip = File(dir, "clip.wav").apply { writeBytes(wavBytes) }
+        val provider = FakeKugouPlaybackProvider { SongPlaybackInfo(url = clip.absolutePath, level = "standard") }
+        val controller = newController(provider, platformDiscoverRouter = PlatformDiscoverRouter(emptyMap()))
+        val messages = CopyOnWriteArrayList<String>()
+        scope.launch { controller.messages.collect { messages += it } }
+        Thread.sleep(300)
+
+        fun fmItem(id: Long, hash: String) = QueueItem(
+            songId = id,
+            title = hash,
+            artist = "歌手",
+            coverUrl = "",
+            durationMs = 200_000L,
+            trackId = TrackId.kugou(hash),
+            kugouMeta = KugouTrackMeta(hash = hash, climaxStartMs = 61_000L, climaxEndMs = 91_000L)
+        )
+        controller.switchPersonalFmPlatform(MusicPlatform.KUGOU)
+        controller.switchPersonalFmMode(PersonalFmMode.KUGOU_CLIMAX)
+        controller.startPersonalFm(listOf(fmItem(-1L, "aa"), fmItem(-2L, "bb")), MusicPlatform.KUGOU)
+
+        assertTrue("应改从头播放", await(10_000) { controller.currentPosition.value in 200L..2_000L })
+        assertEquals("-1", controller.nowPlaying.value?.mediaId)
+        assertTrue("不应提示播放失败: $messages", messages.isEmpty())
     }
 }

@@ -2,9 +2,11 @@ package com.lin0721.linmusic.core.ui.skin
 
 import androidx.compose.ui.graphics.Color
 import com.lin0721.linmusic.core.preferences.ThemeSettings
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.theme.MelodiaPalette
 import com.lin0721.linmusic.core.ui.theme.MelodiaPalettes
 import com.lin0721.linmusic.core.ui.theme.PaneBackdrop
+import com.lin0721.linmusic.core.ui.theme.PlatformAccentColors
 import com.lin0721.linmusic.core.ui.theme.ThemeAccents
 
 // 皮肤文件 colors 下的字段名；key 与 MelodiaPalette 属性同名，改名会让已发布的皮肤失效
@@ -89,13 +91,14 @@ fun MelodiaPalette.withOverrides(overrides: Map<PaletteToken, Color>): MelodiaPa
 
 fun MelodiaPalette.toTokenMap(): Map<PaletteToken, Color> = PaletteToken.entries.associateWith { it.read(this) }
 
-// 用户选了自定义色或系统动态色时优先于皮肤主色，否则皮肤写了主色就用皮肤的
+// 用户选了自定义色或系统动态色时优先于皮肤主色，否则皮肤写了主色就用皮肤的；都没有时默认主色跟随平台
 fun resolveSkinPalette(
     isDark: Boolean,
     accentId: String,
     customHex: String?,
     skin: Skin?,
-    dynamicColor: Color? = null
+    dynamicColor: Color? = null,
+    platform: MusicPlatform = MusicPlatform.NETEASE
 ): MelodiaPalette {
     val overrides = skin?.colors(isDark).orEmpty()
     val base = MelodiaPalettes.of(isDark).withOverrides(overrides - PaletteToken.accentDerived - PaletteToken.ACCENT)
@@ -105,7 +108,9 @@ fun resolveSkinPalette(
     if (skinAccent != null && !userPicked) {
         return base.withAccent(skinAccent).withOverrides(overrides.filterKeys { it in PaletteToken.accentDerived })
     }
-    return base.withAccent(ThemeAccents.resolve(accentId, customHex, isDark, dynamicColor))
+    return ThemeAccents.pickedColor(accentId, customHex, isDark, dynamicColor)?.let(base::withAccent)
+        ?: PlatformAccentColors.of(platform, isDark)?.applyTo(base)
+        ?: base.withAccent(ThemeAccents.defaultColor(platform, isDark))
 }
 
 // 背景图解码成功后才调用，内部铺底随之改透明
@@ -113,10 +118,16 @@ fun MelodiaPalette.withBackdrop(background: SkinBackground?): MelodiaPalette =
     copy(backdrop = background?.let { PaneBackdrop(dim = it.dim, paneOpacity = it.paneOpacity, playerDim = it.effectivePlayerDim) })
 
 // 切换皮肤后画面是否会变：色板或背景图有变化才走切换动画，否则扩散动画等不到新主题
-fun skinSwitchChangesTheme(settings: ThemeSettings, systemDark: Boolean, current: Skin?, target: Skin?): Boolean {
+fun skinSwitchChangesTheme(
+    settings: ThemeSettings,
+    systemDark: Boolean,
+    current: Skin?,
+    target: Skin?,
+    platform: MusicPlatform = MusicPlatform.NETEASE
+): Boolean {
     fun paletteOf(skin: Skin?): MelodiaPalette {
         val isDark = settings.mode.isDark(systemDark)
-        return resolveSkinPalette(isDark, settings.accentId(isDark), settings.customHex(isDark), skin)
+        return resolveSkinPalette(isDark, settings.accentId(isDark), settings.customHex(isDark), skin, platform = platform)
     }
     if (current?.id == target?.id) return false
     val hasBackground = current?.background != null || target?.background != null

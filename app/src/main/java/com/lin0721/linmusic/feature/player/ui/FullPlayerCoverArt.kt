@@ -21,9 +21,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -119,6 +121,14 @@ fun FullPlayerCoverArt(
         )
 
         var coverContainerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        val coverTransition = LocalPlayerCoverTransition.current
+        val density = LocalDensity.current
+        val coverPaddingPx = with(density) { (MelodiaSpacing.lg + coverExtraInset).toPx() }
+        if (coverTransition != null) {
+            DisposableEffect(coverTransition) {
+                onDispose { coverTransition.sidebarCoverBounds = null }
+            }
+        }
 
         // 槽位节点常驻，仅在布局/图层阶段读取过渡进度，避免每帧整页重组或节点重建
         Box(
@@ -152,7 +162,19 @@ fun FullPlayerCoverArt(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onGloballyPositioned { coverContainerCoords = it }
+                        .onGloballyPositioned { coords ->
+                            coverContainerCoords = coords
+                            if (coverTransition != null) {
+                                val container = coords.unclippedBoundsInRoot()
+                                val cover = container.copy(
+                                    left = container.left + coverPaddingPx,
+                                    right = (container.right - coverPaddingPx).coerceAtLeast(container.left + coverPaddingPx)
+                                )
+                                val viewport = viewportCoordinatesProvider()?.takeIf { it.isAttached }?.boundsInRoot()
+                                coverTransition.sidebarCoverBounds =
+                                    cover.takeIf { viewport == null || isCoverVisibleEnough(it, viewport) }
+                            }
+                        }
                 ) {
                     val motion = LocalUiMotion.current
                     var isBoxDynamicCoverReady by remember { mutableStateOf(false) }
@@ -171,9 +193,10 @@ fun FullPlayerCoverArt(
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer {
+                                val handoffHide = coverTransition?.isHandoffActive == true
                                 val p = dynamicCoverProgressProvider().coerceIn(0f, 1f)
                                 if (p <= 0f) {
-                                    alpha = 1f
+                                    alpha = if (handoffHide) 0f else 1f
                                     scaleX = 1f
                                     scaleY = 1f
                                     translationX = 0f
@@ -219,7 +242,7 @@ fun FullPlayerCoverArt(
                             contentPadding = MelodiaSpacing.lg + coverExtraInset,
                             contentScale = ContentScale.Crop,
                             shape = RoundedCornerShape(RadiusCompact),
-                            elevation = 6.dp,
+                            elevation = SidebarCoverElevation,
                             modifier = Modifier.fillMaxWidth(),
                             onCancelPending = onCancelSwipe,
                             queueTarget = queueTarget,

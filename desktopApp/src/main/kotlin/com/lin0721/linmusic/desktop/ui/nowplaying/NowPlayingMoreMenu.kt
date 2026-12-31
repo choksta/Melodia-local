@@ -99,6 +99,7 @@ internal fun NowPlayingMoreMenu(
     val detailState by playerViewModel.songDetailState.collectAsState()
     val collectState by playerViewModel.collectState.collectAsState()
     val personalFmMode by playerViewModel.personalFmMode.collectAsState()
+    val personalFmModes by playerViewModel.personalFmModes.collectAsState()
     val currentQueueItem by controller.currentQueueItem.collectAsState()
 
     // 红心与下一首播放用不到，只借用收藏二级菜单与新建歌单对话框
@@ -143,15 +144,18 @@ internal fun NowPlayingMoreMenu(
 
     DesktopMenu(expanded = expanded, onDismiss = onDismiss, offset = offset, width = MoreMenuWidth) {
         if (isPersonalFm) {
-            SubMenuItem(S.desktop.fmMode(personalFmMode.displayName), icon = MelodiaIcons.Radio, width = 300.dp) {
-                PersonalFmModeGrid(
-                    currentMode = personalFmMode,
-                    onSelectMode = { mode ->
-                        onDismiss()
-                        if (mode != personalFmMode) playerViewModel.switchPersonalFmMode(mode)
-                    },
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+            if (personalFmModes.isNotEmpty()) {
+                SubMenuItem(S.desktop.fmMode(S.home.fmModeName(personalFmMode)), icon = MelodiaIcons.Radio, width = 300.dp) {
+                    PersonalFmModeGrid(
+                        modes = personalFmModes,
+                        currentMode = personalFmMode,
+                        onSelectMode = { mode ->
+                            onDismiss()
+                            if (mode != personalFmMode) playerViewModel.switchPersonalFmMode(mode)
+                        },
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
             MenuItem(S.player.core.dislikeActionDesc, icon = MelodiaIcons.Delete, onClick = {
                 onDismiss()

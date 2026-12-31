@@ -12,6 +12,7 @@ import com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRepository
 import com.lin0721.linmusic.core.platform.repository.UnifiedPlaylistTag
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.feature.music.data.StyleCoverCache
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +28,8 @@ sealed interface PlatformMusicUiState {
     data class Error(val message: String) : PlatformMusicUiState
     data class Success(
         val categories: List<UnifiedPlaylistTag>,
-        val selectedCategoryId: Int
+        val selectedCategoryId: Int,
+        val covers: Map<Int, String> = emptyMap()
     ) : PlatformMusicUiState
 }
 
@@ -40,7 +42,8 @@ class PlatformMusicViewModel(
     private val settingsPreferences: SettingsPreferences? = null,
     private val enablement: PlatformEnablement? = null,
     private val platformEnabledFlow: Flow<Boolean>? =
-        enablement?.observe(platform) ?: settingsPreferences?.let { PlatformEnablement(it).observe(platform) }
+        enablement?.observe(platform) ?: settingsPreferences?.let { PlatformEnablement(it).observe(platform) },
+    private val coverCache: StyleCoverCache? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<PlatformMusicUiState>(PlatformMusicUiState.Loading)
@@ -50,6 +53,7 @@ class PlatformMusicViewModel(
     private var accountInitialized = false
     private var lastAccountId: AccountId? = null
     private var categoriesJob: Job? = null
+    private val loadingCoverGroups = HashSet<Int>()
 
     init {
         viewModelScope.launch {
@@ -106,9 +110,13 @@ class PlatformMusicViewModel(
                         _uiState.value = PlatformMusicUiState.Empty
                         return@fold
                     }
+                    val cachedCovers = coverCache?.ensureLoaded()
+                        ?.mapKeys { it.key.toInt() }
+                        .orEmpty()
                     _uiState.value = PlatformMusicUiState.Success(
                         categories = categories,
-                        selectedCategoryId = categories.first().id
+                        selectedCategoryId = categories.first().id,
+                        covers = cachedCovers
                     )
                 },
                 onFailure = { error ->
@@ -123,6 +131,35 @@ class PlatformMusicViewModel(
         if (current.selectedCategoryId == categoryId) return
         if (current.categories.none { it.id == categoryId }) return
         _uiState.value = current.copy(selectedCategoryId = categoryId)
+    }
+
+    // 仅拉取指定一级分类下尚未有封面的二级分类，同组在拉取中跳过，失败不提示
+    fun loadCovers(groupId: Int) {
+        val current = _uiState.value as? PlatformMusicUiState.Success ?: return
+        if (!loadingCoverGroups.add(groupId)) return
+        val group = current.categories.firstOrNull { it.id == groupId } ?: run {
+            loadingCoverGroups.remove(groupId)
+            return
+        }
+        val missingIds = group.children.map { it.id }.filter { it !in current.covers }
+        if (missingIds.isEmpty()) {
+            loadingCoverGroups.remove(groupId)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                if (!isPlatformEnabled()) return@launch
+                val fetched = runCatchingCancellable {
+                    discoverRepository.getCategoryCovers(platform, missingIds).first().getOrThrow()
+                }.getOrNull().orEmpty()
+                if (fetched.isEmpty()) return@launch
+                coverCache?.putAll(fetched.mapKeys { it.key.toLong() })
+                val latest = _uiState.value as? PlatformMusicUiState.Success ?: return@launch
+                _uiState.value = latest.copy(covers = latest.covers + fetched)
+            } finally {
+                loadingCoverGroups.remove(groupId)
+            }
+        }
     }
 
     private suspend fun isPlatformEnabled(): Boolean =

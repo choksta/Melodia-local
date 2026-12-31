@@ -335,7 +335,8 @@ class PlatformPlaybackRouter(
     // 平台歌单/专辑/榜单起播时写入本机最近播放，同一来源连续切歌不重复记录
     private suspend fun recordRecentSource(platform: MusicPlatform, source: PlaySource?) {
         val prefs = playbackPreferences ?: return
-        if (source == null || source.platform != platform) return
+        // 电台没有可打开的详情页，不进最近播放
+        if (source == null || source.platform != platform || source.kind == PlaySource.Kind.STATION) return
         val rawId = source.effectiveRawId
         if (rawId.isBlank() || rawId == "0") return
         val accountKey = userPreferences?.activeAccountOf(platform)

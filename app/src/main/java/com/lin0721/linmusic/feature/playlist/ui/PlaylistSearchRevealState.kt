@@ -51,8 +51,19 @@ class SearchBarRevealState internal constructor(
     private val motion: UiMotion,
     private val flingVelocityThresholdPx: Float
 ) {
-    // 搜索栏自身高度，由调用方在 onSizeChanged 中回填
-    var searchBarHeightPx by mutableFloatStateOf(0f)
+    private var barHeightPx by mutableFloatStateOf(0f)
+
+    // 搜索栏自身高度，由调用方在 onSizeChanged 中回填；转屏后高度会变，展开态直接跟到新高度
+    var searchBarHeightPx: Float
+        get() = barHeightPx
+        set(value) {
+            if (value == barHeightPx) return
+            if (isOpen && !isClosing) {
+                settleJob?.cancel()
+                revealPx = value
+            }
+            barHeightPx = value
+        }
 
     // 0f 完全隐藏，searchBarHeightPx 完全展开
     var revealPx by mutableFloatStateOf(0f)

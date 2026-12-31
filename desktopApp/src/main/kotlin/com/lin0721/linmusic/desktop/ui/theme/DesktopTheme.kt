@@ -24,6 +24,8 @@ import com.lin0721.linmusic.core.ui.skin.LocalImmersiveBasePalette
 import com.lin0721.linmusic.core.ui.skin.Skin
 import com.lin0721.linmusic.core.ui.skin.coverPolicy
 import com.lin0721.linmusic.core.ui.skin.immersiveBasePalette
+import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.ui.theme.LocalAccentPlatform
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaPalette
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaStyle
 import com.lin0721.linmusic.core.ui.theme.LocalSkinBackdrop
@@ -105,6 +107,7 @@ fun numericTextStyle(base: TextStyle = LocalTextStyle.current): TextStyle {
 fun MelodiaDesktopTheme(
     uiScale: Float = 1f,
     palette: MelodiaPalette = MelodiaPalettes.dark,
+    accentPlatform: MusicPlatform = MusicPlatform.NETEASE,
     style: MelodiaStyle = MelodiaStyle.Default,
     fonts: ResolvedFonts = ResolvedFonts(),
     backdrop: SkinBackdropHost? = null,
@@ -121,6 +124,7 @@ fun MelodiaDesktopTheme(
     CompositionLocalProvider(
         LocalDensity provides scaledDensity,
         LocalMelodiaPalette provides palette,
+        LocalAccentPlatform provides accentPlatform,
         LocalMelodiaStyle provides style,
         LocalMelodiaFonts provides fonts,
         LocalSkinBackdrop provides backdrop?.takeIf { palette.backdrop != null },

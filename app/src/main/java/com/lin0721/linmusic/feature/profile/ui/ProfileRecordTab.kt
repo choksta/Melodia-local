@@ -101,12 +101,13 @@ fun LazyListScope.profileRecordItems(
 // 加上胶囊自身 20dp 内边距会让文字比上面「歌单/动态/听歌排行」多缩进一倍，看着没对齐；
 // 这里直接把胶囊容器本身跟其它区块一样固定在 20dp，垂直间距也跟其它行保持一致
 @Composable
-private fun ProfileRankSubTabs(
+internal fun ProfileRankSubTabs(
     subTab: Int,
-    onSubTabSelected: (Int) -> Unit
+    onSubTabSelected: (Int) -> Unit,
+    labels: List<String>? = null
 ) {
     val p = S.social.profile
-    val rankSubTabs = remember(p) { listOf(p.rankAllTime, p.rankRecentWeek) }
+    val rankSubTabs = labels ?: remember(p) { listOf(p.rankAllTime, p.rankRecentWeek) }
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -2,6 +2,7 @@ package com.lin0721.linmusic.feature.message.ui
 
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.log.AppLogger
+import com.lin0721.linmusic.feature.message.data.ALL_CONVERSATIONS
 import com.lin0721.linmusic.feature.message.data.MessageRepository
 import com.lin0721.linmusic.feature.message.data.PrivateReadPreferences
 import com.lin0721.linmusic.feature.message.data.withLocalRead
@@ -110,16 +111,14 @@ class PrivateUnreadMonitor(
         }
     }
 
-    // 拖掉总未读角标：重拉一页会话全部记为本地已读；超出这一页的会话下次轮询仍会计入
+    // 拖掉总未读角标：全部会话记为本地已读，截止时间取服务端最新消息，避免本机时钟偏差
     fun markAllRead() {
         scope.launch {
             val uid = currentUid ?: return@launch
             _unreadCount.value = 0
             messageRepository.getPrivateConversations(selfUid = uid, cursor = 0L, limit = POLL_LIMIT).first()
                 .onSuccess { page ->
-                    page.items.filter { it.unreadCount > 0 }.forEach {
-                        readPreferences.markRead(uid, it.user.uid, it.lastTime)
-                    }
+                    readPreferences.markAllRead(uid, page.items.maxOfOrNull { it.lastTime } ?: 0L)
                 }
                 .onFailure { error -> AppLogger.w(TAG, "私信全部已读拉取会话失败", error) }
             _conversationsChanged.tryEmit(Unit)
@@ -140,10 +139,13 @@ class PrivateUnreadMonitor(
             .onSuccess { page ->
                 if (currentUid == uid) {
                     val readTimes = readPreferences.snapshot(uid)
-                    val locallyRead = page.items.sumOf { conversation ->
-                        conversation.unreadCount - conversation.withLocalRead(readTimes).unreadCount
+                    if (currentUid != uid) return@onSuccess
+                    val remaining = page.items.sumOf { it.withLocalRead(readTimes).unreadCount }
+                    // 服务端总数含首页之外的旧未读，全部已读后只能按首页统计
+                    val count = if (ALL_CONVERSATIONS in readTimes) remaining else {
+                        val locallyRead = page.items.sumOf { it.unreadCount } - remaining
+                        (page.newMsgCount - locallyRead).coerceAtLeast(0)
                     }
-                    val count = (page.newMsgCount - locallyRead).coerceAtLeast(0)
                     if (count != _unreadCount.value) {
                         _unreadCount.value = count
                         _conversationsChanged.tryEmit(Unit)

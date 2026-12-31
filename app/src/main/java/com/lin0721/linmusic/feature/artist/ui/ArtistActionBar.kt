@@ -104,28 +104,7 @@ fun ArtistActionBar(
                 Spacer(Modifier.width(12.dp))
 
                 // 关注状态卡片
-                Box(
-                    modifier = Modifier
-                        .pressable(
-                            style = MelodiaPress.Action,
-                            shape = RoundedCornerShape(PillRadius),
-                            onClick = onFollowClick
-                        )
-                        .border(
-                            border = if (isFollowed) BorderStroke(1.dp, MelodiaColors.Overlay.copy(alpha = 0.4f))
-                            else BorderStroke(0.dp, Color.Transparent),
-                            shape = RoundedCornerShape(PillRadius)
-                        )
-                        .background(if (isFollowed) Color.Transparent else MaterialTheme.colorScheme.primary)
-                        .padding(horizontal = MelodiaSpacing.md, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = if (isFollowed) a.followedButton else a.followButton,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                ArtistFollowButton(isFollowed = isFollowed, onClick = onFollowClick)
 
                 Spacer(Modifier.width(MelodiaSpacing.md))
 
@@ -167,5 +146,35 @@ fun ArtistActionBar(
                 Icon(MelodiaIcons.Play, S.explore.music.playAllDesc, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp))
             }
         }
+    }
+}
+
+@Composable
+internal fun ArtistFollowButton(
+    isFollowed: Boolean,
+    onClick: () -> Unit
+) {
+    val a = S.artist
+    Box(
+        modifier = Modifier
+            .pressable(
+                style = MelodiaPress.Action,
+                shape = RoundedCornerShape(PillRadius),
+                onClick = onClick
+            )
+            .border(
+                border = if (isFollowed) BorderStroke(1.dp, MelodiaColors.Overlay.copy(alpha = 0.4f))
+                else BorderStroke(0.dp, Color.Transparent),
+                shape = RoundedCornerShape(PillRadius)
+            )
+            .background(if (isFollowed) Color.Transparent else MaterialTheme.colorScheme.primary)
+            .padding(horizontal = MelodiaSpacing.md, vertical = 6.dp)
+    ) {
+        Text(
+            text = if (isFollowed) a.followedButton else a.followButton,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }

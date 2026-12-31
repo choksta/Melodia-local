@@ -160,7 +160,8 @@ private fun RecentPlayList(
                                 durationText = song.playedAtText.ifBlank { null },
                                 qualitySongId = track.id.takeIf { song.unified == null },
                                 maxBrLevel = track.privilege?.maxBrLevel,
-                                privilegeSt = track.privilege?.st
+                                privilegeSt = track.privilege?.st,
+                                translatedName = track.translatedName
                             ),
                             isActive = currentTrackId == track.id.toString(),
                             isPlaying = isPlaying,

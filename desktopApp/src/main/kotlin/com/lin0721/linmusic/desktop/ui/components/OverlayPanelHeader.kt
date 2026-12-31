@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.desktop.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
@@ -19,23 +21,45 @@ import com.lin0721.linmusic.core.ui.icons.Close
 
 private val CloseButtonSize = 32.dp
 
-// 右侧栏覆盖面板的统一头部：标题、可选的右侧附加内容、始终可见的关闭按钮
+// 右侧栏覆盖面板的统一头部：标题、可选副标题、可选的右侧附加内容、始终可见的关闭按钮
 @Composable
 fun OverlayPanelHeader(
     title: String,
     closeDescription: String,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     trailing: @Composable RowScope.() -> Unit = {}
 ) {
+    val visibleSubtitle = subtitle?.takeIf { it.isNotBlank() }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            title,
-            color = DesktopColors.TextPrimary,
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-            modifier = Modifier.weight(1f)
-        )
+        if (visibleSubtitle != null) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = DesktopColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    visibleSubtitle,
+                    color = DesktopColors.TextGray,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else {
+            Text(
+                title,
+                color = DesktopColors.TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                modifier = Modifier.weight(1f)
+            )
+        }
         trailing()
         IconButton(onClick = onClose, modifier = Modifier.size(CloseButtonSize)) {
             Icon(MelodiaIcons.Close, closeDescription, tint = DesktopColors.TextGray, modifier = Modifier.size(20.dp))

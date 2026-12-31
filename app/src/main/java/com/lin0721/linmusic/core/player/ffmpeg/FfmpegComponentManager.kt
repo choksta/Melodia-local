@@ -1,13 +1,14 @@
 package com.lin0721.linmusic.core.player.ffmpeg
 
 import android.content.Context
-import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import com.lin0721.linmusic.core.player.component.NativeComponentCatalogInfo
 import com.lin0721.linmusic.core.player.component.NativeComponentInstaller
 import com.lin0721.linmusic.core.player.component.NativeComponentState
+import com.lin0721.linmusic.core.player.component.nativeComponentRoot
+import com.lin0721.linmusic.core.player.component.processSupportedAbis
 import com.lin0721.linmusic.core.plugin.DEFAULT_PLUGIN_CATALOG_URL
 import com.lin0721.linmusic.core.plugin.PluginHostInfo
 import com.lin0721.linmusic.core.source.SourceHttpClient
@@ -29,12 +30,12 @@ class FfmpegComponentManager(
     componentDir: File = defaultComponentDir(context),
     catalogUrl: String = DEFAULT_PLUGIN_CATALOG_URL,
     httpClient: OkHttpClient = defaultHttpClient(),
-    supportedAbisProvider: () -> List<String> = { Build.SUPPORTED_ABIS.toList() },
+    supportedAbisProvider: () -> List<String> = ::processSupportedAbis,
     appVersionProvider: () -> String? = { PluginHostInfo.appVersion }
 ) {
     companion object {
         fun defaultComponentDir(context: Context): File =
-            File(context.filesDir, "components/ffmpeg")
+            File(nativeComponentRoot(context), "ffmpeg")
 
         fun defaultLibraryFile(context: Context): File =
             File(defaultComponentDir(context), LIB_FILE_NAME)

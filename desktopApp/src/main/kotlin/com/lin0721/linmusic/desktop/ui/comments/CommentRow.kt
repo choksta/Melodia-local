@@ -49,6 +49,7 @@ import com.lin0721.linmusic.core.comment.presentation.formatLikedCount
 import com.lin0721.linmusic.core.comment.presentation.quotedReplyText
 import com.lin0721.linmusic.core.model.CommentItem
 import com.lin0721.linmusic.core.source.MusicPlatform
+import com.lin0721.linmusic.core.ui.icons.PersonRemove
 import com.lin0721.linmusic.desktop.ui.components.Cover
 import com.lin0721.linmusic.desktop.ui.components.DesktopMenu
 import com.lin0721.linmusic.desktop.ui.components.HoverReveal
@@ -67,7 +68,7 @@ private val MoreButtonSize = 28.dp
 private val SubtleText: Color @Composable @ReadOnlyComposable get() = DesktopColors.TextTertiary
 
 // 单条评论。interactive 为假时是预览卡里的静态展示，不响应悬停、点赞与菜单；
-// 悬停出现“更多”按钮，右键同样打开菜单（复制 / 回复 / 自己的评论可删除）
+// 悬停出现“更多”按钮，右键同样打开菜单（复制 / 回复 / 屏蔽他人 / 自己的评论可删除）
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun CommentRow(
@@ -79,6 +80,7 @@ fun CommentRow(
     onLike: () -> Unit = {},
     onReply: (() -> Unit)? = null,
     onExpandFloor: (() -> Unit)? = null,
+    onBlock: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
     val density = LocalDensity.current
@@ -143,10 +145,12 @@ fun CommentRow(
                         CommentMenu(
                             expanded = menuOpen,
                             canReply = onReply != null,
+                            canBlock = onBlock != null,
                             canDelete = onDelete != null,
                             onDismiss = { menuOpen = false },
                             onCopy = { clipboard.setText(AnnotatedString(comment.content)) },
                             onReply = { onReply?.invoke() },
+                            onBlock = { onBlock?.invoke() },
                             onDelete = { onDelete?.invoke() }
                         )
                     }
@@ -155,10 +159,12 @@ fun CommentRow(
                             expanded = true,
                             offset = contextMenuOffset ?: DpOffset.Zero,
                             canReply = onReply != null,
+                            canBlock = onBlock != null,
                             canDelete = onDelete != null,
                             onDismiss = { contextMenuOffset = null },
                             onCopy = { clipboard.setText(AnnotatedString(comment.content)) },
                             onReply = { onReply?.invoke() },
+                            onBlock = { onBlock?.invoke() },
                             onDelete = { onDelete?.invoke() }
                         )
                     }
@@ -221,15 +227,18 @@ private fun CommentMenu(
     expanded: Boolean,
     offset: DpOffset = DpOffset.Zero,
     canReply: Boolean,
+    canBlock: Boolean,
     canDelete: Boolean,
     onDismiss: () -> Unit,
     onCopy: () -> Unit,
     onReply: () -> Unit,
+    onBlock: () -> Unit,
     onDelete: () -> Unit
 ) {
     DesktopMenu(expanded = expanded, onDismiss = onDismiss, offset = offset, width = 160.dp) {
         SimpleMenuItem(S.social.comment.actionCopy, icon = MelodiaIcons.Copy, onClick = { onDismiss(); onCopy() })
         if (canReply) SimpleMenuItem(S.social.comment.actionReply, icon = MelodiaIcons.Reply, onClick = { onDismiss(); onReply() })
+        if (canBlock) SimpleMenuItem(S.social.comment.actionBlock, icon = MelodiaIcons.PersonRemove, onClick = { onDismiss(); onBlock() })
         if (canDelete) SimpleMenuItem(S.common.delete, icon = MelodiaIcons.Delete, danger = true, onClick = { onDismiss(); onDelete() })
     }
 }

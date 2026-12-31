@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.desktop.ui.playlist
 
+import com.lin0721.linmusic.core.download.yearFromEpochMillis
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.plugin.isPluginCollectionId
@@ -81,6 +82,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.model.PlaylistDetail
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.model.isLikedSongsPlaylist
@@ -140,6 +142,10 @@ import com.lin0721.linmusic.desktop.ui.track.TrackRow
 import com.lin0721.linmusic.desktop.ui.track.artistLinks
 import com.lin0721.linmusic.desktop.ui.track.rememberTrackActions
 import com.lin0721.linmusic.desktop.ui.track.rememberTrackColumnState
+import com.lin0721.linmusic.feature.playlist.domain.AlbumWorkListItem
+import com.lin0721.linmusic.feature.playlist.domain.buildAlbumWorkList
+import com.lin0721.linmusic.feature.playlist.domain.collapsibleWorkKeys
+import com.lin0721.linmusic.feature.playlist.domain.findAlbumWorkHeaderKey
 import com.lin0721.linmusic.feature.playlist.presentation.PlaylistSortKey
 import com.lin0721.linmusic.feature.playlist.presentation.PlaylistSortOrder
 import com.lin0721.linmusic.feature.playlist.presentation.filterTracks
@@ -149,6 +155,8 @@ import com.lin0721.linmusic.feature.playlist.presentation.sortTracks
 import com.lin0721.linmusic.feature.playlist.ui.PlaylistImportState
 import com.lin0721.linmusic.feature.playlist.ui.PlaylistUiState
 import com.lin0721.linmusic.feature.playlist.ui.PlaylistViewModel
+import com.lin0721.linmusic.feature.playlist.ui.playSourceName
+import com.lin0721.linmusic.feature.playlist.ui.shortLabel
 import com.lin0721.linmusic.desktop.ui.components.copyTextToClipboard
 import java.util.Collections
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
@@ -383,6 +391,7 @@ private class PlaylistPlaybackState(
 @Composable
 private fun rememberPlaylistPlaybackState(
     playlist: PlaylistDetail,
+    sourceName: String,
     viewModel: PlaylistViewModel,
     controller: PlaybackController,
     unplayableIds: Set<Long>,
@@ -396,7 +405,7 @@ private fun rememberPlaylistPlaybackState(
     val isPlaying by controller.playWhenReady.collectAsState()
     val playContext by controller.playContext.collectAsState()
     val playSource by controller.playSource.collectAsState()
-    val isThisPlaylistContext = playSource?.id == playlist.id || (playlist.name.isNotBlank() && playContext == playlist.name)
+    val isThisPlaylistContext = playSource?.id == playlist.id || (sourceName.isNotBlank() && playContext == sourceName)
     val isCurrentlyPlayingThis = isThisPlaylistContext && isPlaying
 
     val viewOf = remember(query, order, addedAt) {
@@ -475,6 +484,7 @@ private fun PlaylistContent(
     val externalTracks by viewModel.externalTracks.collectAsState()
     val unifiedTracks by viewModel.unifiedTracks.collectAsState()
     val historyState by viewModel.historyRecommendState.collectAsState()
+    val albumWorks by viewModel.albumWorks.collectAsState()
 
     val isExternalRepo = state.platform.usesPlatformRepository
     val isKugou = isExternalRepo
@@ -504,7 +514,7 @@ private fun PlaylistContent(
         (if (isExternalRepo) !isAlbum || supportsAlbumSubscribe(state.platform) else playlist.id > 0 && !isPluginCollectionId(playlist.id))
     val showComments = !state.isReadOnlyKugou && (isExternalRepo || playlist.id > 0)
     val canCopyLink = !isExternalRepo && playlist.id > 0
-    val canDownload = !isPluginCollectionId(playlist.id)
+    val canDownload = isExternalRepo || !isPluginCollectionId(playlist.id)
     val shareInfo = remember(state, isAlbum) { playlistShareInfo(state, isAlbum) }
 
     val removeTrack: ((Track) -> Unit)? = if (isOwned) {
@@ -523,7 +533,14 @@ private fun PlaylistContent(
         onCreateAndAdd = viewModel::createPlaylistAndAddSong,
         onDownloadAt = viewModel::downloadTrack,
         canDownload = { track -> track.id !in externalTracks && (isKugou || track.id > 0L) },
-        onRemove = removeTrack
+        onRemove = removeTrack,
+        resolveCommentRequest = { track ->
+            SongCommentRequests.fromTrack(
+                track = track,
+                unified = unifiedTracks[track.id],
+                external = externalTracks[track.id]
+            )
+        }
     )
 
     val commentsHost = remember(viewModel) { viewModel.asCommentsHost() }
@@ -538,9 +555,13 @@ private fun PlaylistContent(
     val displayed = remember(playlist.tracks, query, order, addedAt) {
         sortTracks(filterTracks(playlist.tracks, query), order, addedAt)
     }
+    var collapsedWorkKeys by remember(pageKey) { mutableStateOf(emptySet<String>()) }
+    // 搜索或改变排序时退回平铺
+    val useWorkGrouping = isAlbum && customView && albumWorks.isNotEmpty()
 
     val playbackState = rememberPlaylistPlaybackState(
         playlist = playlist,
+        sourceName = state.playSourceName(S),
         viewModel = viewModel,
         controller = controller,
         unplayableIds = unplayableIds,
@@ -562,6 +583,15 @@ private fun PlaylistContent(
     var savingOrder by remember(pageKey) { mutableStateOf(false) }
     val canReorder = isOwned && customView && !state.hasMoreTracks && !state.isLoadingMoreTracks && !savingOrder
     val shown = draft ?: displayed
+    val workItems = remember(shown, albumWorks, collapsedWorkKeys, useWorkGrouping) {
+        if (useWorkGrouping) buildAlbumWorkList(shown, albumWorks, collapsedWorkKeys) else emptyList()
+    }
+    val hasWorkGroups = remember(workItems) { workItems.any { it is AlbumWorkListItem.Header } }
+    val collapsibleKeys = remember(albumWorks, useWorkGrouping) {
+        if (useWorkGrouping) collapsibleWorkKeys(albumWorks) else emptySet()
+    }
+    val showWorkToggle = collapsibleKeys.isNotEmpty()
+    val allWorksCollapsed = showWorkToggle && collapsibleKeys.all { it in collapsedWorkKeys }
     val reorder = rememberQueueReorderState(
         listState = listState,
         upcomingStart = 0,
@@ -645,14 +675,18 @@ private fun PlaylistContent(
                 externalTracks.containsKey(targetTrackId)
             )
     }
-    val isTargetVisible by remember(shown, targetTrackId, barHeightPx) {
+    val isTargetVisible by remember(shown, workItems, hasWorkGroups, targetTrackId, barHeightPx) {
         derivedStateOf {
-            val index = shown.indexOfFirst { it.id == targetTrackId }
-            if (index < 0) return@derivedStateOf false
+            val id = targetTrackId ?: return@derivedStateOf false
+            val lazyIndex = if (hasWorkGroups) {
+                albumWorkLazyIndex(workItems, id, LEADING_LIST_ITEMS)
+            } else {
+                shown.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { LEADING_LIST_ITEMS + it }
+            } ?: return@derivedStateOf false
             val info = listState.layoutInfo
             val visibleTop = barHeightPx + columnHeaderHeightPx
             info.visibleItemsInfo.any {
-                it.index == LEADING_LIST_ITEMS + index && it.offset + it.size > visibleTop && it.offset < info.viewportEndOffset
+                it.index == lazyIndex && it.offset + it.size > visibleTop && it.offset < info.viewportEndOffset
             }
         }
     }
@@ -660,10 +694,14 @@ private fun PlaylistContent(
 
     val motion = LocalUiMotion.current
     var pendingLocateId by remember(pageKey, targetTrackId) { mutableStateOf<Long?>(null) }
-    LaunchedEffect(pendingLocateId, shown, state.isLoadingMoreTracks, state.hasMoreTracks) {
+    LaunchedEffect(pendingLocateId, shown, workItems, hasWorkGroups, state.isLoadingMoreTracks, state.hasMoreTracks) {
         val id = pendingLocateId ?: return@LaunchedEffect
-        val index = shown.indexOfFirst { it.id == id }
-        if (index < 0) {
+        val lazyIndex = if (hasWorkGroups) {
+            albumWorkLazyIndex(workItems, id, LEADING_LIST_ITEMS)
+        } else {
+            shown.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { LEADING_LIST_ITEMS + it }
+        }
+        if (lazyIndex == null) {
             // 补载的加载态要到下一次重组才回流，只在确认无可补载时放弃
             if (!state.isLoadingMoreTracks && !state.hasMoreTracks) pendingLocateId = null
             return@LaunchedEffect
@@ -673,9 +711,12 @@ private fun PlaylistContent(
         val rowHeight = trackRowHeightPx
         val visibleCenter = (visibleTop + listState.layoutInfo.viewportSize.height) / 2
         val scrollOffset = if (rowHeight > 0) rowHeight / 2 - visibleCenter else -visibleTop
-        motion.scrollToItem(listState, LEADING_LIST_ITEMS + index, scrollOffset)
+        motion.scrollToItem(listState, lazyIndex, scrollOffset)
         pendingLocateId = null
     }
+
+    val rank = state.rank
+    val rankSwitching = rank != null && (rank.isSwitching || rank.switchError != null)
 
     HoverScrollbarBox(listState, horizontalState = columnState.scrollState) {
         LazyColumn(
@@ -689,7 +730,11 @@ private fun PlaylistContent(
                         .background(Brush.verticalGradient(listOf(heroColor, DesktopColors.PageFill)))
                 ) {
                     Box(Modifier.onSizeChanged { heroHeightPx = it.height }) {
-                        PlaylistHero(playlist, isAlbum, isKugou, state.isKugouDiscover, count, totalMs, state.overlayLikedHeart, platform = state.platform, artistEntityIds = state.artistEntityIds)
+                        if (rank != null) {
+                            PlaylistRankHero(playlist.name, playlist.description, rank.updateNote)
+                        } else {
+                            PlaylistHero(playlist, isAlbum, isKugou, state.isKugouDiscover, count, totalMs, state.overlayLikedHeart, platform = state.platform, artistEntityIds = state.artistEntityIds)
+                        }
                     }
                     PlaylistActionBar(
                         isAlbum = isAlbum,
@@ -731,8 +776,21 @@ private fun PlaylistContent(
                         onShareCard = shareInfo?.let { info -> { navigator.openCollectionShareCard(info) } },
                         onQueryChange = { query = it },
                         onOrderChange = { order = it },
-                        onEnterSelection = { viewModel.enterSelection() }
+                        onEnterSelection = { viewModel.enterSelection() },
+                        periodPicker = rank?.let { { RankPeriodPicker(it, viewModel::selectRankPeriod) } },
+                        showWorkToggle = showWorkToggle,
+                        allWorksCollapsed = allWorksCollapsed,
+                        onToggleAllWorks = {
+                            collapsedWorkKeys = if (allWorksCollapsed) emptySet() else collapsibleKeys
+                        }
                     )
+                    if (rank != null) {
+                        RankFilterBar(
+                            rank,
+                            viewModel::selectRankFilter,
+                            Modifier.padding(start = HeaderPadding, end = HeaderPadding, bottom = 12.dp)
+                        )
+                    }
                     if (isOwned) {
                         Row(
                             Modifier.padding(start = HeaderPadding, end = HeaderPadding, bottom = 12.dp),
@@ -785,63 +843,133 @@ private fun PlaylistContent(
                                 onImportToUnified = { target -> viewModel.batchAddToUnifiedPlaylist(target.id) }
                             )
                         }
-                        TrackColumnHeader(order, hasDates, columns = columnState) { order = order.toggled(it) }
+                        // 作品分组没有列可对应，排序仍可从排序菜单选择
+                        if (!hasWorkGroups) {
+                            TrackColumnHeader(order, hasDates, columns = columnState) { order = order.toggled(it) }
+                        }
                     }
                 }
             }
-            itemsIndexed(shown, key = { index, _ -> rowKeys[index] }) { index, track ->
-                val dragging = reorder.draggedIndex == index
-                val settling = reorder.settlingIndex == index
-                val isNativeReorderable = if (isExternalRepo) {
-                    unifiedTracks[track.id]?.platform == state.platform
-                } else {
-                    track.id > 0L
+            if (hasWorkGroups) {
+                val animateWorkItems = motion.enabled && pendingLocateId == null
+                itemsIndexed(workItems, key = { _, item -> item.key }) { _, item ->
+                    val workAnimModifier = if (animateWorkItems) {
+                        Modifier.animateItem(
+                            fadeInSpec = motion.tween(WORK_ANIM_MS),
+                            placementSpec = motion.tween(WORK_ANIM_MS),
+                            fadeOutSpec = motion.tween(WORK_ANIM_MS)
+                        )
+                    } else {
+                        Modifier
+                    }
+                    when (item) {
+                        is AlbumWorkListItem.Header -> AlbumWorkHeader(
+                            item = item,
+                            collapsed = item.key in collapsedWorkKeys,
+                            selectionActive = selection.active,
+                            onToggleCollapse = {
+                                collapsedWorkKeys = if (item.key in collapsedWorkKeys) {
+                                    collapsedWorkKeys - item.key
+                                } else {
+                                    collapsedWorkKeys + item.key
+                                }
+                            },
+                            onPlayWork = { viewModel.playWork(item.work) },
+                            onPlayWorkNext = { viewModel.addWorkToPlayNext(item.work) },
+                            modifier = Modifier.padding(horizontal = 16.dp).then(workAnimModifier)
+                        )
+                        is AlbumWorkListItem.MovementRow -> {
+                            val track = item.track
+                            TrackRow(
+                                index = item.trackIndex,
+                                track = track,
+                                qualitySongId = track.id.takeIf { it > 0L },
+                                isCurrent = nowPlaying?.songId == track.id,
+                                onPlay = { playbackState.playFrom(track) },
+                                actions = actions,
+                                enabled = selection.active || track.id !in unplayableIds,
+                                selection = if (selection.active) {
+                                    TrackRowSelection(
+                                        checked = track.id in selection.selectedIds,
+                                        onToggle = { viewModel.toggleSelected(track.id) }
+                                    )
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier
+                                    .padding(start = 16.dp, end = 16.dp, top = if (item.startsPlainSection) 16.dp else 0.dp)
+                                    .then(workAnimModifier),
+                                addedAtText = if (hasDates) formatAddedDate(addedAt[track.id] ?: 0L) else null,
+                                artistEntityIds = state.artistEntityIds,
+                                albumEntityIds = state.albumEntityIds,
+                                columns = columnState,
+                                displayTitle = item.movementName,
+                                compactWorkRow = item.workIndex != null,
+                                movementTranslation = item.movementTranslation,
+                                showArtist = item.showArtist
+                            )
+                        }
+                    }
                 }
-                val trackSourcePlatform = externalTracks[track.id]?.platform
-                    ?: unifiedTracks[track.id]?.platform?.takeIf { it != state.platform }
-                TrackRow(
-                    index = index,
-                    track = track,
-                    qualitySongId = track.id.takeIf { it > 0L },
-                    isCurrent = nowPlaying?.songId == track.id,
-                    onPlay = { playbackState.playFrom(track) },
-                    actions = actions,
-                    // 多选态下不可播放的歌曲也能勾选
-                    enabled = selection.active || track.id !in unplayableIds,
-                    selection = if (selection.active) {
-                        TrackRowSelection(
-                            checked = track.id in selection.selectedIds,
-                            onToggle = { viewModel.toggleSelected(track.id) }
-                        )
+            } else {
+                if (rankSwitching) rankSwitchItem(rank, viewModel::retryRankSwitch)
+                itemsIndexed(if (rankSwitching) emptyList() else shown, key = { index, _ -> rowKeys[index] }) { index, track ->
+                    val dragging = reorder.draggedIndex == index
+                    val settling = reorder.settlingIndex == index
+                    val isNativeReorderable = if (isExternalRepo) {
+                        unifiedTracks[track.id]?.platform == state.platform
                     } else {
-                        null
-                    },
-                    // 抬起中的行自己负责位移，交给 animateItem 会和手动位移打架
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                        .then(if (dragging || settling) Modifier.zIndex(1f) else if (LocalUiMotion.current.enabled) Modifier.animateItem() else Modifier),
-                    addedAtText = if (hasDates) formatAddedDate(addedAt[track.id] ?: 0L) else null,
-                    sourcePlatform = trackSourcePlatform,
-                    // 外部歌曲的位置跟随加入时间，不参与拖动调序
-                    reorder = if (!selection.active && isNativeReorderable && (canReorder || dragging)) {
-                        TrackReorder(
-                            dragging = dragging,
-                            offsetY = reorder.offsetOf(index),
-                            onDragStart = { reorder.start(index) },
-                            onDrag = { delta -> reorder.drag(index, delta) },
-                            onDragEnd = {
-                                reorder.end(index, scope)
-                                commitOrder()
-                            }
-                        )
-                    } else {
-                        null
-                    },
-                    artistEntityIds = state.artistEntityIds,
-                    albumEntityIds = state.albumEntityIds,
-                    columns = columnState
-                )
+                        track.id > 0L
+                    }
+                    val trackSourcePlatform = externalTracks[track.id]?.platform
+                        ?: unifiedTracks[track.id]?.platform?.takeIf { it != state.platform }
+                    TrackRow(
+                        index = index,
+                        track = track,
+                        qualitySongId = track.id.takeIf { it > 0L },
+                        isCurrent = nowPlaying?.songId == track.id,
+                        onPlay = { playbackState.playFrom(track) },
+                        actions = actions,
+                        // 多选态下不可播放的歌曲也能勾选
+                        enabled = selection.active || track.id !in unplayableIds,
+                        selection = if (selection.active) {
+                            TrackRowSelection(
+                                checked = track.id in selection.selectedIds,
+                                onToggle = { viewModel.toggleSelected(track.id) }
+                            )
+                        } else {
+                            null
+                        },
+                        // 抬起中的行自己负责位移，交给 animateItem 会和手动位移打架
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                            .then(if (dragging || settling) Modifier.zIndex(1f) else if (LocalUiMotion.current.enabled) Modifier.animateItem() else Modifier),
+                        addedAtText = if (hasDates) formatAddedDate(addedAt[track.id] ?: 0L) else null,
+                        sourcePlatform = trackSourcePlatform,
+                        // 外部歌曲的位置跟随加入时间，不参与拖动调序
+                        reorder = if (!selection.active && isNativeReorderable && (canReorder || dragging)) {
+                            TrackReorder(
+                                dragging = dragging,
+                                offsetY = reorder.offsetOf(index),
+                                onDragStart = { reorder.start(index) },
+                                onDrag = { delta -> reorder.drag(index, delta) },
+                                onDragEnd = {
+                                    reorder.end(index, scope)
+                                    commitOrder()
+                                }
+                            )
+                        } else {
+                            null
+                        },
+                        artistEntityIds = state.artistEntityIds,
+                        albumEntityIds = state.albumEntityIds,
+                        columns = columnState,
+                        rankPosition = rank?.let { it.positions[track.id] ?: (index + 1) },
+                        rankTrendText = rank?.trends?.get(track.id)?.shortLabel(S),
+                        rankDaysText = rank?.daysOnRank?.get(track.id)?.takeIf { it > 0 }?.let { S.playlist.rankDaysOnChart(it) }
+                    )
+                }
             }
-            if (shown.isEmpty() && query.isNotBlank() && !state.isLoadingMoreTracks) {
+            if (shown.isEmpty() && query.isNotBlank() && !state.isLoadingMoreTracks && !rankSwitching) {
                 item(key = "empty") {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                         Text(S.desktop.localMatchStateNotFound, color = DesktopColors.TextGray, fontSize = 14.sp)
@@ -909,6 +1037,11 @@ private fun PlaylistContent(
                 LocateButton(loading = pendingLocateId != null && state.isLoadingMoreTracks) {
                     val id = targetTrackId ?: return@LocateButton
                     if (query.isNotEmpty()) query = ""
+                    if (albumWorks.isNotEmpty()) {
+                        findAlbumWorkHeaderKey(albumWorks, id)?.let { headerKey ->
+                            if (headerKey in collapsedWorkKeys) collapsedWorkKeys = collapsedWorkKeys - headerKey
+                        }
+                    }
                     pendingLocateId = id
                     if (shown.none { it.id == id }) viewModel.ensureTrackLoaded(id)
                 }
@@ -961,7 +1094,9 @@ private fun PlaylistHero(
     }
     val avatarUrl = if (isAlbum) null else playlist.creator?.avatarUrl
     val creatorId = playlist.creator?.userId?.takeIf { !isAlbum && !isKugou && it > 0 }
+    val year = if (isAlbum) yearFromEpochMillis(playlist.albumPublishTime) else 0
     val summary = buildString {
+        if (year > 0) append("$year · ")
         append(S.explore.newWorks.trackCountPrefix(count))
         if (totalMs != null) append("，${formatTotalDuration(totalMs)}")
     }
@@ -1140,7 +1275,11 @@ private fun PlaylistActionBar(
     onShareCard: (() -> Unit)?,
     onQueryChange: (String) -> Unit,
     onOrderChange: (PlaylistSortOrder) -> Unit,
-    onEnterSelection: () -> Unit
+    onEnterSelection: () -> Unit,
+    periodPicker: (@Composable () -> Unit)? = null,
+    showWorkToggle: Boolean = false,
+    allWorksCollapsed: Boolean = false,
+    onToggleAllWorks: () -> Unit = {}
 ) {
     val resourceLabel = if (isAlbum) S.playlist.typeAlbum else S.playlist.typePlaylist
     Row(
@@ -1186,7 +1325,19 @@ private fun PlaylistActionBar(
             resourceLabel, canDelete, canCopyLink, onPlayNextAll,
             importState, onPrepareImport, onImportTo, onImportToUnified, onCreateImport, onCopyLink, onShareCard, onDelete
         )
+        periodPicker?.invoke()
         Spacer(Modifier.weight(1f))
+        if (showWorkToggle) {
+            TextButton(onClick = onToggleAllWorks) {
+                Text(
+                    if (allWorksCollapsed) S.playlist.expandAllWorks else S.playlist.collapseAllWorks,
+                    color = DesktopColors.TextGray,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
         ActionIcon(MelodiaIcons.Checklist, S.podcast.multiSelect, iconSize = 20.dp, onClick = onEnterSelection)
         PlaylistSearchBox(query, onQueryChange)
         PlaylistSortMenu(order, showAdded) { key ->

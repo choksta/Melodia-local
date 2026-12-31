@@ -2,6 +2,7 @@ package com.lin0721.linmusic.core.lanlink
 
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.log.AppLogger
+import com.lin0721.linmusic.core.player.PersonalFmMode
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
 import kotlinx.coroutines.CoroutineDispatcher
@@ -363,7 +364,7 @@ class LanLinkRemoteCoordinator(
                             items = items.map { it.copy(localUri = null) },
                             currentIndex = index,
                             playContext = ctx,
-                            playSource = source
+                            playSource = source?.sanitizedForLanLink()
                         )
                     )
                     pushStateSnapshot(force = true)
@@ -412,7 +413,7 @@ class LanLinkRemoteCoordinator(
                     durationMs = meta.duration,
                     playMode = meta.playMode,
                     playContext = tail.playContext,
-                    playSource = tail.playSource,
+                    playSource = tail.playSource?.sanitizedForLanLink(),
                     currentIndex = tail.currentIndex,
                     volumePercent = tail.volumePercent,
                     queueVersion = currentQueueVersion
@@ -989,8 +990,13 @@ class LanLinkRemoteCoordinator(
                     RemoteCommandAction.DISABLE_INTELLIGENCE -> localController.disableIntelligence()
                     RemoteCommandAction.DISABLE_PERSONAL_FM -> localController.disablePersonalFm()
                     RemoteCommandAction.TRASH_FM -> localController.trashCurrentFmSong()
-                    RemoteCommandAction.SWITCH_FM_MODE -> cmd.personalFmMode?.let {
-                        localController.switchPersonalFmMode(it)
+                    RemoteCommandAction.SWITCH_FM_MODE -> {
+                        val targetMode = if (cmd.fmModeKey != null) {
+                            PersonalFmMode.findByKey(cmd.fmModeKey)
+                        } else {
+                            cmd.personalFmMode
+                        }
+                        targetMode?.let { localController.switchPersonalFmMode(it) }
                     }
                 }
             }.onFailure {
@@ -1042,7 +1048,7 @@ class LanLinkRemoteCoordinator(
                 items = localController.queue.value.map { it.copy(localUri = null) },
                 currentIndex = localController.currentIndex.value,
                 playContext = localController.playContext.value,
-                playSource = localController.playSource.value
+                playSource = localController.playSource.value?.sanitizedForLanLink()
             )
         )
     }
@@ -1059,7 +1065,7 @@ class LanLinkRemoteCoordinator(
         val dur = localController.duration.value
         val mode = localController.playMode.value
         val ctx = localController.playContext.value
-        val source = localController.playSource.value
+        val source = localController.playSource.value?.sanitizedForLanLink()
         val index = localController.currentIndex.value
         val vol = volumeBridge.volume.value.coerceIn(0, 100)
         val qVer = currentQueueVersion

@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequest
+import com.lin0721.linmusic.core.comment.domain.SongCommentTarget
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Album
@@ -15,6 +17,7 @@ import com.lin0721.linmusic.core.model.Artist
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.ui.icons.Check
 import com.lin0721.linmusic.core.ui.icons.CloudSync
+import com.lin0721.linmusic.core.ui.icons.Comment
 import com.lin0721.linmusic.core.ui.icons.Copy
 import com.lin0721.linmusic.core.ui.icons.Delete
 import com.lin0721.linmusic.core.ui.icons.Edit
@@ -145,6 +148,19 @@ internal fun MenuScope.LocalTrackMenuItems(
                 navigator.showMessage(AppI18n.current.desktop.collectNeedsMatchToast)
             })
         }
+    }
+    val commentSongId = track.songId?.takeIf { it > 0L }
+    if (commentSongId != null) {
+        MenuItem(S.playlist.commentsDesc, icon = MelodiaIcons.Comment, onClick = {
+            dismiss()
+            navigator.openSongComments(
+                SongCommentRequest(
+                    title = track.title,
+                    artist = track.artist,
+                    target = SongCommentTarget.Netease(commentSongId)
+                )
+            )
+        })
     }
     MenuDivider()
     MenuItem(S.desktop.editSongInfo, icon = MelodiaIcons.Edit, onClick = {

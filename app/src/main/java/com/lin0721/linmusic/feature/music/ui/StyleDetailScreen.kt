@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +42,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.components.LoadMoreError
+import com.lin0721.linmusic.core.ui.components.ShortSplitBackdrop
+import com.lin0721.linmusic.core.ui.components.ShortSplitDetailScaffold
+import com.lin0721.linmusic.core.ui.components.ShortSplitPaneActions
+import com.lin0721.linmusic.core.ui.components.ShortSplitPaneTitle
+import com.lin0721.linmusic.core.ui.components.ShortSplitTabsTop
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaShortHeight
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.smoothVerticalGradient
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
@@ -72,6 +80,7 @@ fun StyleDetailScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
+    val isShortHeight = LocalMelodiaShortHeight.current
 
     LaunchedEffect(tagId) {
         viewModel.load(tagId)
@@ -80,6 +89,7 @@ fun StyleDetailScreen(
         viewModel.toastEvent.collect { ToastManager.showToast(it) }
     }
 
+    val isShortSplit = isShortHeight && (uiState as? StyleDetailUiState.Success)?.data?.tagId == tagId
     Box(modifier = Modifier.fillMaxSize().background(MelodiaColors.PageFill)) {
         when (val state = uiState) {
             StyleDetailUiState.Loading -> PlaceholderPage(name) { MusicSectionLoading() }
@@ -90,6 +100,17 @@ fun StyleDetailScreen(
                 // ViewModel 在切换曲风的瞬间仍持有上一个曲风，避免闪现旧内容
                 if (state.data.tagId != tagId) {
                     PlaceholderPage(name) { MusicSectionLoading() }
+                } else if (isShortHeight) {
+                    StyleDetailShortSplit(
+                        data = state.data,
+                        fallbackName = name,
+                        nowPlayingSongId = nowPlaying?.songId,
+                        viewModel = viewModel,
+                        onBack = onBack,
+                        onPlaylistClick = onPlaylistClick,
+                        onAlbumClick = onAlbumClick,
+                        onArtistClick = onArtistClick
+                    )
                 } else {
                     StyleDetailList(
                         data = state.data,
@@ -104,16 +125,78 @@ fun StyleDetailScreen(
             }
         }
 
-        MelodiaIconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(MelodiaSpacing.xs)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.3f))
-        ) {
-            Icon(MelodiaIcons.ArrowBack, contentDescription = S.common.back, tint = Color.White)
+        if (!isShortSplit) {
+            MelodiaIconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(MelodiaSpacing.xs)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.3f))
+            ) {
+                Icon(MelodiaIcons.ArrowBack, contentDescription = S.common.back, tint = Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StyleDetailShortSplit(
+    data: StyleDetailData,
+    fallbackName: String,
+    nowPlayingSongId: Long?,
+    viewModel: StyleDetailViewModel,
+    onBack: () -> Unit,
+    onPlaylistClick: (Long) -> Unit,
+    onAlbumClick: (Long) -> Unit,
+    onArtistClick: (Long) -> Unit
+) {
+    val title = data.head?.name ?: fallbackName
+    val coverUrl = data.head?.coverUrl
+    ShortSplitDetailScaffold(
+        backdrop = if (coverUrl.isNullOrBlank()) ShortSplitBackdrop.Solid() else ShortSplitBackdrop.Image(url = coverUrl, title = title),
+        initialColor = data.head?.colorHex.toStyleColor(),
+        onBack = onBack,
+        leftPaneContent = {
+            ShortSplitPaneTitle(
+                title = title,
+                subtitle = data.head?.desc?.takeIf { it.isNotBlank() } ?: data.head?.enName.orEmpty(),
+                fontSize = if (coverUrl.isNullOrBlank()) 40.sp else 32.sp
+            )
+            ShortSplitPaneActions(
+                isPlaying = false,
+                enabled = data.songs.isNotEmpty(),
+                onPlay = { viewModel.playSongAt(0) },
+                onShuffle = null
+            )
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (data.children.isNotEmpty()) {
+                Box(modifier = Modifier.padding(top = ShortSplitTabsTop, bottom = MelodiaSpacing.xs)) {
+                    MusicSubStyleChips(
+                        children = data.children,
+                        selectedChildId = data.selectedChildId,
+                        onSelect = { viewModel.selectChild(it) }
+                    )
+                }
+            }
+            LazyColumn(
+                state = rememberStyleListState(data, viewModel),
+                contentPadding = PaddingValues(top = MelodiaSpacing.sm, bottom = LocalBottomOverlayInset.current + 16.dp)
+            ) {
+                data.head?.favouriteSong?.let { track ->
+                    item(key = "favourite") {
+                        MusicFavouriteSongCard(
+                            track = track,
+                            onClick = { viewModel.playFavourite() },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = MusicEdgePadding)
+                        )
+                    }
+                }
+                styleContentItems(data, nowPlayingSongId, viewModel, onPlaylistClick, onAlbumClick, onArtistClick)
+            }
         }
     }
 }
@@ -136,22 +219,10 @@ private fun StyleDetailList(
     onAlbumClick: (Long) -> Unit,
     onArtistClick: (Long) -> Unit
 ) {
-    val m = S.explore.music
     val accent = data.head?.colorHex.toStyleColor()
-    val listState = rememberLazyListState()
-    val shouldLoadMore by remember(data) {
-        derivedStateOf {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            data.hasMoreSongs && !data.isLoadingMore && !data.isContentLoading && !data.isSongsLoading && data.loadMoreError == null &&
-                lastVisible >= listState.layoutInfo.totalItemsCount - SONG_LOAD_MORE_THRESHOLD
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) viewModel.loadMoreSongs()
-    }
 
     LazyColumn(
-        state = listState,
+        state = rememberStyleListState(data, viewModel),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = LocalBottomOverlayInset.current + 16.dp)
     ) {
@@ -180,72 +251,99 @@ private fun StyleDetailList(
             }
         }
 
-        if (data.isContentLoading) {
-            item(key = "content_loading") { MusicSectionLoading() }
-            return@LazyColumn
-        }
+        styleContentItems(data, nowPlayingSongId, viewModel, onPlaylistClick, onAlbumClick, onArtistClick)
+    }
+}
 
-        if (data.playlists.isNotEmpty()) {
-            item(key = "playlists") {
-                Column {
-                    MusicSectionTitle(m.hotPlaylists)
-                    MusicPlaylistRow(playlists = data.playlists, onClick = { onPlaylistClick(it.id) })
-                }
-            }
+@Composable
+private fun rememberStyleListState(data: StyleDetailData, viewModel: StyleDetailViewModel): LazyListState {
+    val listState = rememberLazyListState()
+    val shouldLoadMore by remember(data) {
+        derivedStateOf {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            data.hasMoreSongs && !data.isLoadingMore && !data.isContentLoading && !data.isSongsLoading && data.loadMoreError == null &&
+                lastVisible >= listState.layoutInfo.totalItemsCount - SONG_LOAD_MORE_THRESHOLD
         }
-        if (data.albums.isNotEmpty()) {
-            item(key = "albums") {
-                Column {
-                    MusicSectionTitle(m.hotAlbums)
-                    MusicAlbumRow(albums = data.albums, onClick = { onAlbumClick(it.id) })
-                }
-            }
-        }
-        if (data.artists.isNotEmpty()) {
-            item(key = "artists") {
-                Column {
-                    MusicSectionTitle(m.featuredArtists)
-                    MusicArtistRow(artists = data.artists, onClick = { onArtistClick(it.id) })
-                }
-            }
-        }
+    }
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) viewModel.loadMoreSongs()
+    }
+    return listState
+}
 
-        item(key = "songs_title") {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Box(modifier = Modifier.weight(1f)) { MusicSectionTitle(m.songsTitle) }
-                SortMenu(
-                    sort = data.sort,
-                    onSelect = { viewModel.selectSort(it) },
-                    modifier = Modifier.padding(end = MusicEdgePadding - 8.dp, bottom = 4.dp)
-                )
+private fun LazyListScope.styleContentItems(
+    data: StyleDetailData,
+    nowPlayingSongId: Long?,
+    viewModel: StyleDetailViewModel,
+    onPlaylistClick: (Long) -> Unit,
+    onAlbumClick: (Long) -> Unit,
+    onArtistClick: (Long) -> Unit
+) {
+    if (data.isContentLoading) {
+        item(key = "content_loading") { MusicSectionLoading() }
+        return
+    }
+
+    if (data.playlists.isNotEmpty()) {
+        item(key = "playlists") {
+            Column {
+                MusicSectionTitle(S.explore.music.hotPlaylists)
+                MusicPlaylistRow(playlists = data.playlists, onClick = { onPlaylistClick(it.id) })
             }
         }
-        if (data.isSongsLoading) {
-            item(key = "songs_loading") { MusicSectionLoading() }
-        } else {
-            itemsIndexed(data.songs, key = { index, track -> "${track.id}_$index" }) { index, track ->
-                MusicSongRow(
-                    index = index,
-                    track = track,
-                    isCurrent = nowPlayingSongId == track.id,
-                    onClick = { viewModel.playSongAt(index) },
-                    onSwipeToQueue = { viewModel.addToPlayNext(track) }
-                )
+    }
+    if (data.albums.isNotEmpty()) {
+        item(key = "albums") {
+            Column {
+                MusicSectionTitle(S.explore.music.hotAlbums)
+                MusicAlbumRow(albums = data.albums, onClick = { onAlbumClick(it.id) })
             }
-            if (data.isLoadingMore) {
-                item(key = "loading_more") {
-                    Box(modifier = Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+        }
+    }
+    if (data.artists.isNotEmpty()) {
+        item(key = "artists") {
+            Column {
+                MusicSectionTitle(S.explore.music.featuredArtists)
+                MusicArtistRow(artists = data.artists, onClick = { onArtistClick(it.id) })
+            }
+        }
+    }
+
+    item(key = "songs_title") {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Box(modifier = Modifier.weight(1f)) { MusicSectionTitle(S.explore.music.songsTitle) }
+            SortMenu(
+                sort = data.sort,
+                onSelect = { viewModel.selectSort(it) },
+                modifier = Modifier.padding(end = MusicEdgePadding - 8.dp, bottom = 4.dp)
+            )
+        }
+    }
+    if (data.isSongsLoading) {
+        item(key = "songs_loading") { MusicSectionLoading() }
+    } else {
+        itemsIndexed(data.songs, key = { index, track -> "${track.id}_$index" }) { index, track ->
+            MusicSongRow(
+                index = index,
+                track = track,
+                isCurrent = nowPlayingSongId == track.id,
+                onClick = { viewModel.playSongAt(index) },
+                onSwipeToQueue = { viewModel.addToPlayNext(track) }
+            )
+        }
+        if (data.isLoadingMore) {
+            item(key = "loading_more") {
+                Box(modifier = Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
-            data.loadMoreError?.let { message ->
-                item(key = "load_more_error") { LoadMoreError(message, viewModel::loadMoreSongs) }
-            }
+        }
+        data.loadMoreError?.let { message ->
+            item(key = "load_more_error") { LoadMoreError(message, viewModel::loadMoreSongs) }
         }
     }
 }

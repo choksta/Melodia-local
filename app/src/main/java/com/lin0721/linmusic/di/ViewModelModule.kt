@@ -6,6 +6,7 @@ import com.lin0721.linmusic.core.auth.LoginViewModel
 import com.lin0721.linmusic.core.kugou.KugouAuthProvider
 import com.lin0721.linmusic.feature.settings.ui.AiGuideSettingsViewModel
 import com.lin0721.linmusic.core.qq.QqAuthProvider
+import com.lin0721.linmusic.core.platform.BrowsablePlatforms
 import com.lin0721.linmusic.core.platform.ExternalBrowsablePlatforms
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRouter
 import com.lin0721.linmusic.feature.settings.ui.EqualizerViewModel
@@ -16,9 +17,17 @@ import java.io.File
 import org.koin.android.ext.koin.androidContext
 import com.lin0721.linmusic.feature.home.ui.DailyRecommendViewModel
 import com.lin0721.linmusic.feature.home.ui.HomeViewModel
+import com.lin0721.linmusic.feature.home.ui.PlatformPersonalFmViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformArtistLibraryViewModel
 import com.lin0721.linmusic.feature.music.ui.PlatformCategoryPlaylistsViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformSceneDetailViewModel
 import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewViewModel
 import com.lin0721.linmusic.feature.music.ui.PlatformMusicViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformNewReleaseViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformRadioViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformRankViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformSceneViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformStyleRecommendViewModel
 import com.lin0721.linmusic.feature.music.ui.MusicViewModel
 import com.lin0721.linmusic.feature.music.ui.StyleDetailViewModel
 import com.lin0721.linmusic.feature.podcast.ui.PodcastCategoryViewModel
@@ -49,7 +58,6 @@ import com.lin0721.linmusic.feature.downloads.ui.DownloadsViewModel
 import com.lin0721.linmusic.feature.artist.ui.ArtistViewModel
 import com.lin0721.linmusic.core.source.PlatformSearchProvider
 import com.lin0721.linmusic.feature.search.ui.SearchViewModel
-import com.lin0721.linmusic.feature.search.ui.PlaylistCategoryViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.core.qualifier.named
@@ -94,16 +102,53 @@ val viewModelModule = module {
         )
     }
     viewModelOf(::MusicViewModel)
+    BrowsablePlatforms.forEach { platform ->
+        viewModel(qualifier = named(platform.name)) {
+            PlatformCategoryPlaylistsViewModel(get(), get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        }
+    }
     ExternalBrowsablePlatforms.forEach { platform ->
         viewModel(qualifier = named(platform.name)) {
-            PlatformMusicViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+            PlatformMusicViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull(), coverCache = get(named(platform.name)))
         }
         viewModel(qualifier = named(platform.name)) {
             PlatformFollowNewViewModel(get(), get(), get(), get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
         }
         viewModel(qualifier = named(platform.name)) {
-            PlatformCategoryPlaylistsViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+            PlatformRankViewModel(get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
         }
+        viewModel(qualifier = named(platform.name)) {
+            PlatformNewReleaseViewModel(get(), get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        }
+        viewModel(qualifier = named(platform.name)) {
+            PlatformStyleRecommendViewModel(get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        }
+        viewModel(qualifier = named(platform.name)) {
+            PlatformPersonalFmViewModel(get(), get(), get(), get(), get(), platform = platform)
+        }
+        viewModel(qualifier = named(platform.name)) {
+            PlatformRadioViewModel(get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        }
+        if (platform == MusicPlatform.KUGOU) {
+            viewModel(qualifier = named(platform.name)) {
+                PlatformSceneViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+            }
+        }
+        if (platform == MusicPlatform.QQ) {
+            viewModel(qualifier = named(platform.name)) {
+                PlatformArtistLibraryViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+            }
+        }
+    }
+    viewModel { params ->
+        PlatformSceneDetailViewModel(
+            scene = params.get(),
+            discoverRepository = get(),
+            playbackController = get(),
+            resourceProvider = get(),
+            settingsPreferences = getOrNull(),
+            enablement = getOrNull()
+        )
     }
     viewModel { DailyRecommendViewModel(get(), get(), get(), get(), get(), getOrNull(), artistAvatarResolver = getOrNull()) }
     viewModelOf(::StyleDetailViewModel)
@@ -147,7 +192,8 @@ val viewModelModule = module {
             platformDiscoverRouter = getOrNull(),
             playlistContentStore = getOrNull(),
             libraryListStore = getOrNull(),
-            artistAvatarResolver = getOrNull()
+            artistAvatarResolver = getOrNull(),
+            albumWorkRepository = getOrNull()
         )
     }
     viewModelOf(::ArtistViewModel)
@@ -175,7 +221,6 @@ val viewModelModule = module {
             platformAlbumRepository = getOrNull()
         )
     }
-    viewModelOf(::PlaylistCategoryViewModel)
     viewModel {
         LibraryViewModel(
             syncProfileAfterLoginUseCase = get(),
@@ -250,7 +295,8 @@ val viewModelModule = module {
             libraryListStore = getOrNull(),
             artistAvatarResolver = getOrNull(),
             platformArtistRouter = getOrNull(),
-            qqPlaybackService = getOrNull()
+            qqPlaybackService = getOrNull(),
+            trackWorkSource = getOrNull()
         )
     }
     viewModelOf(::SettingsViewModel)
@@ -279,7 +325,7 @@ val viewModelModule = module {
             MusicPlatform.QQ -> get<QqAuthProvider>()
             else -> get<KugouAuthProvider>()
         }
-        PlatformProfileViewModel(get(), authProvider, get<PlatformLibraryRouter>())
+        PlatformProfileViewModel(get(), authProvider, get<PlatformLibraryRouter>(), get())
     }
     viewModelOf(::FollowListViewModel)
 

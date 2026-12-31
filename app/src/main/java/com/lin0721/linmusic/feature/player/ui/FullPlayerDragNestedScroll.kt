@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -15,7 +16,7 @@ import androidx.compose.ui.unit.Velocity
 // 手势状态以 MutableState 实例透传，确保与调用方共享同一份状态。
 @Composable
 fun rememberFullPlayerNestedScrollConnection(
-    listState: LazyListState,
+    listStateProvider: () -> LazyListState,
     offsetYState: MutableState<Float>,
     isScrollGestureActiveState: MutableState<Boolean>,
     isGestureStartedAtTopState: MutableState<Boolean>,
@@ -25,13 +26,18 @@ fun rememberFullPlayerNestedScrollConnection(
     var isScrollGestureActive by isScrollGestureActiveState
     var isGestureStartedAtTop by isGestureStartedAtTopState
 
+    val latestListState by rememberUpdatedState(listStateProvider)
+
     return remember {
         object : NestedScrollConnection {
+            private val isListAtTop: Boolean
+                get() = latestListState().let { it.firstVisibleItemIndex == 0 && it.firstVisibleItemScrollOffset == 0 }
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
                     if (!isScrollGestureActive) {
                         isScrollGestureActive = true
-                        isGestureStartedAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                        isGestureStartedAtTop = isListAtTop
                     }
                 }
 
@@ -54,12 +60,11 @@ fun rememberFullPlayerNestedScrollConnection(
                 if (source == NestedScrollSource.UserInput) {
                     if (!isScrollGestureActive) {
                         isScrollGestureActive = true
-                        isGestureStartedAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                        isGestureStartedAtTop = isListAtTop
                     }
                 }
 
-                val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                return if (available.y > 0f && isAtTop && source == NestedScrollSource.UserInput) {
+                return if (available.y > 0f && isListAtTop && source == NestedScrollSource.UserInput) {
                     val damping = if (isGestureStartedAtTop) 1.0f else 0.3f
                     offsetY += available.y * damping
                     Offset(0f, available.y)

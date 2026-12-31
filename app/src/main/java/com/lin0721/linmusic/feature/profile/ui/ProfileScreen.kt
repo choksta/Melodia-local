@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -132,11 +133,8 @@ fun ProfileScreen(
                     )
 
                     // 头部资料区跟 Tab 内容放进同一个 LazyColumn，一起滚动
-                    val listState = rememberLazyListState()
-                    // 切 Tab 时滚回顶部
-                    LaunchedEffect(state.selectedTab) {
-                        listState.scrollToItem(0)
-                    }
+                    // 切 Tab 时从顶部开始，返回页面时恢复离开前的位置
+                    val listState = rememberSaveable(state.selectedTab, saver = LazyListState.Saver) { LazyListState() }
                     val shouldLoadMore by remember(state.selectedTab) {
                         derivedStateOf {
                             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0

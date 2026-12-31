@@ -12,7 +12,7 @@ val ENCRYPTED_AUDIO_REQUIREMENT = ComponentRequirement(
     abiMismatchReason = "组件接口版本不兼容"
 )
 
-// 桌面端组件目录的平台键，取值来自 os.name 与 os.arch；Android 直接用设备 ABI
+// 桌面端组件目录的平台键，取值来自 os.name 与 os.arch；Android 用当前进程的 ABI
 fun desktopComponentPlatformKey(osName: String, osArch: String): String? {
     val os = osName.trim().lowercase()
     val arch = when (osArch.trim().lowercase()) {

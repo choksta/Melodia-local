@@ -9,6 +9,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -20,13 +21,15 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import com.lin0721.linmusic.core.preferences.ThemeSettings
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.font.LocalMelodiaFonts
 import com.lin0721.linmusic.core.ui.font.ResolvedFonts
 import com.lin0721.linmusic.core.ui.interaction.MelodiaPressIndication
@@ -47,12 +50,13 @@ private val ErrorRed = Color(0xFFC20C0C)
 @Composable
 fun MelodiaTheme(
     themeSettings: ThemeSettings = ThemeSettings(),
+    platform: MusicPlatform = MusicPlatform.NETEASE,
     skin: Skin? = null,
     backdropImage: ImageBitmap? = null,
     resolvedFonts: ResolvedFonts = ResolvedFonts(),
     content: @Composable () -> Unit
 ) {
-    val basePalette = rememberMelodiaPalette(themeSettings, skin)
+    val basePalette = rememberMelodiaPalette(themeSettings, skin, platform)
     val backdropHost = remember(backdropImage) { backdropImage?.let(::SkinBackdropHost) }
     val palette = remember(basePalette, backdropHost, skin) {
         if (backdropHost == null) basePalette else basePalette.withBackdrop(skin?.background)
@@ -67,6 +71,8 @@ fun MelodiaTheme(
     ) {
         CompositionLocalProvider(
             LocalMelodiaPalette provides palette,
+            LocalContentColor provides palette.textPrimary,
+            LocalAccentPlatform provides platform,
             LocalMelodiaStyle provides style,
             LocalMelodiaFonts provides resolvedFonts,
             LocalSkinBackdrop provides backdropHost?.takeIf { palette.backdrop != null },
@@ -149,6 +155,7 @@ fun ImmersiveTheme(backgrounds: List<Color>, fraction: Float, content: @Composab
     MaterialTheme(colorScheme = colorScheme, typography = MaterialTheme.typography, shapes = MelodiaShapes) {
         CompositionLocalProvider(
             LocalMelodiaPalette provides palette,
+            LocalContentColor provides palette.textPrimary,
             LocalImmersiveMidTone provides effectiveMidTone,
             LocalOnCoverColors provides effectiveOnCover,
             content = content
@@ -156,19 +163,16 @@ fun ImmersiveTheme(backgrounds: List<Color>, fraction: Float, content: @Composab
     }
 }
 
-// 浅色主题下，有色铺底的页面盖住状态栏期间把状态栏图标切为浅色，离开时恢复
+// 由 Activity 统一应用系统栏样式，避免一个沉浸页退出时覆盖另一个页面或新主题的设置。
+internal val LocalLightStatusBarRequests = staticCompositionLocalOf<MutableIntState?> { null }
+
 @Composable
 fun LightStatusBarIconsWhile(active: Boolean) {
-    val isDark = MelodiaColors.IsDark
-    val view = LocalView.current
-    DisposableEffect(view, active, isDark) {
-        val window = view.context.findActivity()?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        val override = active && !isDark && controller != null
-        if (override) controller?.isAppearanceLightStatusBars = false
-        onDispose {
-            if (override) controller?.isAppearanceLightStatusBars = true
-        }
+    if (!active) return
+    val requests = LocalLightStatusBarRequests.current ?: return
+    DisposableEffect(requests) {
+        requests.intValue++
+        onDispose { requests.intValue-- }
     }
 }
 
@@ -195,7 +199,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private fun melodiaColorScheme(palette: MelodiaPalette): ColorScheme {
+internal fun melodiaColorScheme(palette: MelodiaPalette): ColorScheme {
     val base = if (palette.isDark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = palette.accent,
@@ -230,7 +234,7 @@ private fun ColorScheme.withLightContainers(palette: MelodiaPalette): ColorSchem
 )
 
 @Composable
-fun rememberMelodiaPalette(themeSettings: ThemeSettings, skin: Skin?): MelodiaPalette {
+fun rememberMelodiaPalette(themeSettings: ThemeSettings, skin: Skin?, platform: MusicPlatform): MelodiaPalette {
     val isDark = themeSettings.mode.isDark(isSystemInDarkTheme())
     val accentId = themeSettings.accentId(isDark)
     val customHex = themeSettings.customHex(isDark)
@@ -244,8 +248,8 @@ fun rememberMelodiaPalette(themeSettings: ThemeSettings, skin: Skin?): MelodiaPa
             dynamicLightColorScheme(context).primary
         }
     }
-    return remember(isDark, accentId, customHex, dynamicAccent, skin) {
-        resolveSkinPalette(isDark, accentId, customHex, skin, dynamicAccent)
+    return remember(isDark, accentId, customHex, dynamicAccent, skin, platform) {
+        resolveSkinPalette(isDark, accentId, customHex, skin, dynamicAccent, platform)
     }
 }
 

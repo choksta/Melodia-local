@@ -8,6 +8,18 @@ import org.junit.Test
 class LyricsViewSettingsTest {
 
     @Test
+    fun `靠上用上一句的实测高度放置第二句`() {
+        assertEquals(148f, upperLyricTop(720f, 24f, 48f, 100f, 80f, 24f, 1f), 0.01f)
+        assertEquals(248f, upperLyricTop(720f, 24f, 48f, 200f, 80f, 24f, 1f), 0.01f)
+    }
+
+    @Test
+    fun `靠上时为放大后的当前句避开渐隐`() {
+        assertEquals(29f, upperLyricTop(400f, 24f, 48f, null, 100f, 24f, 1.1f), 0.01f)
+        assertEquals(142f, upperLyricTop(400f, 24f, 48f, 260f, 200f, 24f, 1.1f), 0.01f)
+    }
+
+    @Test
     fun `居中时所有声部居中`() {
         assertEquals(RowAlignment.Center, effectiveAlignment("center", LyricAlignment.START))
         assertEquals(RowAlignment.Center, effectiveAlignment("center", LyricAlignment.END))

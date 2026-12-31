@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.desktop.di
 
+import com.lin0721.linmusic.core.platform.BrowsablePlatforms
 import com.lin0721.linmusic.core.platform.ExternalBrowsablePlatforms
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.dlna.DlnaCastManager
@@ -111,9 +112,18 @@ import com.lin0721.linmusic.feature.home.ui.HomeViewModel
 import com.lin0721.linmusic.feature.library.data.LibraryPreferences
 import com.lin0721.linmusic.feature.library.ui.LibraryViewModel
 import com.lin0721.linmusic.feature.listendata.ui.ListenDataViewModel
+import com.lin0721.linmusic.core.platform.repository.UnifiedScene
 import com.lin0721.linmusic.feature.music.ui.PlatformCategoryPlaylistsViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformSceneDetailViewModel
+import com.lin0721.linmusic.feature.home.ui.PlatformPersonalFmViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformArtistLibraryViewModel
 import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewViewModel
 import com.lin0721.linmusic.feature.music.ui.PlatformMusicViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformNewReleaseViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformRadioViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformRankViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformSceneViewModel
+import com.lin0721.linmusic.feature.music.ui.PlatformStyleRecommendViewModel
 import com.lin0721.linmusic.feature.music.ui.MusicViewModel
 import com.lin0721.linmusic.feature.music.ui.StyleDetailViewModel
 import com.lin0721.linmusic.feature.newworks.ui.NewWorksViewModel
@@ -139,7 +149,6 @@ import com.lin0721.linmusic.feature.recent.ui.RecentPlayViewModel
 import com.lin0721.linmusic.feature.recognition.data.RecognitionHistoryPreferences
 import com.lin0721.linmusic.feature.recognition.data.RecognitionPreferences
 import com.lin0721.linmusic.feature.search.data.SearchHistoryPreferences
-import com.lin0721.linmusic.feature.search.ui.PlaylistCategoryViewModel
 import com.lin0721.linmusic.feature.search.ui.SearchViewModel
 import com.lin0721.linmusic.feature.settings.ui.CommonSettingsViewModel
 import com.lin0721.linmusic.feature.settings.ui.EqualizerViewModel
@@ -540,15 +549,52 @@ val desktopViewModelModule = module {
         )
     }
     singleOf(::MusicViewModel)
+    BrowsablePlatforms.forEach { platform ->
+        factory(qualifier = named(platform.name)) {
+            PlatformCategoryPlaylistsViewModel(get(), get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        }
+    }
+    factory { (scene: UnifiedScene) ->
+        PlatformSceneDetailViewModel(
+            scene = scene,
+            discoverRepository = get(),
+            playbackController = get(),
+            resourceProvider = get(),
+            settingsPreferences = getOrNull(),
+            enablement = getOrNull()
+        )
+    }
     ExternalBrowsablePlatforms.forEach { platform ->
         single(qualifier = named(platform.name)) {
-            PlatformMusicViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+            PlatformMusicViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull(), coverCache = get(named(platform.name)))
         }
         single(qualifier = named(platform.name)) {
             PlatformFollowNewViewModel(get(), get(), get(), get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
         }
-        factory(qualifier = named(platform.name)) {
-            PlatformCategoryPlaylistsViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        single(qualifier = named(platform.name)) {
+            PlatformRankViewModel(get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        }
+        single(qualifier = named(platform.name)) {
+            PlatformNewReleaseViewModel(get(), get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        }
+        single(qualifier = named(platform.name)) {
+            PlatformStyleRecommendViewModel(get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        }
+        single(qualifier = named(platform.name)) {
+            PlatformPersonalFmViewModel(get(), get(), get(), get(), get(), platform = platform)
+        }
+        single(qualifier = named(platform.name)) {
+            PlatformRadioViewModel(get(), get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+        }
+        if (platform == MusicPlatform.KUGOU) {
+            single(qualifier = named(platform.name)) {
+                PlatformSceneViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+            }
+        }
+        if (platform == MusicPlatform.QQ) {
+            single(qualifier = named(platform.name)) {
+                PlatformArtistLibraryViewModel(get(), get(), get(), platform = platform, settingsPreferences = getOrNull(), enablement = getOrNull())
+            }
         }
     }
     factoryOf(::StyleDetailViewModel)
@@ -606,7 +652,7 @@ val desktopViewModelModule = module {
             MusicPlatform.QQ -> get<QqAuthProvider>()
             else -> get<KugouAuthProvider>()
         }
-        PlatformProfileViewModel(get(), authProvider, get())
+        PlatformProfileViewModel(get(), authProvider, get(), get())
     }
     factoryOf(::FollowListViewModel)
     factory { ListenDataViewModel(get(), get(), get(), getOrNull()) }
@@ -637,7 +683,6 @@ val desktopViewModelModule = module {
             platformAlbumRepository = getOrNull()
         )
     }
-    factoryOf(::PlaylistCategoryViewModel)
     // 参数超过 Koin 构造引用的 22 个上限，*Of(::) 会把后面带默认值的参数静默置空，必须显式列出
     factory {
         PlaylistViewModel(
@@ -673,7 +718,8 @@ val desktopViewModelModule = module {
             platformDiscoverRouter = getOrNull(),
             playlistContentStore = getOrNull(),
             libraryListStore = getOrNull(),
-            artistAvatarResolver = getOrNull()
+            artistAvatarResolver = getOrNull(),
+            albumWorkRepository = getOrNull()
         )
     }
     // 参数达到 Koin 构造引用的 22 个上限，显式列出避免后续新增参数静默置空
@@ -702,7 +748,8 @@ val desktopViewModelModule = module {
             libraryListStore = getOrNull(),
             artistAvatarResolver = getOrNull(),
             platformArtistRouter = getOrNull(),
-            qqPlaybackService = getOrNull()
+            qqPlaybackService = getOrNull(),
+            trackWorkSource = getOrNull()
         )
     }
     singleOf(::ListenTogetherViewModel)

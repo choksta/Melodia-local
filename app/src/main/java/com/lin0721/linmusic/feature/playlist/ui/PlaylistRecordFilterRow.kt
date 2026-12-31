@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
+import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
 import com.lin0721.linmusic.core.ui.theme.PillRadius
 import com.lin0721.linmusic.core.ui.theme.paneBackdrop
@@ -27,16 +28,18 @@ import com.lin0721.linmusic.core.ui.theme.paneBackdrop
 fun PlaylistRecordFilterRow(
     selectedHistoryDate: String,
     onSelectedHistoryDateChange: (String) -> Unit,
-    onLoadHistoryDetail: (String) -> Unit
+    onLoadHistoryDetail: (String) -> Unit,
+    // 平板右栏固定在渐变底上，不铺底色
+    transparent: Boolean = false
 ) {
     val p = S.playlist
     val allFilters = listOf("最近一周", "所有时间")
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .paneBackdrop(MaterialTheme.colorScheme.background)
+            .then(if (transparent) Modifier else Modifier.paneBackdrop(MaterialTheme.colorScheme.background))
             .padding(vertical = 12.dp),
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = if (transparent) MelodiaSpacing.md else 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

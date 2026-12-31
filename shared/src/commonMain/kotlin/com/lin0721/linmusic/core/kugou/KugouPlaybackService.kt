@@ -695,42 +695,120 @@ class KugouPlaybackService(
             ?: emptyList()
 
         val items = songsArray.mapNotNull { elem ->
-            val obj = elem.jsonObjectOrNull() ?: return@mapNotNull null
-            val infoObj = obj["info"]?.jsonObjectOrNull()
-            val itemHash = obj.string("hash").ifBlank { infoObj?.string("hash").orEmpty() }
-            val mxid = obj.long("mxid")
-                .takeIf { it > 0L }
-                ?: obj.long("mixsongid").takeIf { it > 0L }
-                ?: obj.long("id")
-            if (itemHash.isBlank() && mxid <= 0L) return@mapNotNull null
-            val rawDur = obj.long("duration").takeIf { it > 0L }
-                ?: obj.long("timelength").takeIf { it > 0L }
-                ?: infoObj?.long("duration") ?: 0L
-            val durationMs = if (rawDur in 1L..9_999L) rawDur * 1000L else rawDur
-            val rawCover = obj.string("image")
-                .ifBlank { obj.string("cover") }
-                .ifBlank { infoObj?.string("image").orEmpty() }
-                .replace("{size}", "400")
-                .replace("http://", "https://")
-            KugouPlayHistoryItem(
-                mixSongId = mxid,
-                hash = itemHash,
-                songName = obj.string("name").ifBlank { obj.string("songname") },
-                singerName = obj.string("singername").ifBlank { obj.string("author_name") },
-                albumId = obj.string("album_id"),
-                albumName = obj.string("album_name").ifBlank { obj.string("albumname") },
-                albumAudioId = obj.long("album_audio_id"),
-                playedAtSec = obj.long("ot").takeIf { it > 0L } ?: obj.long("play_time"),
-                playCount = obj.int("pc", 1),
-                durationMs = durationMs,
-                coverUrl = rawCover
-            )
+            elem.jsonObjectOrNull()?.let { parseHistoryItem(it, defaultCount = 1) }
         }
 
         KugouPlayHistoryPage(
             bp = nextBp,
             hasMore = hasMore && items.isNotEmpty(),
             items = items
+        )
+    }
+
+    // 对照 KuGouMusicApi/module/user_listen.js：获取酷狗听歌排行（weekly=true 为最近一周，false 为全部时间）
+    suspend fun getListenRank(weekly: Boolean): Result<List<KugouPlayHistoryItem>> = runCatchingCancellable {
+        val activeAccount = userPreferences.activeAccountOf(MusicPlatform.KUGOU).first()
+        val token = activeAccount?.credentials?.get("token").orEmpty()
+        val rawUserId = activeAccount?.credentials?.get("userid")
+            ?: activeAccount?.effectivePlatformUid
+            ?: "0"
+        val userIdValue = rawUserId.toLongOrNull() ?: 0L
+        val clientTimeSec = System.currentTimeMillis() / 1000L
+        val pPayload = buildJsonObject {
+            put("clienttime", clientTimeSec)
+            put("token", token)
+        }.toString()
+        val pEncrypted = KugouCrypto.cryptoRSAEncrypt(pPayload, config.effectivePublicKeyPem()).uppercase()
+        val dataObj = buildJsonObject {
+            put("t_userid", userIdValue)
+            put("userid", userIdValue)
+            put("list_type", if (weekly) 0 else 1)
+            put("area_code", 1)
+            put("cover", 2)
+            put("p", pEncrypted)
+        }
+        val response = gatewayClient.executeRequest(
+            KugouRequestOptions(
+                method = "POST",
+                baseUrl = "https://listenservice.kugou.com",
+                url = "/v2/get_list",
+                params = mapOf(
+                    "clienttime" to clientTimeSec,
+                    "plat" to 0
+                ),
+                data = dataObj,
+                encryptType = KugouEncryptType.ANDROID
+            )
+        )
+        ensureBizSuccess(response, "获取酷狗听歌排行失败")
+        parseListenRank(response.bodyJson?.get("data")?.jsonObjectOrNull()).getOrThrow()
+    }
+
+    internal fun parseListenRank(dataNode: JsonObject?): Result<List<KugouPlayHistoryItem>> {
+        val songsArray = dataNode?.get("lists")?.jsonArrayOrNull()
+            ?: dataNode?.get("list")?.jsonArrayOrNull()
+            ?: dataNode?.get("songs")?.jsonArrayOrNull()
+            ?: dataNode?.get("info")?.jsonArrayOrNull()
+        if (songsArray == null) {
+            val keys = dataNode?.keys?.joinToString(",").orEmpty()
+            AppLogger.w(TAG, "酷狗听歌排行未找到歌曲数组 dataKeys=[$keys]")
+            return Result.failure(IllegalStateException("听歌排行返回格式异常"))
+        }
+        return Result.success(
+            songsArray.mapNotNull { elem ->
+                elem.jsonObjectOrNull()?.let { parseHistoryItem(it, defaultCount = 0, useListenCount = true) }
+            }
+        )
+    }
+
+    private fun parseHistoryItem(
+        obj: JsonObject,
+        defaultCount: Int,
+        useListenCount: Boolean = false
+    ): KugouPlayHistoryItem? {
+        val infoObj = obj["info"]?.jsonObjectOrNull()
+        val itemHash = obj.string("hash").ifBlank { infoObj?.string("hash").orEmpty() }
+        val mxid = obj.long("mxid")
+            .takeIf { it > 0L }
+            ?: obj.long("mixsongid").takeIf { it > 0L }
+            ?: obj.long("id")
+        if (itemHash.isBlank() && mxid <= 0L) return null
+        val rawDur = obj.long("duration").takeIf { it > 0L }
+            ?: obj.long("timelength").takeIf { it > 0L }
+            ?: infoObj?.long("duration") ?: 0L
+        val durationMs = if (rawDur in 1L..9_999L) rawDur * 1000L else rawDur
+        val rawCover = obj.string("image")
+            .ifBlank { obj.string("cover") }
+            .ifBlank { infoObj?.string("image").orEmpty() }
+            .replace("{size}", "400")
+            .replace("http://", "https://")
+        val playCount = if (useListenCount) {
+            obj.int("listen_count", 0).takeIf { it > 0 }
+                ?: obj.int("count", 0).takeIf { it > 0 }
+                ?: obj.int("pc", defaultCount)
+        } else {
+            obj.int("pc", defaultCount)
+        }
+        val rawName = obj.string("name").ifBlank { obj.string("songname") }
+        val rawSinger = obj.string("singername").ifBlank { obj.string("author_name") }
+        // 听歌排行的 name 是「歌手 - 歌名」，最近播放的歌手由后面补全
+        val (songName, singerName) = if (useListenCount) {
+            resolveKugouTitleAndSinger(rawName, rawSinger, filename = "")
+        } else {
+            rawName to rawSinger
+        }
+        return KugouPlayHistoryItem(
+            mixSongId = mxid,
+            hash = itemHash,
+            songName = songName,
+            singerName = singerName,
+            albumId = obj.string("album_id"),
+            albumName = obj.string("album_name").ifBlank { obj.string("albumname") },
+            albumAudioId = obj.long("album_audio_id"),
+            playedAtSec = obj.long("ot").takeIf { it > 0L } ?: obj.long("play_time"),
+            playCount = playCount,
+            durationMs = durationMs,
+            coverUrl = rawCover
         )
     }
 

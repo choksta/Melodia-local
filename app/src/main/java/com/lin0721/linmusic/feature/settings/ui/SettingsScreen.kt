@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,6 +51,7 @@ import com.lin0721.linmusic.core.i18n.strings.SettingsSubMenuText
 import com.lin0721.linmusic.core.player.floatinglyric.FloatingLyricRequests
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
+import java.io.Serializable
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Subtitles
@@ -107,32 +109,54 @@ enum class SettingsSubMenu(val icon: ImageVector) {
     fun localizedSectionTitles(): List<String> = text(S.settings).sectionTitles
 }
 
+// 设置页内的层级：主菜单 → 子菜单 → 均衡器
+internal sealed interface SettingsPage : Serializable {
+    val depth: Int
+    val parent: SettingsPage
+
+    data object Main : SettingsPage {
+        override val depth get() = 0
+        override val parent get() = Main
+    }
+
+    data class SubMenu(val menu: SettingsSubMenu) : SettingsPage {
+        override val depth get() = 1
+        override val parent get() = Main
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
-    onOpenAiGuideSettings: () -> Unit = {},
     viewModel: SettingsViewModel = koinViewModel()
 ) {
     val context = LocalContext.current
-    // 缩放变更会重建 Activity，当前打开的子菜单要随之保留
-    var activeSubMenu by rememberSaveable { mutableStateOf<SettingsSubMenu?>(null) }
+    // 缩放变更会重建 Activity，当前打开的页面要随之保留
+    var activePage by rememberSaveable { mutableStateOf<SettingsPage>(SettingsPage.Main) }
+    val pageStateHolder = rememberSaveableStateHolder()
+    val navigateUp = {
+        // 关闭的页面不留现场，再次进入从顶部开始
+        pageStateHolder.removeState(activePage)
+        activePage = activePage.parent
+    }
     val floatingLyricRequests: FloatingLyricRequests = koinInject()
     val pendingLyricSettings by floatingLyricRequests.pendingOpenSettings.collectAsStateWithLifecycle()
     LaunchedEffect(pendingLyricSettings) {
-        if (pendingLyricSettings && floatingLyricRequests.consumeOpenSettings()) activeSubMenu = SettingsSubMenu.LYRICS
+        if (pendingLyricSettings && floatingLyricRequests.consumeOpenSettings()) {
+            activePage = SettingsPage.SubMenu(SettingsSubMenu.LYRICS)
+        }
     }
 
     // 全局浮层开着时让位，避免抢先吞掉本该用来关浮层的返回事件
-    val backGestureState = remember { BackTransitionGestureState<SettingsSubMenu?>() }
+    val backGestureState = remember { BackTransitionGestureState<SettingsPage>() }
     MelodiaTransitionBackHandler(
-        enabled = activeSubMenu != null && !LocalGlobalOverlayOpen.current,
-        currentState = activeSubMenu,
-        targetState = null,
-        gestureState = backGestureState
-    ) {
-        activeSubMenu = null
-    }
+        enabled = activePage != SettingsPage.Main && !LocalGlobalOverlayOpen.current,
+        currentState = activePage,
+        targetState = activePage.parent,
+        gestureState = backGestureState,
+        onBack = navigateUp
+    )
     
     // 监听 Toast 提示消息
     LaunchedEffect(viewModel) {
@@ -146,7 +170,10 @@ fun SettingsScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = activeSubMenu?.localizedTitle() ?: S.settings.settingsTitle,
+                        text = when (val page = activePage) {
+                            SettingsPage.Main -> S.settings.settingsTitle
+                            is SettingsPage.SubMenu -> page.menu.localizedTitle()
+                        },
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -155,11 +182,7 @@ fun SettingsScreen(
                 navigationIcon = {
                     MelodiaIconButton(
                         onClick = {
-                            if (activeSubMenu != null) {
-                                activeSubMenu = null
-                            } else {
-                                onBack()
-                            }
+                            if (activePage == SettingsPage.Main) onBack() else navigateUp()
                         }
                     ) {
                         Icon(
@@ -179,10 +202,10 @@ fun SettingsScreen(
         AdaptiveContentWidth(
             modifier = Modifier.padding(innerPadding)
         ) {
-            // 使用 SeekableTransitionState 实现主菜单和子菜单的平滑切换及预见式跟手返回
+            // 使用 SeekableTransitionState 实现各级页面的平滑切换及预见式跟手返回
             val motion = LocalUiMotion.current
             val menuTransition = rememberPredictiveBackTransition(
-                currentState = activeSubMenu,
+                currentState = activePage,
                 gestureState = backGestureState,
                 label = "SettingsMenuTransition"
             )
@@ -190,45 +213,39 @@ fun SettingsScreen(
                 transitionSpec = {
                     predictiveContentTransform(backGestureState) {
                         motion.transform(
-                            if (targetState != null) {
-                                // 进入子菜单：从右往左滑入
+                            if (targetState.depth >= initialState.depth) {
+                                // 进入下一级：从右往左滑入
                                 slideInHorizontally { width -> width } + fadeIn() togetherWith
                                         slideOutHorizontally { width -> -width } + fadeOut()
                             } else {
-                                // 返回主菜单：从左向右滑入
+                                // 返回上一级：从左向右滑入
                                 slideInHorizontally { width -> -width } + fadeIn() togetherWith
                                         slideOutHorizontally { width -> width } + fadeOut()
                             }
                         )
                     }
                 }
-            ) { subMenu ->
+            ) { page ->
                 PredictiveBackTransitionContainer(
                     parentTransition = menuTransition,
-                    itemState = subMenu,
+                    itemState = page,
                     gestureState = backGestureState,
                     containerColor = MelodiaColors.PageFill
                 ) {
-                    if (subMenu == null) {
-                        // 主设置菜单
-                        MainSettingsMenu(
-                            onNavigate = { target ->
-                                if (target == SettingsSubMenu.AI_GUIDE) {
-                                    onOpenAiGuideSettings()
-                                } else {
-                                    activeSubMenu = target
-                                }
-                            },
-                            onBack = onBack,
-                            viewModel = viewModel
-                        )
-                    } else {
-                        // 各分类子菜单内容
-                        SubMenuContent(
-                            subMenu = subMenu,
-                            viewModel = viewModel,
-                            context = context
-                        )
+                    // 进入下一级后保留上一级的滚动位置
+                    pageStateHolder.SaveableStateProvider(page) {
+                        when (page) {
+                            SettingsPage.Main -> MainSettingsMenu(
+                                onNavigate = { activePage = SettingsPage.SubMenu(it) },
+                                onBack = onBack,
+                                viewModel = viewModel
+                            )
+                            is SettingsPage.SubMenu -> SubMenuContent(
+                                subMenu = page.menu,
+                                viewModel = viewModel,
+                                context = context
+                            )
+                        }
                     }
                 }
             }
@@ -247,8 +264,9 @@ private fun MainSettingsMenu(
     val localMode by viewModel.isLocalMode.collectAsStateWithLifecycle()
     val settingsStrings = S.settings
     var query by rememberSaveable { mutableStateOf("") }
-    val searchResult = remember(query, localMode, settingsStrings) {
-        SettingsSearchIndex.search(query, localMode, settingsStrings)
+    val supportsTabletPlayer = supportsMelodiaTabletPlayer
+    val searchResult = remember(query, localMode, settingsStrings, supportsTabletPlayer) {
+        SettingsSearchIndex.search(query, localMode, settingsStrings, supportsTabletPlayer)
     }
     val highlightColor = MelodiaColors.AccentText
 

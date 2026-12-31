@@ -89,7 +89,8 @@ fun Cover(
     overlayLikedHeart: Boolean = false,
     overlayRankIcon: Boolean = false,
     // 换图加载期间继续显示上一张，避免切歌时闪出占位底色
-    holdPrevious: Boolean = false
+    holdPrevious: Boolean = false,
+    alignment: Alignment = Alignment.Center
 ) {
     // 皮肤指定封面圆角时覆盖圆角矩形，圆形与直角保持原样
     val coverRadius = LocalMelodiaStyle.current.coverRadius
@@ -133,6 +134,7 @@ fun Cover(
                 AsyncImage(
                     model = request,
                     contentDescription = null,
+                    alignment = alignment,
                     contentScale = ContentScale.Crop,
                     placeholder = if (holdPrevious) lastPainter else null,
                     onSuccess = { state -> if (holdPrevious) lastPainter = state.painter },

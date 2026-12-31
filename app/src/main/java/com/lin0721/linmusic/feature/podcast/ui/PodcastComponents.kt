@@ -412,45 +412,57 @@ fun PodcastEpisodeCard(
     progress: PodcastProgressEntry?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    horizontalPadding: Dp = PodcastEdgePadding
+    horizontalPadding: Dp = PodcastEdgePadding,
+    verticalPadding: Dp = 9.dp,
+    coverSize: Dp = 64.dp,
+    showSource: Boolean = true,
+    showDescription: Boolean = true,
+    showListenerCount: Boolean = true,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    playContainerColor: Color = accentColor,
+    playIconColor: Color = MelodiaColors.OnAccent,
+    trackColor: Color = TrackColor
 ) {
     val finished = progress?.isFinished == true
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = horizontalPadding, vertical = 9.dp),
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.Top
     ) {
         PodcastCover(
             url = program.coverUrl,
             param = "200y200",
             contentDescription = program.name,
-            modifier = Modifier.size(64.dp)
+            modifier = Modifier.size(coverSize)
         )
 
         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
             Text(
                 text = program.name,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = titleColor,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 lineHeight = 18.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val source = podcastSubtitle(program.radioName, program.djName)
-            if (source.isNotBlank()) {
-                Text(
-                    text = source,
-                    color = MelodiaColors.TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp)
-                )
+            if (showSource) {
+                val source = podcastSubtitle(program.radioName, program.djName)
+                if (source.isNotBlank()) {
+                    Text(
+                        text = source,
+                        color = MelodiaColors.TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
             }
-            if (program.description.isNotBlank()) {
+            if (showDescription && program.description.isNotBlank()) {
                 Text(
                     text = program.description,
                     color = MelodiaColors.TextSecondary.copy(alpha = 0.85f),
@@ -461,22 +473,40 @@ fun PodcastEpisodeCard(
                     modifier = Modifier.padding(top = 3.dp)
                 )
             }
-            EpisodeMetaRow(program = program, progress = progress, finished = finished)
+            EpisodeMetaRow(
+                program = program,
+                progress = progress,
+                finished = finished,
+                showListenerCount = showListenerCount,
+                accentColor = accentColor,
+                trackColor = trackColor
+            )
         }
 
-        PlayCircle(modifier = Modifier.padding(start = 10.dp, top = 4.dp))
+        PlayCircle(
+            modifier = Modifier.padding(start = 10.dp, top = 4.dp),
+            containerColor = playContainerColor,
+            iconColor = playIconColor
+        )
     }
 }
 
 // 日期 · 时长，其后是已听进度条或已听完标记
 @Composable
-private fun EpisodeMetaRow(program: PodcastProgram, progress: PodcastProgressEntry?, finished: Boolean) {
+private fun EpisodeMetaRow(
+    program: PodcastProgram,
+    progress: PodcastProgressEntry?,
+    finished: Boolean,
+    showListenerCount: Boolean = true,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = TrackColor
+) {
     val p = S.podcast
     Row(modifier = Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val meta = listOfNotNull(
             formatProgramDate(program.createTimeMs).takeIf { it.isNotBlank() },
             formatProgramDuration(program.durationMs).takeIf { it.isNotBlank() },
-            formatListenerCount(program.listenerCount, p).takeIf { it.isNotBlank() && progress == null }
+            formatListenerCount(program.listenerCount, p).takeIf { showListenerCount && it.isNotBlank() && progress == null }
         ).joinToString(" · ")
         if (meta.isNotBlank()) {
             Text(text = meta, color = MelodiaColors.TextSecondary.copy(alpha = 0.75f), fontSize = 10.5.sp, maxLines = 1)
@@ -486,12 +516,12 @@ private fun EpisodeMetaRow(program: PodcastProgram, progress: PodcastProgressEnt
                 Icon(
                     imageVector = MelodiaIcons.Check,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = accentColor,
                     modifier = Modifier.padding(start = 8.dp).size(13.dp)
                 )
                 Text(
                     text = p.finishedLabel,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = accentColor,
                     fontSize = 10.5.sp,
                     modifier = Modifier.padding(start = 2.dp)
                 )
@@ -500,8 +530,8 @@ private fun EpisodeMetaRow(program: PodcastProgram, progress: PodcastProgressEnt
                 LinearProgressIndicator(
                     progress = { progress.fraction },
                     modifier = Modifier.padding(start = 8.dp).weight(1f).height(2.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = TrackColor
+                    color = accentColor,
+                    trackColor = trackColor
                 )
             }
         }
@@ -509,18 +539,22 @@ private fun EpisodeMetaRow(program: PodcastProgram, progress: PodcastProgressEnt
 }
 
 @Composable
-fun PlayCircle(modifier: Modifier = Modifier) {
+fun PlayCircle(
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    iconColor: Color = MelodiaColors.OnAccent
+) {
     Box(
         modifier = modifier
             .size(30.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary),
+            .background(containerColor),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = MelodiaIcons.Play,
             contentDescription = S.podcast.playDesc,
-            tint = MelodiaColors.OnAccent,
+            tint = iconColor,
             modifier = Modifier.size(16.dp)
         )
     }

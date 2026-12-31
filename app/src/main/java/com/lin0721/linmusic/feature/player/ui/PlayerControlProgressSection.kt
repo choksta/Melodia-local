@@ -1,5 +1,6 @@
 package com.lin0721.linmusic.feature.player.ui
 
+import androidx.compose.ui.graphics.Color
 import com.lin0721.linmusic.core.ui.theme.melodiaNumberStyle
 
 import androidx.compose.ui.unit.Dp
@@ -42,7 +43,9 @@ fun ProgressSection(
     onSeek: (Long) -> Unit,
     chorusStartMs: Long? = null,
     showTime: Boolean = true,
-    horizontalPadding: Dp = MelodiaSpacing.lg
+    horizontalPadding: Dp = MelodiaSpacing.lg,
+    trackColor: Color = MelodiaColors.SurfaceLight,
+    timeBesideTrack: Boolean = false
 ) {
     var isSeeking by remember { mutableStateOf(false) }
     // 吸附后的拖动位置
@@ -94,101 +97,115 @@ fun ProgressSection(
         }
 
         // 自定义全宽进度条（两端 0 缩进，精准对齐外边缘与时间）
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .onSizeChanged { trackWidthPx = it.width.toFloat() }
-                .pointerInput(duration, chorusFraction) {
-                    // 点按与拖动合成一套手势并消费全部事件，避免外层列表滚动和下拉关闭中途接手
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        if (trackWidthPx <= 0f || duration <= 0L) return@awaitEachGesture
-                        down.consume()
-                        isSeeking = true
-                        updateSeek(down.position.x / trackWidthPx)
-                        var released = false
-                        try {
-                            while (true) {
-                                val change = awaitPointerEvent().changes
-                                    .firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    change.consume()
-                                    released = true
-                                    break
+        val displayPosition = if (isSeeking) (seekPosition * duration).toLong() else currentPosition
+        val trackBox: @Composable (Modifier) -> Unit = { trackModifier ->
+            Box(
+                modifier = trackModifier
+                    .height(28.dp)
+                    .onSizeChanged { trackWidthPx = it.width.toFloat() }
+                    .pointerInput(duration, chorusFraction) {
+                        // 点按与拖动合成一套手势并消费全部事件，避免外层列表滚动和下拉关闭中途接手
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (trackWidthPx <= 0f || duration <= 0L) return@awaitEachGesture
+                            down.consume()
+                            isSeeking = true
+                            updateSeek(down.position.x / trackWidthPx)
+                            var released = false
+                            try {
+                                while (true) {
+                                    val change = awaitPointerEvent().changes
+                                        .firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        released = true
+                                        break
+                                    }
+                                    if (change.positionChanged()) {
+                                        updateSeek(change.position.x / trackWidthPx)
+                                        change.consume()
+                                    }
                                 }
-                                if (change.positionChanged()) {
-                                    updateSeek(change.position.x / trackWidthPx)
-                                    change.consume()
-                                }
+                            } finally {
+                                endSeek(commit = released)
                             }
-                        } finally {
-                            endSeek(commit = released)
                         }
+                    },
+                contentAlignment = Alignment.CenterStart
+            ) {
+                // 背景轨道（满宽 4dp）
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(progressScaled(4.dp))
+                        .clip(RoundedCornerShape(progressScaled(2.dp)))
+                        .background(trackColor)
+                )
+
+                // 已播放进度轨道（满宽比例）
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(progressScaled(4.dp))
+                        .clip(RoundedCornerShape(progressScaled(2.dp)))
+                        .background(MelodiaColors.TextPrimary)
+                )
+
+                if (trackWidthPx > 0f && chorusFraction != null && progress < chorusFraction) {
+                    val dotOffsetDp = with(density) {
+                        (chorusFraction * trackWidthPx - ChorusDotSize.toPx() / 2f).coerceIn(
+                            0f,
+                            trackWidthPx - ChorusDotSize.toPx()
+                        ).toDp()
                     }
-                },
-            contentAlignment = Alignment.CenterStart
-        ) {
-            // 背景轨道（满宽 4dp）
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(progressScaled(4.dp))
-                    .clip(RoundedCornerShape(progressScaled(2.dp)))
-                    .background(MelodiaColors.SurfaceLight)
-            )
-
-            // 已播放进度轨道（满宽比例）
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .height(progressScaled(4.dp))
-                    .clip(RoundedCornerShape(progressScaled(2.dp)))
-                    .background(MelodiaColors.TextPrimary)
-            )
-
-            if (trackWidthPx > 0f && chorusFraction != null && progress < chorusFraction) {
-                val dotOffsetDp = with(density) {
-                    (chorusFraction * trackWidthPx - ChorusDotSize.toPx() / 2f).coerceIn(
-                        0f,
-                        trackWidthPx - ChorusDotSize.toPx()
-                    ).toDp()
+                    Box(
+                        modifier = Modifier
+                            .offset(x = dotOffsetDp)
+                            .size(ChorusDotSize)
+                            .background(MelodiaColors.TextPrimary, CircleShape)
+                    )
                 }
-                Box(
-                    modifier = Modifier
-                        .offset(x = dotOffsetDp)
-                        .size(ChorusDotSize)
-                        .background(MelodiaColors.TextPrimary, CircleShape)
-                )
-            }
 
-            // 滑块圆点（居中跟随当前进度）
-            if (trackWidthPx > 0f) {
-                val thumbOffsetDp = with(density) {
-                    (progress * trackWidthPx - thumbSize.toPx() / 2f).coerceIn(
-                        0f,
-                        trackWidthPx - thumbSize.toPx()
-                    ).toDp()
+                // 滑块圆点（居中跟随当前进度）
+                if (trackWidthPx > 0f) {
+                    val thumbOffsetDp = with(density) {
+                        (progress * trackWidthPx - thumbSize.toPx() / 2f).coerceIn(
+                            0f,
+                            trackWidthPx - thumbSize.toPx()
+                        ).toDp()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .offset(x = thumbOffsetDp)
+                            .size(thumbSize)
+                            .background(MelodiaColors.TextPrimary, CircleShape)
+                    )
                 }
-                Box(
-                    modifier = Modifier
-                        .offset(x = thumbOffsetDp)
-                        .size(thumbSize)
-                        .background(MelodiaColors.TextPrimary, CircleShape)
-                )
             }
         }
 
-        if (showTime) {
+        if (timeBesideTrack && showTime) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MelodiaSpacing.md)
             ) {
-                val displayPosition = if (isSeeking) (seekPosition * duration).toLong() else currentPosition
                 Text(formatTime(displayPosition), color = MelodiaColors.TextSecondary, fontSize = 13.sp, style = melodiaNumberStyle())
+                trackBox(Modifier.weight(1f))
                 Text(formatTime(duration), color = MelodiaColors.TextSecondary, fontSize = 13.sp, style = melodiaNumberStyle())
+            }
+        } else {
+            trackBox(Modifier.fillMaxWidth())
+            if (showTime) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(formatTime(displayPosition), color = MelodiaColors.TextSecondary, fontSize = 13.sp, style = melodiaNumberStyle())
+                    Text(formatTime(duration), color = MelodiaColors.TextSecondary, fontSize = 13.sp, style = melodiaNumberStyle())
+                }
             }
         }
     }

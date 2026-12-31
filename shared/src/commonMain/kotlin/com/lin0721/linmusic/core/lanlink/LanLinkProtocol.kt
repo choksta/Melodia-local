@@ -289,6 +289,7 @@ sealed interface LanLinkMessage {
         val positionMs: Long = 0L,
         val volumePercent: Int = -1,
         val personalFmMode: PersonalFmMode? = null,
+        val fmModeKey: String? = null,
         val platform: MusicPlatform? = null
     ) : LanLinkMessage
 

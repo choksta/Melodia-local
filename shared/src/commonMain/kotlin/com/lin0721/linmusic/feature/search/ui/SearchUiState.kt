@@ -8,6 +8,7 @@ import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.repository.UnifiedSearchType
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.search.domain.HotSearch
+import com.lin0721.linmusic.feature.search.domain.HotSearchBoard
 import com.lin0721.linmusic.feature.search.domain.PlaylistTag
 import com.lin0721.linmusic.feature.search.domain.SearchResultItem
 import com.lin0721.linmusic.feature.search.domain.SearchSuggestion
@@ -28,7 +29,9 @@ sealed interface DiscoveryUiState {
     data class Success(
         val defaultKeyword: String,
         val hotSearches: List<HotSearch>,
-        val playlistTags: List<PlaylistTag>
+        val playlistTags: List<PlaylistTag>,
+        val boards: List<HotSearchBoard> = emptyList(),
+        val updatedAt: Long = 0L
     ) : DiscoveryUiState
     data class Error(
         val message: String,

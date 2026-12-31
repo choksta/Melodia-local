@@ -32,6 +32,7 @@ import com.lin0721.linmusic.core.i18n.strings.NavStrings
 import com.lin0721.linmusic.core.preferences.BottomBarItem
 import com.lin0721.linmusic.core.preferences.BottomBarItemSetting
 import com.lin0721.linmusic.core.preferences.BottomBarLayout
+import com.lin0721.linmusic.core.ui.theme.MelodiaShortSideInsets
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
@@ -93,17 +95,21 @@ import com.lin0721.linmusic.core.ui.theme.FallbackBackdropPalette
 import com.lin0721.linmusic.core.ui.theme.InfoCardRadius
 import com.lin0721.linmusic.core.ui.theme.RadiusCompact
 import com.lin0721.linmusic.core.ui.theme.SwipeCoverSpringSpec
+import com.lin0721.linmusic.core.ui.theme.TabColorDurationMs
 import com.lin0721.linmusic.core.ui.theme.darken
 import com.lin0721.linmusic.core.player.domain.LyricLine
 import com.lin0721.linmusic.core.plugin.LayoutTimeText
 import com.lin0721.linmusic.core.plugin.PlayerBindingState
+import com.lin0721.linmusic.feature.player.domain.CurrentTrackWorkSource
 import com.lin0721.linmusic.feature.player.ui.MiniLyricLine
 import com.lin0721.linmusic.feature.player.ui.PlayerViewModel
+import com.lin0721.linmusic.feature.player.ui.resolveTrackWorkDisplay
 import com.lin0721.linmusic.feature.player.ui.deviceIcon
 import com.lin0721.linmusic.core.player.playSourceText
 import com.lin0721.linmusic.feature.player.ui.rememberPlaybackQualityLabel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import com.lin0721.linmusic.feature.listentogether.ui.ListenTogetherCoverBadge
 import com.lin0721.linmusic.feature.player.ui.deviceLabel
 import com.lin0721.linmusic.feature.player.ui.rememberCurrentOutputDevice
@@ -143,6 +149,7 @@ fun MiniPlayerCard(
     onLikeClick: () -> Unit = {},
     likeMode: MiniPlayerLikeMode = MiniPlayerLikeMode.Collect,
     expanded: Boolean = false,
+    compactShort: Boolean = false,
     remoteDeviceName: String? = null,
     onDeviceClick: (() -> Unit)? = null
 ) {
@@ -202,6 +209,11 @@ fun MiniPlayerCard(
     // "当前"这一层同样要冻结：过渡期间网络请求随时可能落地，直接用实时 currentTrack
     // 会让画面在手势进行中被悄悄换成新歌（封面/歌名瞬间跳变）
     var displayedCurrentTrack by remember { mutableStateOf(currentTrack) }
+    // 队列位置可能比曲目数据晚到，这时的上一首/下一首还是旧邻居，滑出的那首要单独记下来
+    var outgoingSlide by remember { mutableStateOf<MiniPlayerOutgoingSlide?>(null) }
+    if (displayedCurrentTrack.mediaId != currentTrack.mediaId && !swipeState.isTransitioning) {
+        outgoingSlide = swipeDirection?.let { MiniPlayerOutgoingSlide(displayedCurrentTrack, it) }
+    }
     if (!swipeState.isTransitioning) {
         displayedPreviousQueueItem = previousQueueItem
         displayedNextQueueItem = nextQueueItem
@@ -212,6 +224,23 @@ fun MiniPlayerCard(
     val displayedCleanCoverUrl = remember(displayedCurrentTrack.artworkUri) {
         displayedCurrentTrack.artworkUri.orEmpty()
     }
+    // 不经 PlayerViewModel 取，避免未打开播放页时提前创建它
+    val trackWorkSource: CurrentTrackWorkSource = koinInject()
+    val currentTrackWork by trackWorkSource.current.collectAsStateWithLifecycle()
+    val miniFullTitle = displayedCurrentTrack.title.ifBlank { S.common.unknownTitle }
+    val miniWorkDisplay = remember(
+        displayedCurrentTrack.mediaId,
+        miniFullTitle,
+        displayedCurrentTrack.artist,
+        currentTrackWork
+    ) {
+        resolveTrackWorkDisplay(
+            songId = displayedCurrentTrack.mediaId.toLongOrNull(),
+            fullTitle = miniFullTitle,
+            artist = displayedCurrentTrack.artist,
+            trackWork = currentTrackWork
+        )
+    }
     var pendingSlideInKey by remember { mutableStateOf<Any?>(null) }
     if (swipeDirection != null) {
         pendingSlideInKey = currentTrack.mediaId
@@ -221,6 +250,9 @@ fun MiniPlayerCard(
             animate(swipeState.offsetX, 0f, 0f, motion.spec(SwipeCoverSpringSpec)) { value, _ ->
                 swipeState.offsetX = value
             }
+            outgoingSlide = null
+            // 不清掉的话，下次切回同一首歌时动画不会再启动
+            pendingSlideInKey = null
         }
     }
 
@@ -261,11 +293,11 @@ fun MiniPlayerCard(
     }
     val foreground = pluginFrame.contentColor?.resolve(coverColors)
     val isLandscape = rememberMelodiaOrientationClass() == MelodiaOrientationClass.Landscape
-    val miniPlayerCornerRadius = 8.dp
+    val miniPlayerCornerRadius = if (compactShort) 9.dp else 8.dp
     val miniPlayerShape = pluginFrame.corners?.toShape() ?: RoundedCornerShape(miniPlayerCornerRadius)
     val miniPlayerShadowAlpha = if (MelodiaColors.IsDark) 0.4f else 0.16f
     // 保留外层原始强调色，避免浅色封面经沉浸对比度提亮后与列表及底部导航栏不一致
-    val hostAccent = MelodiaColors.Accent
+    val hostAccent by animateColorAsState(MelodiaColors.Accent, animationSpec = uiTween(TabColorDurationMs), label = "mini_player_accent")
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -376,11 +408,11 @@ fun MiniPlayerCard(
                                 )
                                 ListenTogetherCoverBadge(Modifier.align(Alignment.BottomEnd))
                             }
-                            LayoutNodeType.SONG_TITLE -> MiniTitleText(title, nodeModifier, node.maxLines, scale)
-                            LayoutNodeType.ARTIST -> MiniArtistText(artist, nodeModifier, scale)
+                            LayoutNodeType.SONG_TITLE -> MiniTitleText(miniWorkDisplay.primaryTitle, nodeModifier, node.maxLines, scale)
+                            LayoutNodeType.ARTIST -> MiniArtistText(miniWorkDisplay.miniSubtitle, nodeModifier, scale)
                             LayoutNodeType.SONG_INFO -> Column(nodeModifier) {
-                                MiniTitleText(title, Modifier, node.maxLines, scale)
-                                MiniArtistText(artist, Modifier, scale)
+                                MiniTitleText(miniWorkDisplay.primaryTitle, Modifier, node.maxLines, scale)
+                                MiniArtistText(miniWorkDisplay.miniSubtitle, Modifier, scale)
                             }
                             LayoutNodeType.LIKE_BUTTON -> MiniLikeButton(likeMode, isLiked, onLikeClick, hostAccent, nodeModifier)
                             LayoutNodeType.CONTROLS -> Row(nodeModifier, verticalAlignment = Alignment.CenterVertically) {
@@ -420,11 +452,20 @@ fun MiniPlayerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(if (compactShort) Modifier.height(50.dp) else Modifier)
                         .padding(
-                            start = 12.dp,
+                            start = if (compactShort) 7.dp else 12.dp,
                             end = 6.dp,
-                            top = if (expanded) 10.dp else 6.dp,
-                            bottom = if (expanded) 10.dp else 6.dp
+                            top = when {
+                                compactShort -> 0.dp
+                                expanded -> 10.dp
+                                else -> 6.dp
+                            },
+                            bottom = when {
+                                compactShort -> 0.dp
+                                expanded -> 10.dp
+                                else -> 6.dp
+                            }
                         )
                 ) {
                     // 封面+歌名歌手整体跟手平移，播放/下一首按钮不参与滑动
@@ -432,17 +473,25 @@ fun MiniPlayerCard(
                     MiniPlayerSlidingContent(
                         state = swipeState,
                         currentKey = displayedCurrentTrack.mediaId,
-                        currentTitle = displayedCurrentTrack.title.ifBlank { S.common.unknownTitle },
-                        currentArtist = displayedCurrentTrack.artist,
+                        currentTitle = miniWorkDisplay.primaryTitle,
+                        currentArtist = miniWorkDisplay.miniSubtitle,
                         currentCoverUrl = displayedCleanCoverUrl,
                         previousQueueItem = displayedPreviousQueueItem,
                         nextQueueItem = displayedNextQueueItem,
+                        outgoingSlide = outgoingSlide,
                         connectedDevice = connectedDevice,
                         remoteDeviceName = remoteDeviceName,
                         accentColor = hostAccent,
+                        compactShort = compactShort,
                         modifier = Modifier
                             .weight(1f)
-                            .height(if (expanded) 52.dp else 44.dp)
+                            .height(
+                                when {
+                                    compactShort -> 38.dp
+                                    expanded -> 52.dp
+                                    else -> 44.dp
+                                }
+                            )
                     )
 
                     Row(horizontalArrangement = Arrangement.spacedBy((-2).dp)) {
@@ -565,6 +614,8 @@ private fun MiniArtistText(artist: String, modifier: Modifier, scale: Float) {
     )
 }
 
+private data class MiniPlayerOutgoingSlide(val track: NowPlaying, val direction: SwipeDirection)
+
 // 单层的展示数据 + 位置：按 key驱动 Compose 复用，见 MiniPlayerSlidingContent 顶部注释
 private class MiniPlayerSlideLayer(
     val key: Any,
@@ -586,9 +637,11 @@ private fun MiniPlayerSlidingContent(
     currentCoverUrl: String,
     previousQueueItem: QueueItem?,
     nextQueueItem: QueueItem?,
+    outgoingSlide: MiniPlayerOutgoingSlide?,
     connectedDevice: AudioDeviceInfo?,
     remoteDeviceName: String? = null,
     accentColor: Color,
+    compactShort: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -596,8 +649,23 @@ private fun MiniPlayerSlidingContent(
             .clipToBounds()
             .onSizeChanged { state.containerWidthPx = it.width.toFloat() }
     ) {
-        val shouldShowNeighbors = state.isDragActive || state.isTransitioning || state.offsetX != 0f
+        val shouldShowNeighbors = outgoingSlide == null &&
+            (state.isDragActive || state.isTransitioning || state.offsetX != 0f)
         val layers = buildList {
+            if (outgoingSlide != null) {
+                val side = if (outgoingSlide.direction == SwipeDirection.NEXT) -1 else 1
+                add(
+                    MiniPlayerSlideLayer(
+                        key = outgoingSlide.track.mediaId,
+                        title = outgoingSlide.track.title.ifBlank { S.common.unknownTitle },
+                        artist = outgoingSlide.track.artist,
+                        coverUrl = outgoingSlide.track.artworkUri.orEmpty(),
+                        connectedDevice = connectedDevice,
+                        remoteDeviceName = remoteDeviceName,
+                        translationXProvider = { state.offsetX + side * state.containerWidthPx }
+                    )
+                )
+            }
             if (shouldShowNeighbors) {
                 previousQueueItem?.let { item ->
                     add(
@@ -653,6 +721,7 @@ private fun MiniPlayerSlidingContent(
                     connectedDevice = layer.connectedDevice,
                     remoteDeviceName = layer.remoteDeviceName,
                     accentColor = accentColor,
+                    compactShort = compactShort,
                     translationXProvider = layer.translationXProvider
                 )
             }
@@ -669,6 +738,7 @@ private fun MiniPlayerContentRow(
     connectedDevice: AudioDeviceInfo?,
     remoteDeviceName: String?,
     accentColor: Color,
+    compactShort: Boolean = false,
     translationXProvider: () -> Float
 ) {
     val thumbUrl = remember(coverUrl) { miniThumbUrl(coverUrl) }
@@ -689,12 +759,12 @@ private fun MiniPlayerContentRow(
                 url = thumbUrl,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(RadiusCompact))
+                    .size(if (compactShort) 38.dp else 44.dp)
+                    .clip(RoundedCornerShape(if (compactShort) 5.dp else RadiusCompact))
             )
             ListenTogetherCoverBadge(Modifier.align(Alignment.BottomEnd))
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(if (compactShort) 11.dp else 12.dp))
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.Center
@@ -781,6 +851,183 @@ fun MiniPlayerProgress(
     }
 }
 
+internal val ShortNavRailWidth = 64.dp
+internal val ShortMiniPlayerHeight = 52.dp
+// 播放条与左侧导航或左栏的间距
+internal val ShortMiniPlayerGap = 8.dp
+private const val ShortNavRailIconOnlyThreshold = 5
+private val NavRailItemPadding = 10.dp
+
+internal fun shouldShowShortNavRail(
+    isShortHeight: Boolean,
+    isLoginScreenVisible: Boolean,
+    usesShortSplitLayout: Boolean
+): Boolean = isShortHeight && !isLoginScreenVisible && !usesShortSplitLayout
+
+internal fun shouldShortNavRailUseIconOnly(
+    userIconOnly: Boolean,
+    visibleItemCount: Int
+): Boolean = userIconOnly || visibleItemCount > ShortNavRailIconOnlyThreshold
+
+internal fun resolveShortMiniPlayerStartPadding(
+    railTotalWidthDp: Float,
+    paneWidthDp: Float,
+    usesShortSplitLayout: Boolean
+): Float = (if (usesShortSplitLayout) paneWidthDp else railTotalWidthDp) + ShortMiniPlayerGap.value
+
+@Composable
+private fun buildNavItems(
+    isLocalMode: Boolean,
+    bottomBarLayout: List<BottomBarItemSetting>
+): List<Triple<String, ImageVector, Screen?>> {
+    val navStrings = S.nav
+    return if (isLocalMode) {
+        listOf(
+            Triple(navStrings.localTabLibrary, MelodiaIcons.LocalMusic, Screen.Home),
+            Triple(navStrings.localTabPlaylists, MelodiaIcons.Library, Screen.LocalPlaylists),
+            Triple(navStrings.localTabDownloads, MelodiaIcons.Download, Screen.Downloads),
+            Triple(navStrings.localTabMe, MelodiaIcons.Person, Screen.MyProfile)
+        )
+    } else {
+        bottomBarLayout.filter { it.visible }.map { setting ->
+            val label = setting.item.localizedTitle(navStrings)
+            when (setting.item) {
+                BottomBarItem.HOME -> Triple(label, MelodiaIcons.Home, Screen.Home)
+                BottomBarItem.SEARCH -> Triple(label, MelodiaIcons.Search, Screen.Search)
+                BottomBarItem.LIBRARY -> Triple(label, MelodiaIcons.Library, Screen.Library)
+                BottomBarItem.LOCAL_MUSIC -> Triple(label, MelodiaIcons.LocalMusic, Screen.LocalMusic)
+                BottomBarItem.DOWNLOADS -> Triple(label, MelodiaIcons.Download, Screen.Downloads)
+                BottomBarItem.CLOUD -> Triple(label, MelodiaIcons.Cloud, Screen.Cloud)
+                BottomBarItem.PROFILE -> Triple(label, MelodiaIcons.Person, Screen.MyProfile)
+                // screen 为 null 表示动作项（私人 FM）：不参与路由跳转，点击时起推荐流（本地定制）
+                BottomBarItem.PRIVATE_FM -> Triple(label, MelodiaIcons.Radio, null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavBarItemButton(
+    label: String,
+    icon: ImageVector,
+    targetScreen: Screen?,
+    isLocalMode: Boolean,
+    currentScreen: Screen,
+    activeTab: Screen?,
+    iconOnly: Boolean,
+    onNavigate: (Screen) -> Unit,
+    onOpenSidebar: () -> Unit,
+    onOpenPersonalFm: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    // 左侧导航宽度固定，图标文字收小一号，长标签单行省略
+    inRail: Boolean = false
+) {
+    val isFmAction = !isLocalMode && targetScreen == null
+    val isSidebarAction = isLocalMode && targetScreen == Screen.MyProfile
+    val isSelected = if (isFmAction || isSidebarAction) {
+        false
+    } else {
+        activeTab?.let { it == targetScreen } ?: (currentScreen == targetScreen)
+    }
+    val tint by animateColorAsState(
+        targetValue = if (isSelected) MelodiaColors.AccentText else MelodiaColors.TextSecondary,
+        animationSpec = uiTween(TabColorDurationMs),
+        label = "nav_item_tint"
+    )
+
+    Column(
+        modifier = modifier.pressable(MelodiaPress.Tab) {
+            when {
+                isFmAction -> onOpenPersonalFm()
+                isSidebarAction -> onOpenSidebar()
+                targetScreen != null -> onNavigate(targetScreen)
+            }
+        }.then(if (inRail) Modifier.padding(vertical = NavRailItemPadding) else Modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        // 参照 SP：无药丸底，主页选中切实心
+        Icon(
+            imageVector = if (isSelected && targetScreen == Screen.Home) MelodiaIcons.HomeFilled else icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(if (inRail) 23.dp else 26.dp)
+        )
+        if (!iconOnly) {
+            Spacer(modifier = Modifier.height(if (inRail) 3.dp else 2.dp))
+            Text(
+                text = label,
+                color = tint,
+                fontSize = if (inRail) 10.5.sp else 11.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                maxLines = if (inRail) 1 else Int.MAX_VALUE,
+                overflow = if (inRail) TextOverflow.Ellipsis else TextOverflow.Clip
+            )
+        }
+    }
+}
+
+// 矮屏左侧竖向导航，超过 5 项放不下文字时只显示图标
+@Composable
+fun MelodiaNavigationRail(
+    currentScreen: Screen,
+    onNavigate: (Screen) -> Unit,
+    bottomBarLayout: List<BottomBarItemSetting> = BottomBarLayout.DEFAULT,
+    iconOnly: Boolean = false,
+    activeTab: Screen? = null,
+    isLocalMode: Boolean = false,
+    onOpenSidebar: () -> Unit = {},
+    onOpenPersonalFm: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val navItems = buildNavItems(isLocalMode = isLocalMode, bottomBarLayout = bottomBarLayout)
+    val effectiveIconOnly = shouldShortNavRailUseIconOnly(
+        userIconOnly = iconOnly,
+        visibleItemCount = navItems.size
+    )
+    val hasBackdrop = MelodiaColors.HasBackdrop
+    Row(
+        modifier = modifier
+            .fillMaxHeight()
+            .then(
+                if (hasBackdrop) Modifier.paneBackdrop(MelodiaColors.PageFill)
+                else Modifier.background(MelodiaColors.PageFill)
+            )
+            .windowInsetsPadding(MelodiaShortSideInsets.only(WindowInsetsSides.Start))
+    ) {
+        Column(
+            modifier = Modifier
+                .width(ShortNavRailWidth)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            navItems.forEach { (label, icon, targetScreen) ->
+                NavBarItemButton(
+                    label = label,
+                    icon = icon,
+                    targetScreen = targetScreen,
+                    isLocalMode = isLocalMode,
+                    currentScreen = currentScreen,
+                    activeTab = activeTab,
+                    iconOnly = effectiveIconOnly,
+                    onNavigate = onNavigate,
+                    onOpenSidebar = onOpenSidebar,
+                    onOpenPersonalFm = onOpenPersonalFm,
+                    modifier = Modifier.fillMaxWidth(),
+                    inRail = true
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(MelodiaColors.TextPrimary.copy(alpha = 0.08f))
+        )
+    }
+}
+
 //底部导航栏。expanded=true 时用于平板宽屏下的独立悬浮卡片（圆角、不贴屏幕边缘），
 //expanded=false 时是手机上贴底通栏的现状实现
 @Composable
@@ -843,71 +1090,21 @@ fun MelodiaNavigationBar(
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val navStrings = S.nav
-            // screen 为 null 表示动作项（目前只有私人 FM）：不参与路由跳转，点击时起推荐流
-            val navItems: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, Screen?>> =
-                if (isLocalMode) {
-                    listOf(
-                        Triple(navStrings.localTabLibrary, MelodiaIcons.LocalMusic, Screen.Home),
-                        Triple(navStrings.localTabPlaylists, MelodiaIcons.Library, Screen.LocalPlaylists),
-                        Triple(navStrings.localTabDownloads, MelodiaIcons.Download, Screen.Downloads),
-                        Triple(navStrings.localTabMe, MelodiaIcons.Person, Screen.MyProfile)
-                    )
-                } else {
-                    bottomBarLayout.filter { it.visible }.map { setting ->
-                        val label = setting.item.localizedTitle(navStrings)
-                        when (setting.item) {
-                            BottomBarItem.HOME -> Triple(label, MelodiaIcons.Home, Screen.Home)
-                            BottomBarItem.SEARCH -> Triple(label, MelodiaIcons.Search, Screen.Search)
-                            BottomBarItem.LIBRARY -> Triple(label, MelodiaIcons.Library, Screen.Library)
-                            BottomBarItem.LOCAL_MUSIC -> Triple(label, MelodiaIcons.LocalMusic, Screen.LocalMusic)
-                            BottomBarItem.DOWNLOADS -> Triple(label, MelodiaIcons.Download, Screen.Downloads)
-                            BottomBarItem.CLOUD -> Triple(label, MelodiaIcons.Cloud, Screen.Cloud)
-                            BottomBarItem.PROFILE -> Triple(label, MelodiaIcons.Person, Screen.MyProfile)
-                            BottomBarItem.PRIVATE_FM -> Triple(label, MelodiaIcons.Radio, null)
-                        }
-                    }
-                }
-
+            val navItems = buildNavItems(isLocalMode = isLocalMode, bottomBarLayout = bottomBarLayout)
             navItems.forEach { (label, icon, targetScreen) ->
-                val isFmAction = !isLocalMode && targetScreen == null
-                val isSidebarAction = isLocalMode && targetScreen == Screen.MyProfile
-                val isSelected = if (isFmAction || isSidebarAction) {
-                    false
-                } else {
-                    targetScreen?.let { it == activeTab } ?: (currentScreen == targetScreen)
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .pressable(MelodiaPress.Tab) {
-                            when {
-                                isFmAction -> onOpenPersonalFm()
-                                isSidebarAction -> onOpenSidebar()
-                                targetScreen != null -> onNavigate(targetScreen)
-                            }
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    // 参照 SP：无药丸底，主页选中切实心
-                    Icon(
-                        imageVector = if (isSelected && targetScreen == Screen.Home) MelodiaIcons.HomeFilled else icon,
-                        contentDescription = label,
-                        tint = if (isSelected) MelodiaColors.Accent else MelodiaColors.TextSecondary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    if (!iconOnly) Spacer(modifier = Modifier.height(2.dp))
-                    if (!iconOnly) {
-                        Text(
-                            text = label,
-                            color = if (isSelected) MelodiaColors.AccentText else MelodiaColors.TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                }
+                NavBarItemButton(
+                    label = label,
+                    icon = icon,
+                    targetScreen = targetScreen,
+                    isLocalMode = isLocalMode,
+                    currentScreen = currentScreen,
+                    activeTab = activeTab,
+                    iconOnly = iconOnly,
+                    onNavigate = onNavigate,
+                    onOpenSidebar = onOpenSidebar,
+                    onOpenPersonalFm = onOpenPersonalFm,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

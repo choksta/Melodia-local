@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import com.lin0721.linmusic.core.player.NowPlaying
@@ -19,7 +22,7 @@ import com.lin0721.linmusic.core.ui.theme.rememberMelodiaPlayerPanelWidth
 // Expanded 断点下的播放器展开态：默认铺在固定宽度的常驻侧栏卡片里与内容区左右并排，
 // 也可切换为铺满全屏的卡片（容器结构见 MelodiaApp.kt）。内容原样复用 FullPlayerScreen，onClose/onDragClose
 // 改成收起面板回迷你播放条，不走手机端"关闭播放器+可能重新拉起"那套导航记账机制。
-// 卡片顶部已避开状态栏；底部仅在未延伸至手势条时避开导航栏
+// 侧栏态卡片顶部已避开状态栏，底部仅在未延伸至手势条时避开导航栏
 @Composable
 fun PlayerDockPanel(
     currentTrack: NowPlaying?,
@@ -52,6 +55,8 @@ fun PlayerDockPanel(
     if (currentTrack == null) return
 
     val panelWidth = rememberMelodiaPlayerPanelWidth()
+    // 铺满后面板四周不再留边，状态栏与导航栏改由内容自己避让
+    val isSpread by remember(isFullscreen) { derivedStateOf { isFullscreen && fullscreenProgress() >= 1f } }
     val consumedInsets = if (edgeToEdgeCards) {
         WindowInsets.statusBars
     } else {
@@ -62,11 +67,11 @@ fun PlayerDockPanel(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .consumeWindowInsets(consumedInsets)
+            .then(if (isSpread) Modifier else Modifier.consumeWindowInsets(consumedInsets))
     ) {
         CompositionLocalProvider(
-            LocalMelodiaStatusBarConsumed provides true,
-            LocalMelodiaNavigationBarConsumed provides !edgeToEdgeCards
+            LocalMelodiaStatusBarConsumed provides !isSpread,
+            LocalMelodiaNavigationBarConsumed provides (!isSpread && !edgeToEdgeCards)
         ) {
             FullPlayerScreen(
                 currentTrack = currentTrack,

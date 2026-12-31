@@ -78,6 +78,16 @@ fun LyricsSettingsPanel(
             actions.setSecondarySpacing
         )
 
+        val lyricsStrings = S.player.lyrics
+        ChoiceSetting(lyricsStrings.positionLabel) {
+            TabBar(
+                tabs = listOf(true, false),
+                selected = settings.playNearTop,
+                label = { if (it) lyricsStrings.positionUpper else lyricsStrings.positionCenter },
+                onSelect = actions.setPlayNearTop,
+                small = true
+            )
+        }
         ChoiceSetting(S.settingsDetail.lyrics.alignTitle) {
             TabBar(AlignmentOptions.map { it.first }, settings.alignment, { key -> AlignmentOptions.first { it.first == key }.second }, actions.setAlignment, small = true)
         }

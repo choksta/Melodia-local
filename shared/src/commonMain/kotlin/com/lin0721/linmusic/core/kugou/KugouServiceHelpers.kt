@@ -99,6 +99,8 @@ internal fun normalizeKugouCoverUrl(raw: String?): String =
         .trim()
         .replace("{size}", "400")
         .replace("http://", "https://")
+        // 场景图片下发的域名证书不匹配，同一资源在无点域名上可用
+        .replace("://mobileservice.bssdl.kugou.com", "://mobileservicebssdl.kugou.com")
 
 internal fun normalizeKugouDurationMs(raw: Long): Long =
     if (raw in 1L..9_999L) raw * 1000L else raw
@@ -135,6 +137,17 @@ internal fun stripKugouEmTags(raw: String): String =
     raw.replace("<em>", "", ignoreCase = true)
         .replace("</em>", "", ignoreCase = true)
         .trim()
+
+internal fun unescapeHtmlEntities(raw: String): String {
+    if ('&' !in raw) return raw
+    return raw
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
 
 internal fun parseKugouDateTimeMs(raw: String): Long {
     val text = raw.trim()
@@ -208,6 +221,12 @@ internal fun JsonObject.firstPositiveLong(vararg keys: String): Long {
         if (v > 0L) return v
     }
     return 0L
+}
+
+internal fun parseKugouClimaxRangeMs(obj: JsonObject): Pair<Long?, Long?> {
+    val start = obj.long("climax_start_time", -1L)
+    val end = obj.long("climax_end_time", -1L)
+    return if (start >= 0L && end > start) start to end else null to null
 }
 
 // 解析酷狗多种接口返回中的通用曲目节点（歌单/搜索/歌手单曲/专辑曲目）
@@ -290,8 +309,8 @@ internal fun parseKugouTrackItem(obj: JsonObject): KugouTrackItemDto? {
 
     val rawDur = obj.firstPositiveLong("timelen", "duration", "Duration", "time_length")
         .takeIf { it > 0L }
-        ?: audioInfo?.firstPositiveLong("timelength", "duration")
-        ?: 0L
+        ?: audioInfo?.firstPositiveLong("timelength", "duration")?.takeIf { it > 0L }
+        ?: obj.firstPositiveLong("timelength", "time")
     val durationMs = normalizeKugouDurationMs(rawDur)
 
     val coverUrl = normalizeKugouCoverUrl(
@@ -307,6 +326,7 @@ internal fun parseKugouTrackItem(obj: JsonObject): KugouTrackItemDto? {
         .takeIf { it > 0L } ?: addTimeMs
     val privilege = obj.int("privilege", -1)
     val fee = if (privilege != 0 && obj.int("pay_type", 0) > 0) 1 else 0
+    val (climaxStartMs, climaxEndMs) = parseKugouClimaxRangeMs(obj)
 
     return KugouTrackItemDto(
         hash = hash,
@@ -323,6 +343,8 @@ internal fun parseKugouTrackItem(obj: JsonObject): KugouTrackItemDto? {
         fee = fee,
         playable = obj.int("status", 1) != 0,
         publishTimeMs = publishTimeMs,
-        addTimeMs = addTimeMs
+        addTimeMs = addTimeMs,
+        climaxStartMs = climaxStartMs,
+        climaxEndMs = climaxEndMs
     )
 }

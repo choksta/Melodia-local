@@ -9,8 +9,10 @@ import com.lin0721.linmusic.core.platform.PlatformCapabilities
 import com.lin0721.linmusic.core.platform.PlaylistId
 import com.lin0721.linmusic.core.platform.TrackId
 import com.lin0721.linmusic.core.platform.repository.CommentTarget
+import com.lin0721.linmusic.core.platform.repository.PlaylistCategorySort
 import com.lin0721.linmusic.core.platform.repository.QqPlatformCommentRepository
 import com.lin0721.linmusic.core.platform.repository.QqPlatformDiscoverRepository
+import com.lin0721.linmusic.core.platform.repository.UnifiedPlaylistTag
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.podcast.ui.InMemoryPreferencesStore
 import kotlinx.coroutines.flow.first
@@ -27,6 +29,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -579,7 +582,7 @@ class QqDiscoverAndCommentTest {
                 """.trimIndent()
             )
         )
-        val catPage = repo.getRecommendedPlaylists(MusicPlatform.QQ, page = 2, pageSize = 1, categoryId = 3317).first().getOrThrow()
+        val catPage = discoverService.getCategoryPlaylists(3317, page = 2, size = 1).getOrThrow()
         assertEquals(1, catPage.playlists.size)
         assertEquals("https://y.gtimg.cn/big.jpg", catPage.playlists[0].coverUrl)
         assertEquals("https://y.gtimg.cn/av.jpg", catPage.playlists[0].creator?.avatarUrl)
@@ -595,29 +598,32 @@ class QqDiscoverAndCommentTest {
         assertEquals(1, catParam["size"]!!.jsonPrimitive.int)
         assertEquals(1, catParam["use_page"]!!.jsonPrimitive.int)
 
-        // 超出末页返回空列表时 hasMore 为 false
+        // 超出末页返回空列表时没有下一页
         server.enqueue(
             MockResponse().setBody("""{"code":0,"req_0":{"code":0,"data":{"content":{"total_cnt":5,"v_item":[]}}}}""")
         )
-        val emptyPage = repo.getRecommendedPlaylists(MusicPlatform.QQ, page = 10, pageSize = 10, categoryId = 3317).first().getOrThrow()
+        val emptyPage = repo.getCategoryPlaylists(
+            MusicPlatform.QQ, UnifiedPlaylistTag(3317, "流行"), PlaylistCategorySort.HOT, cursor = "10"
+        ).first().getOrThrow()
         assertTrue(emptyPage.playlists.isEmpty())
-        assertFalse(emptyPage.hasMore)
+        assertNull(emptyPage.nextCursor)
     }
 
     @Test
-    fun `发现页填充榜单且单接口失败不影响其他区块，全部失败才失败`() = runTest {
+    fun `发现页单接口失败不影响其他区块，全部失败才失败`() = runTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (requestMethod(request.body.clone().readUtf8())) {
-                    "GetAll" -> MockResponse().setBody(
-                        """{"code":0,"req_0":{"code":0,"data":{"group":[{"groupId":0,"toplist":[{"topId":26,"title":"热歌榜"}]}]}}}"""
+                    "get_recommend_feed" -> MockResponse().setBody(
+                        """{"code":0,"req_0":{"code":0,"data":{"v_shelf":[{"id":1,"title_content":"兜底","v_niche":[{"v_card":[{"type":500,"id":"456","title":"兜底歌单"}]}]}]}}}"""
                     )
                     else -> MockResponse().setBody("""{"code":0,"req_0":{"code":500,"data":{}}}""")
                 }
         }
         val repo = QqPlatformDiscoverRepository(discoverService)
         val feed = repo.getDiscoverFeed(MusicPlatform.QQ).first().getOrThrow()
-        assertEquals(listOf("热歌榜"), feed.toplists.map { it.name })
+        assertEquals(listOf("兜底歌单"), feed.recommendPlaylists.map { it.name })
+        assertTrue(feed.toplists.isEmpty())
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
@@ -699,7 +705,11 @@ class QqDiscoverAndCommentTest {
         assertTrue(discoverRepo.getDailyRecommendSongs(MusicPlatform.QQ).first().isFailure)
         assertTrue(discoverRepo.getPersonalFmSongs(MusicPlatform.QQ).first().isFailure)
         assertTrue(discoverRepo.getRecommendedPlaylists(MusicPlatform.QQ).first().isFailure)
-        assertTrue(discoverRepo.getRecommendedPlaylists(MusicPlatform.QQ, categoryId = 3317).first().isFailure)
+        assertTrue(
+            discoverRepo.getCategoryPlaylists(
+                MusicPlatform.QQ, UnifiedPlaylistTag(3317, "流行"), PlaylistCategorySort.HOT
+            ).first().isFailure
+        )
         assertTrue(discoverRepo.getPlaylistTags(MusicPlatform.QQ).first().isFailure)
         assertTrue(discoverRepo.getRankList(MusicPlatform.QQ).first().isFailure)
         assertTrue(

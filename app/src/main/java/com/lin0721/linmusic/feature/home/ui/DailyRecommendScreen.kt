@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -81,6 +83,8 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.LocalGlobalOverlayOpen
+import com.lin0721.linmusic.LocalOpenSongComments
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.i18n.strings.HomeStrings
@@ -91,6 +95,10 @@ import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.songlike.SongLikeRepository
+import com.lin0721.linmusic.core.ui.components.ShortSplitPaneActions
+import com.lin0721.linmusic.core.ui.components.ShortSplitPaneTitle
+import com.lin0721.linmusic.core.ui.components.ShortSplitTabsTop
+import com.lin0721.linmusic.core.ui.components.UnderlineTabRow
 import com.lin0721.linmusic.core.ui.components.rememberSheetUpwardLock
 import com.lin0721.linmusic.core.ui.components.ArtistPickerEntry
 import com.lin0721.linmusic.core.ui.components.ArtistPickerSheet
@@ -101,6 +109,9 @@ import com.lin0721.linmusic.core.ui.components.ErrorState
 import com.lin0721.linmusic.core.ui.components.MelodiaButton
 import com.lin0721.linmusic.core.ui.components.MelodiaDragHandle
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
+import com.lin0721.linmusic.core.ui.components.ShortSplitBackdrop
+import com.lin0721.linmusic.core.ui.components.ShortSplitDetailScaffold
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaShortHeight
 import com.lin0721.linmusic.core.ui.components.PlaceholderTextField
 import com.lin0721.linmusic.core.ui.components.PlaylistCollectSheet
 import com.lin0721.linmusic.core.ui.components.SearchResultRowSkeleton
@@ -128,14 +139,13 @@ import com.lin0721.linmusic.core.ui.icons.Queue
 import com.lin0721.linmusic.core.ui.icons.Shuffle
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.BottomSheetShape
-import com.lin0721.linmusic.core.ui.theme.LocalMelodiaWindowSizeClass
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
-import com.lin0721.linmusic.core.ui.theme.MelodiaWindowSizeClass
 import com.lin0721.linmusic.core.ui.theme.PillRadius
 import com.lin0721.linmusic.core.ui.theme.RadiusCompact
 import com.lin0721.linmusic.core.ui.theme.headerCoverBase
+import com.lin0721.linmusic.core.ui.theme.usesMelodiaTabletSizing
 import com.lin0721.linmusic.feature.home.data.DailySong
 import com.lin0721.linmusic.feature.player.share.TrackShareCardSheet
 import com.lin0721.linmusic.feature.playlist.domain.SongCollectDelegate
@@ -332,7 +342,9 @@ private fun DailyRecommendReadyContent(
     val belongsToCurrentList = remember(allItems, targetTrackId) {
         targetTrackId != null && allItems.any { it.song.id == targetTrackId }
     }
-    val trackListStartIndex = 2 + (if (searchExpanded) 1 else 0)
+    val isShortHeight = LocalMelodiaShortHeight.current
+    // 矮屏的头部和操作行在列表外
+    val trackListStartIndex = (if (isShortHeight) 0 else 2) + (if (searchExpanded) 1 else 0)
     val targetIndexInFiltered = remember(filteredItems, targetTrackId) {
         if (targetTrackId == null) -1 else filteredItems.indexOfFirst { it.song.id == targetTrackId }
     }
@@ -359,206 +371,37 @@ private fun DailyRecommendReadyContent(
 
     val selectionBottomPadding = rememberSelectionBottomPadding(selectionActive)
     val bottomPadding = maxOf(LocalBottomOverlayInset.current + 16.dp, selectionBottomPadding)
+    val canPlay = activeSourceState is DailyRecommendSourceState.Success && activeSourceState.songs.isNotEmpty()
+    val isStyleSource = !isHistoryMode &&
+        (ready.currentSource is DailyRecommendSource.MyStyle || ready.currentSource is DailyRecommendSource.RecentStyle)
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = bottomPadding)
-        ) {
-            item(key = "daily_header") {
-                DailyRecommendHeader(
-                    ready = ready,
-                    coverUrls = coverUrls,
-                    activeSourceState = activeSourceState,
-                    onBack = onBack,
-                    onOpenMore = { showHeaderMoreSheet = true },
-                    onSelectSource = viewModel::selectSource,
-                    onCloseHistory = viewModel::closeHistory
-                )
-            }
+    val toggleSearch = {
+        if (searchExpanded) searchQuery = ""
+        searchExpanded = !searchExpanded
+    }
 
-            item(key = "action_bar") {
-                val canPlay = activeSourceState is DailyRecommendSourceState.Success && activeSourceState.songs.isNotEmpty()
-                val isStyleSource = !isHistoryMode &&
-                    (ready.currentSource is DailyRecommendSource.MyStyle || ready.currentSource is DailyRecommendSource.RecentStyle)
-                DailyRecommendActionBar(
-                    canPlay = canPlay,
-                    isHistoryActive = isHistoryMode,
-                    isStyleActive = isStyleSource,
-                    searchExpanded = searchExpanded,
-                    onPlayAll = { viewModel.play() },
-                    onShuffle = { viewModel.shuffle() },
-                    onToggleSearch = {
-                        if (searchExpanded) searchQuery = ""
-                        searchExpanded = !searchExpanded
-                    },
-                    onOpenHistory = { showHistorySheet = true },
-                    onOpenStyle = { showStyleSheet = true }
-                )
-            }
-
-            if (searchExpanded) {
-                item(key = "inline_search") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = MelodiaSpacing.md, vertical = MelodiaSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PlaceholderTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = h.dailyFilterPlaceholder,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (searchQuery.isNotEmpty()) {
-                            MelodiaIconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    imageVector = MelodiaIcons.Close,
-                                    contentDescription = h.dailyFilterClearDesc,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            when (activeSourceState) {
-                DailyRecommendSourceState.Idle, DailyRecommendSourceState.Loading -> {
-                    items(6, key = { "skeleton_$it" }) {
-                        SearchResultRowSkeleton()
-                    }
-                }
-                is DailyRecommendSourceState.Error -> {
-                    item(key = "source_error") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ErrorState(
-                                message = activeSourceState.message,
-                                onRetry = viewModel::retryCurrentSource
-                            )
-                        }
-                    }
-                }
-                is DailyRecommendSourceState.Success -> {
-                    if (filteredItems.isEmpty()) {
-                        item(key = "empty_list") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 56.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                EmptyState(
-                                    icon = MelodiaIcons.MusicNote,
-                                    title = if (searchQuery.isNotBlank()) h.dailyNoMatchingSongs else h.dailyEmptySongs
-                                )
-                            }
-                        }
-                    } else {
-                        val indexDigits = filteredItems.size.toString().length
-                        itemsIndexed(
-                            items = filteredItems,
-                            key = { idx, item -> "${item.song.id}_$idx" }
-                        ) { idx, item ->
-                            val song = item.song
-                            val track = remember(song) { song.toTrack() }
-                            val originalIndex = remember(allItems, song.id) {
-                                allItems.indexOfFirst { it.song.id == song.id }.coerceAtLeast(0)
-                            }
-                            val isLiked = song.id in likedSongIds
-                            val isActive = currentTrack?.mediaId == song.id.toString()
-
-                            SongRow(
-                                data = SongRowData(
-                                    id = song.id,
-                                    title = song.name,
-                                    artist = song.ar.joinToString(" / ") { it.name },
-                                    coverUrl = song.al.picUrl,
-                                    isVip = song.fee == 1,
-                                    qualitySongId = song.id.takeIf { it > 0L },
-                                    maxBrLevel = song.privilege?.maxBrLevel,
-                                    privilegeSt = song.privilege?.st
-                                ),
-                                isActive = isActive,
-                                isPlaying = isPlaying,
-                                index = if (showTrackIndex) idx + 1 else null,
-                                indexDigits = indexDigits,
-                                copyable = true,
-                                selectionChecked = if (selectionUi.active) song.id in selectionUi.selectedIds else null,
-                                onClick = {
-                                    if (selectionUi.active) {
-                                        selectionUi.onToggle(song.id)
-                                    } else {
-                                        viewModel.play(originalIndex)
-                                    }
-                                },
-                                onSwipeToQueue = {
-                                    playerManager.addToPlayNext(listOf(song.toQueueItem()))
-                                    ToastManager.showToast(AppI18n.current.home.toastAddedToPlayNext)
-                                },
-                                onArtistClick = {
-                                    if (selectionUi.active) {
-                                        selectionUi.onToggle(song.id)
-                                    } else {
-                                        handleArtistNavigation(
-                                            track = track,
-                                            onArtistClick = onArtistClick,
-                                            onPickMultiple = { artistPickerEntries = it }
-                                        )
-                                    }
-                                },
-                                subtitleTrailingSlot = item.reasonLabel?.takeIf { it.isNotBlank() }?.let { reason ->
-                                    {
-                                        DailyRecommendReasonInline(
-                                            label = reason,
-                                            isStyleFallback = item.isStyleFallback
-                                        )
-                                    }
-                                },
-                                trailingSlot = {
-                                    if (!selectionUi.active) {
-                                        if (showLikedBadge) {
-                                            CollectToggleButton(
-                                                collected = isLiked,
-                                                onClick = {
-                                                    if (isLiked) {
-                                                        collectSongId = song.id
-                                                        scope.launch {
-                                                            songCollectDelegate.prepare(song.id, likedSongIds) { ToastManager.showToast(it) }
-                                                        }
-                                                    } else {
-                                                        scope.launch {
-                                                            val homeStrings = AppI18n.current.home
-                                                            songLikeRepository.likeSong(song.id, true).first()
-                                                                .onSuccess { ToastManager.showToast(homeStrings.dailyAddedToLiked) }
-                                                                .onFailure { ToastManager.showToast(it.toUserMessage(resourceProvider)) }
-                                                        }
-                                                    }
-                                                },
-                                                modifier = Modifier.size(32.dp)
-                                            )
-                                        }
-                                        MelodiaIconButton(
-                                            onClick = { activeMoreTrack = track },
-                                            modifier = Modifier.size(32.dp).padding(end = MelodiaSpacing.xs)
-                                        ) {
-                                            Icon(
-                                                imageVector = MelodiaIcons.MoreVert,
-                                                contentDescription = h.dailyMoreActionsDesc,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                }
+    val listBody: LazyListScope.() -> Unit = {
+        if (searchExpanded) {
+            item(key = "inline_search") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = MelodiaSpacing.md, vertical = MelodiaSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlaceholderTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = h.dailyFilterPlaceholder,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (searchQuery.isNotEmpty()) {
+                        MelodiaIconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = MelodiaIcons.Close,
+                                contentDescription = h.dailyFilterClearDesc,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -566,6 +409,148 @@ private fun DailyRecommendReadyContent(
             }
         }
 
+        when (activeSourceState) {
+            DailyRecommendSourceState.Idle, DailyRecommendSourceState.Loading -> {
+                items(6, key = { "skeleton_$it" }) {
+                    SearchResultRowSkeleton()
+                }
+            }
+            is DailyRecommendSourceState.Error -> {
+                item(key = "source_error") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ErrorState(
+                            message = activeSourceState.message,
+                            onRetry = viewModel::retryCurrentSource
+                        )
+                    }
+                }
+            }
+            is DailyRecommendSourceState.Success -> {
+                if (filteredItems.isEmpty()) {
+                    item(key = "empty_list") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 56.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EmptyState(
+                                icon = MelodiaIcons.MusicNote,
+                                title = if (searchQuery.isNotBlank()) h.dailyNoMatchingSongs else h.dailyEmptySongs
+                            )
+                        }
+                    }
+                } else {
+                    val indexDigits = filteredItems.size.toString().length
+                    itemsIndexed(
+                        items = filteredItems,
+                        key = { idx, item -> "${item.song.id}_$idx" }
+                    ) { idx, item ->
+                        val song = item.song
+                        val track = remember(song) { song.toTrack() }
+                        val originalIndex = remember(allItems, song.id) {
+                            allItems.indexOfFirst { it.song.id == song.id }.coerceAtLeast(0)
+                        }
+                        val isLiked = song.id in likedSongIds
+                        val isActive = currentTrack?.mediaId == song.id.toString()
+
+                        SongRow(
+                            data = SongRowData(
+                                id = song.id,
+                                title = song.name,
+                                artist = song.ar.joinToString(" / ") { it.name },
+                                coverUrl = song.al.picUrl,
+                                isVip = song.fee == 1,
+                                qualitySongId = song.id.takeIf { it > 0L },
+                                maxBrLevel = song.privilege?.maxBrLevel,
+                                privilegeSt = song.privilege?.st,
+                                translatedName = track.translatedName
+                            ),
+                            isActive = isActive,
+                            isPlaying = isPlaying,
+                            index = if (showTrackIndex) idx + 1 else null,
+                            indexDigits = indexDigits,
+                            copyable = true,
+                            selectionChecked = if (selectionUi.active) song.id in selectionUi.selectedIds else null,
+                            onClick = {
+                                if (selectionUi.active) {
+                                    selectionUi.onToggle(song.id)
+                                } else {
+                                    viewModel.play(originalIndex)
+                                }
+                            },
+                            onSwipeToQueue = {
+                                playerManager.addToPlayNext(listOf(song.toQueueItem()))
+                                ToastManager.showToast(AppI18n.current.home.toastAddedToPlayNext)
+                            },
+                            onArtistClick = {
+                                if (selectionUi.active) {
+                                    selectionUi.onToggle(song.id)
+                                } else {
+                                    handleArtistNavigation(
+                                        track = track,
+                                        onArtistClick = onArtistClick,
+                                        onPickMultiple = { artistPickerEntries = it }
+                                    )
+                                }
+                            },
+                            subtitleTrailingSlot = item.reasonLabel?.takeIf { it.isNotBlank() }?.let { reason ->
+                                {
+                                    DailyRecommendReasonInline(
+                                        label = reason,
+                                        isStyleFallback = item.isStyleFallback
+                                    )
+                                }
+                            },
+                            trailingSlot = {
+                                if (!selectionUi.active) {
+                                    if (showLikedBadge) {
+                                        CollectToggleButton(
+                                            collected = isLiked,
+                                            onClick = {
+                                                if (isLiked) {
+                                                    collectSongId = song.id
+                                                    scope.launch {
+                                                        songCollectDelegate.prepare(song.id, likedSongIds) { ToastManager.showToast(it) }
+                                                    }
+                                                } else {
+                                                    scope.launch {
+                                                        val homeStrings = AppI18n.current.home
+                                                        songLikeRepository.likeSong(song.id, true).first()
+                                                            .onSuccess { ToastManager.showToast(homeStrings.dailyAddedToLiked) }
+                                                            .onFailure { ToastManager.showToast(it.toUserMessage(resourceProvider)) }
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                    }
+                                    MelodiaIconButton(
+                                        onClick = { activeMoreTrack = track },
+                                        modifier = Modifier.size(32.dp).padding(end = MelodiaSpacing.xs)
+                                    ) {
+                                        Icon(
+                                            imageVector = MelodiaIcons.MoreVert,
+                                            contentDescription = h.dailyMoreActionsDesc,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val overlays: @Composable BoxScope.() -> Unit = {
         TrackSelectionOverlay(
             selectionUi = selectionUi,
             actions = remember(allItems, selectedIds, h) {
@@ -591,7 +576,7 @@ private fun DailyRecommendReadyContent(
                 )
             },
             visibleIds = visibleTrackIds,
-            headerColor = headerCoverBase(MelodiaColors.CardSurface, 0.35f) ?: MelodiaColors.Background,
+            headerColor = headerCoverBase(MelodiaColors.CardSurface, 0.35f)?.takeUnless { isShortHeight } ?: MelodiaColors.Background,
             onToggleSelectAll = { ids ->
                 selectedIds = if (ids.all { it in selectedIds }) selectedIds - ids.toSet() else selectedIds + ids
             },
@@ -625,6 +610,115 @@ private fun DailyRecommendReadyContent(
                     tint = MaterialTheme.colorScheme.onPrimary
                 )
             }
+        }
+    }
+
+    if (isShortHeight) {
+        val songCount = (activeSourceState as? DailyRecommendSourceState.Success)?.songs?.size
+        val (_, title, subtitle) = if (isHistoryMode) {
+            Triple(
+                h.dailyHistoryBadge,
+                ready.historyState.activeDate.orEmpty(),
+                if (songCount != null) h.dailyHistorySubtitle(songCount) else h.dailyHistoryLoading
+            )
+        } else {
+            buildHeaderTexts(ready.currentSource, songCount, activeSourceState, h)
+        }
+        ShortSplitDetailScaffold(
+            backdrop = ShortSplitBackdrop.Image(url = coverUrls.firstOrNull(), title = title),
+            onBack = onBack,
+            onSearchClick = toggleSearch,
+            leftPaneContent = {
+                ShortSplitPaneTitle(title = title, subtitle = subtitle)
+                ShortSplitPaneActions(
+                    isPlaying = false,
+                    enabled = canPlay,
+                    onPlay = { viewModel.play() },
+                    onShuffle = { viewModel.shuffle() }
+                ) {
+                    MelodiaIconButton(onClick = { showHeaderMoreSheet = true }) {
+                        Icon(
+                            imageVector = MelodiaIcons.MoreVert,
+                            contentDescription = h.dailyMoreDesc,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = ShortSplitTabsTop - MelodiaSpacing.sm, end = MelodiaSpacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(MelodiaSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (isHistoryMode) {
+                            Box(modifier = Modifier.padding(start = MelodiaSpacing.md)) {
+                                ActionPillChip(label = h.dailyBackToToday, showDot = false, onClick = viewModel::closeHistory)
+                            }
+                        } else {
+                            UnderlineTabRow(
+                                items = ready.sources.map { it.localizedLabel(h) },
+                                selectedIndex = ready.selectedSourceIndex,
+                                onSelected = viewModel::selectSource,
+                                // 下划线占位抵平，标签文字与右侧胶囊同一中线
+                                modifier = Modifier.padding(top = MelodiaSpacing.sm)
+                            )
+                        }
+                    }
+                    ActionPillChip(label = h.dailyActionHistory, showDot = isHistoryMode, onClick = { showHistorySheet = true })
+                    ActionPillChip(label = h.dailyActionStyle, showDot = isStyleSource, onClick = { showStyleSheet = true })
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = bottomPadding),
+                    content = listBody
+                )
+            }
+            overlays()
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = bottomPadding)
+            ) {
+                item(key = "daily_header") {
+                    DailyRecommendHeader(
+                        ready = ready,
+                        coverUrls = coverUrls,
+                        activeSourceState = activeSourceState,
+                        onBack = onBack,
+                        onOpenMore = { showHeaderMoreSheet = true },
+                        onSelectSource = viewModel::selectSource,
+                        onCloseHistory = viewModel::closeHistory
+                    )
+                }
+
+                item(key = "action_bar") {
+                    DailyRecommendActionBar(
+                        canPlay = canPlay,
+                        isHistoryActive = isHistoryMode,
+                        isStyleActive = isStyleSource,
+                        searchExpanded = searchExpanded,
+                        onPlayAll = { viewModel.play() },
+                        onShuffle = { viewModel.shuffle() },
+                        onToggleSearch = toggleSearch,
+                        onOpenHistory = { showHistorySheet = true },
+                        onOpenStyle = { showStyleSheet = true }
+                    )
+                }
+
+                listBody()
+            }
+
+            overlays()
         }
     }
 
@@ -706,6 +800,8 @@ private fun DailyRecommendReadyContent(
     }
 
     activeMoreTrack?.let { track ->
+        val openSongComments = LocalOpenSongComments.current
+        val commentRequest = remember(track) { SongCommentRequests.fromTrack(track) }
         PlaylistSongOptionsSheet(
             track = track,
             isLiked = track.id in likedSongIds,
@@ -733,6 +829,7 @@ private fun DailyRecommendReadyContent(
             } else {
                 null
             },
+            onCommentsClick = commentRequest?.let { req -> { openSongComments(req) } },
             onShareClick = { shareTarget = it }
         )
     }
@@ -1339,7 +1436,7 @@ private fun DailyRecommendReasonInline(
     label: String,
     isStyleFallback: Boolean
 ) {
-    val isExpanded = LocalMelodiaWindowSizeClass.current == MelodiaWindowSizeClass.Expanded
+    val isExpanded = usesMelodiaTabletSizing
     val fontSize = if (isExpanded) 13.sp else 12.sp
     val maxWidth = if (isExpanded) 160.dp else 96.dp
     val tone = remember(label, isStyleFallback) {
@@ -1852,7 +1949,8 @@ private fun DailySong.toTrack(): Track = Track(
     al = al,
     fee = fee,
     privilege = privilege,
-    dt = dt
+    dt = dt,
+    tns = tns
 )
 
 private fun DailySong.toQueueItem(): QueueItem = QueueItem(

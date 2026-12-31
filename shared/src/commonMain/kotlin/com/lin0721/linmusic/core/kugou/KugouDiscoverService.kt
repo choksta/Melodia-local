@@ -3,8 +3,20 @@
 import com.lin0721.linmusic.core.auth.UserPreferences
 import com.lin0721.linmusic.core.network.AppError
 import com.lin0721.linmusic.core.platform.UnifiedAudioQuality
+import com.lin0721.linmusic.core.platform.repository.UnifiedRadioGroup
+import com.lin0721.linmusic.core.platform.repository.UnifiedRadioStation
+import com.lin0721.linmusic.core.platform.repository.UnifiedRankPeriod
+import com.lin0721.linmusic.core.platform.repository.UnifiedScene
+import com.lin0721.linmusic.core.platform.repository.UnifiedSceneTag
+import com.lin0721.linmusic.core.platform.repository.cleanRankIntro
+import com.lin0721.linmusic.core.platform.repository.pickDistinctCovers
 import com.lin0721.linmusic.core.source.MusicPlatform
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -40,7 +52,7 @@ class KugouDiscoverService(
         val dataObj = response.bodyJson?.get("data")?.jsonObjectOrNull()
         val rawItems = extractArray(dataObj, response.bodyJson, "song_list", "songs", "info", "list")
         val tracks = rawItems.mapNotNull { elem ->
-            elem.jsonObjectOrNull()?.let(::parseDiscoverTrackItem)
+            elem.jsonObjectOrNull()?.let(::parseDailyRecommendTrackItem)
         }
         KugouDailyRecommendResult(
             date = dataObj?.string("date").orEmpty(),
@@ -130,58 +142,6 @@ class KugouDiscoverService(
         )
     }
 
-    // module/home_discover.js（必须显式覆盖 clientver=20809，避免 LITE 模式 11440 返回空列表）
-    suspend fun getHomeDiscover(
-        pageSize: Int = 4,
-        todayPlayNum: Int = 0,
-        recallType: String = "song",
-        support: String = "only_song",
-        goKyExtra: List<Pair<String, String>> = DEFAULT_HOME_DISCOVER_EXTRA
-    ): Result<List<KugouHomeDiscoverItemDto>> = runCatchingCancellable {
-        val session = optionalKugouSession(userPreferences)
-        val userId = session?.userIdLong ?: 0L
-        val safePageSize = pageSize.coerceAtLeast(1)
-
-        val bodyObj = buildJsonObject {
-            put("support", support)
-            put("userid", userId)
-            put("recall_type", recallType)
-            put("today_play_num", todayPlayNum)
-            put("pagesize", safePageSize)
-            put(
-                "go_ky_extra",
-                buildJsonArray {
-                    goKyExtra.forEach { (k, v) ->
-                        add(buildJsonObject {
-                            put("key", k)
-                            put("val", v)
-                        })
-                    }
-                }
-            )
-        }
-
-        val response = gatewayClient.executeRequest(
-            KugouRequestOptions(
-                method = "POST",
-                url = "/homediscoverrec/v1/client/home_discover_rec",
-                params = mapOf(
-                    "module_key" to "home_discover_rec",
-                    "module_id" to 1,
-                    "area_code" to 1,
-                    "platform" to "android",
-                    "userid" to userId,
-                    "clientver" to HOME_DISCOVER_CLIENT_VER
-                ),
-                data = bodyObj,
-                encryptType = KugouEncryptType.ANDROID,
-                overrideClientVer = HOME_DISCOVER_CLIENT_VER
-            )
-        )
-        ensureDiscoverBizSuccess(response, "获取酷狗首页刷歌推荐失败")
-        parseHomeDiscoverItems(response.bodyJson)
-    }
-
     // module/top_playlist.js
     suspend fun getRecommendedPlaylists(
         categoryId: Int = 0,
@@ -238,6 +198,29 @@ class KugouDiscoverService(
         )
         ensureDiscoverBizSuccess(response, "获取酷狗推荐歌单广场失败")
         parseRecommendedPlaylistsPage(response.bodyJson, safePage)
+    }
+
+    // 没有批量接口，逐个分类取 3 张供去重
+    suspend fun getCategoryCovers(categoryIds: List<Int>): Result<Map<Int, String>> = runCatchingCancellable {
+        val semaphore = Semaphore(4)
+        val candidates = coroutineScope {
+            categoryIds.distinct().map { catId ->
+                async {
+                    semaphore.withPermit {
+                        val covers = getRecommendedPlaylists(
+                            categoryId = catId,
+                            page = 1,
+                            pageSize = 3,
+                            sort = 3,
+                            withTag = 0,
+                            withSong = 0
+                        ).getOrNull()?.playlists.orEmpty().map { it.coverUrl }.filter { it.isNotBlank() }
+                        catId to covers
+                    }
+                }
+            }.awaitAll().toMap()
+        }
+        pickDistinctCovers(candidates)
     }
 
     // module/playlist_tags.js
@@ -309,12 +292,92 @@ class KugouDiscoverService(
         parseRankList(response.bodyJson)
     }
 
+    suspend fun getRankPeriods(rankId: Long): Result<List<UnifiedRankPeriod>> = runCatchingCancellable {
+        require(rankId > 0L) { "无效酷狗排行榜 rankId: $rankId" }
+        val response = gatewayClient.executeRequest(
+            KugouRequestOptions(
+                method = "GET",
+                url = "/ocean/v6/rank/vol",
+                params = mapOf(
+                    "rank_cid" to 0,
+                    "rankid" to rankId,
+                    "ranktype" to 1,
+                    "type" to 0,
+                    "plat" to 2
+                ),
+                encryptType = KugouEncryptType.ANDROID
+            )
+        )
+        ensureDiscoverBizSuccess(response, "获取酷狗榜单往期失败")
+        parseRankPeriods(response.bodyJson?.get("data")?.jsonObjectOrNull())
+    }
+
+    internal fun parseRankPeriods(dataObj: JsonObject?): List<UnifiedRankPeriod> {
+        val infoArr = dataObj?.get("info")?.jsonArrayOrNull() ?: return emptyList()
+        val periods = ArrayList<UnifiedRankPeriod>()
+        for (yearElem in infoArr) {
+            val yearObj = yearElem.jsonObjectOrNull() ?: continue
+            val vols = yearObj["vols"]?.jsonArrayOrNull() ?: continue
+            for (volElem in vols) {
+                val vol = volElem.jsonObjectOrNull() ?: continue
+                val volId = vol.long("volid").takeIf { it > 0L } ?: continue
+                val volTime = vol.string("voltime").trim()
+                val date = if (volTime.length >= 10 && volTime[4] == '-' && volTime[7] == '-') {
+                    volTime.substring(0, 10)
+                } else {
+                    ""
+                }
+                val volName = vol.firstNonBlank("volname", "voltitle")
+                val issue = Regex("""(\d+)\s*期""").find(volName)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                periods.add(UnifiedRankPeriod(id = volId.toString(), date = date, issue = issue))
+                if (periods.size >= 30) return periods
+            }
+        }
+        return periods
+    }
+
+    suspend fun getRankInfo(rankId: Long, rankCid: Long = 0L): Result<KugouRankInfoDto> = runCatchingCancellable {
+        require(rankId > 0L) { "无效酷狗排行榜 rankId: $rankId" }
+        val response = gatewayClient.executeRequest(
+            KugouRequestOptions(
+                method = "GET",
+                url = "/ocean/v6/rank/info",
+                params = mapOf(
+                    "rank_cid" to rankCid.coerceAtLeast(0L),
+                    "rankid" to rankId,
+                    "with_album_img" to 1,
+                    "zone" to ""
+                ),
+                encryptType = KugouEncryptType.ANDROID
+            )
+        )
+        ensureDiscoverBizSuccess(response, "获取酷狗榜单信息失败")
+        parseRankInfo(rankId, response.bodyJson?.get("data")?.jsonObjectOrNull())
+    }
+
+    internal fun parseRankInfo(rankId: Long, dataObj: JsonObject?): KugouRankInfoDto {
+        val respObj = dataObj?.get("extra")?.jsonObjectOrNull()?.get("resp")?.jsonObjectOrNull()
+        val updateNote = respObj?.get("rank_tag")?.jsonArrayOrNull()
+            ?.firstOrNull()?.jsonObjectOrNull()?.string("desc").orEmpty().trim()
+        return KugouRankInfoDto(
+            rankId = rankId,
+            name = dataObj?.string("rankname").orEmpty().trim(),
+            intro = cleanRankIntro(dataObj?.string("intro").orEmpty()),
+            coverUrl = normalizeKugouCoverUrl(dataObj?.string("album_img_9").orEmpty()),
+            updateNote = updateNote,
+            allTotal = respObj?.int("all_total", -1) ?: -1,
+            recentYearTotal = respObj?.int("recent_year_total", -1) ?: -1,
+            newTotal = respObj?.int("new_total", -1) ?: -1
+        )
+    }
+
     // module/rank_audio.js
     suspend fun getRankTracks(
         rankId: Long,
         rankCid: Long = 0L,
         page: Int = 1,
-        pageSize: Int = 30
+        pageSize: Int = 30,
+        type: Int = 1
     ): Result<KugouRankTracksPage> = runCatchingCancellable {
         require(rankId > 0L) { "无效酷狗排行榜 rankId: $rankId" }
         val safePage = page.coerceAtLeast(1)
@@ -325,7 +388,7 @@ class KugouDiscoverService(
             put("area_code", 1)
             put("pagesize", pageSize)
             put("rank_cid", rankCid)
-            put("type", 1)
+            put("type", type)
             put("page", safePage)
             put("rank_id", rankId)
         }
@@ -339,11 +402,32 @@ class KugouDiscoverService(
             )
         )
         ensureDiscoverBizSuccess(response, "获取酷狗排行榜曲目失败")
+        parseRankTracksPage(rankId, rankCid, safePage, pageSize, response.bodyJson)
+    }
 
-        val dataObjResp = response.bodyJson?.get("data")?.jsonObjectOrNull()
-        val rawItems = extractArray(dataObjResp, response.bodyJson, "songlist", "info", "songs", "list")
-        val tracks = rawItems.mapNotNull { elem ->
-            elem.jsonObjectOrNull()?.let(::parseDiscoverTrackItem)
+    internal fun parseRankTracksPage(
+        rankId: Long,
+        rankCid: Long,
+        safePage: Int,
+        pageSize: Int,
+        bodyJson: JsonObject?
+    ): KugouRankTracksPage {
+        val dataObjResp = bodyJson?.get("data")?.jsonObjectOrNull()
+        val rawItems = extractArray(dataObjResp, bodyJson, "songlist", "info", "songs", "list")
+        val tracks = ArrayList<KugouTrackItemDto>(rawItems.size)
+        val entryMeta = LinkedHashMap<String, KugouRankEntryMeta>(rawItems.size)
+        for (elem in rawItems) {
+            val obj = elem.jsonObjectOrNull() ?: continue
+            val track = parseDiscoverTrackItem(obj) ?: continue
+            tracks.add(track)
+            val business = obj["business"]?.jsonObjectOrNull()
+            if (business != null) {
+                entryMeta[track.hash] = KugouRankEntryMeta(
+                    originalIndex = business.int("original_index"),
+                    lastOriginalIndex = business.int("last_original_index"),
+                    rankCount = business.int("rank_count")
+                )
+            }
         }
         val totalCount = dataObjResp?.int("total")
             ?.takeIf { it > 0 }
@@ -351,13 +435,14 @@ class KugouDiscoverService(
             ?: tracks.size
         val hasMore = rawItems.isNotEmpty() && (safePage * pageSize < totalCount || rawItems.size >= pageSize)
 
-        KugouRankTracksPage(
+        return KugouRankTracksPage(
             rankId = rankId,
             rankCid = rankCid,
             tracks = tracks,
             totalCount = totalCount,
             page = safePage,
-            hasMore = hasMore
+            hasMore = hasMore,
+            entryMeta = entryMeta
         )
     }
 
@@ -386,7 +471,10 @@ class KugouDiscoverService(
         ensureDiscoverBizSuccess(response, "获取酷狗新歌速递失败")
         val rawItems = response.bodyJson?.get("data")?.jsonArrayOrNull() ?: emptyList()
         rawItems.mapNotNull { elem ->
-            elem.jsonObjectOrNull()?.let(::parseDiscoverTrackItem)
+            val obj = elem.jsonObjectOrNull() ?: return@mapNotNull null
+            parseDiscoverTrackItem(obj)?.copy(
+                publishDate = obj.firstNonBlank("publish_date", "publishtime").take(DATE_LENGTH)
+            )
         }
     }
 
@@ -436,8 +524,165 @@ class KugouDiscoverService(
         }
         KugouStyleRecommendResult(
             title = dataObj?.string("title").orEmpty(),
+            tagId = dataObj?.firstNonBlank("tagids", "tag_id").orEmpty(),
+            tagGroups = parseStyleTagGroups(dataObj),
             tracks = tracks
         )
+    }
+
+    suspend fun getScenes(): Result<List<UnifiedScene>> = runCatchingCancellable {
+        val response = gatewayClient.executeRequest(
+            KugouRequestOptions(
+                method = "GET",
+                url = "/scene/v1/scene/list",
+                encryptType = KugouEncryptType.ANDROID
+            )
+        )
+        ensureDiscoverBizSuccess(response, "获取酷狗场景列表失败")
+        parseScenes(response.bodyJson)
+    }
+
+    suspend fun getSceneTracks(
+        sceneId: Long,
+        moduleId: Long,
+        tagId: Long,
+        page: Int = 1,
+        pageSize: Int = 30
+    ): Result<List<KugouTrackItemDto>> = runCatchingCancellable {
+        config.ensureModeSynced()
+        val session = optionalKugouSession(userPreferences)
+        val dataObj = buildJsonObject {
+            put("appid", config.effectiveAppId())
+            put("clientver", config.effectiveClientVer())
+            put("token", session?.token.orEmpty())
+            put("userid", session?.userIdLong ?: 0L)
+        }
+        val response = gatewayClient.executeRequest(
+            KugouRequestOptions(
+                method = "POST",
+                url = "/scene/v1/scene/audio_list",
+                params = mapOf(
+                    "scene_id" to sceneId,
+                    "module_id" to moduleId,
+                    "tag" to tagId,
+                    "page" to page.coerceAtLeast(1),
+                    "page_size" to pageSize.coerceAtLeast(1)
+                ),
+                data = dataObj,
+                encryptType = KugouEncryptType.ANDROID
+            )
+        )
+        ensureDiscoverBizSuccess(response, "获取酷狗场景歌曲失败")
+        val dataNode = response.bodyJson?.get("data")?.jsonObjectOrNull()
+        val rawItems = extractArray(dataNode, response.bodyJson, "list", "song_list", "songs")
+        rawItems.mapNotNull { elem -> elem.jsonObjectOrNull()?.let(::parseDiscoverTrackItem) }
+    }
+
+    suspend fun getRecommendedRadios(): Result<List<UnifiedRadioStation>> = runCatchingCancellable {
+        config.ensureModeSynced()
+        val device = deviceStore.getOrCreateDeviceIdentity()
+        val session = optionalKugouSession(userPreferences)
+        val clientTime = nowMs()
+        val dataObj = buildJsonObject {
+            put("appid", config.effectiveAppId())
+            put("clientver", config.effectiveClientVer())
+            put("clienttime", clientTime)
+            put("mid", device.mid)
+            put("key", KugouSigner.signParamsKey(clientTime.toString(), mode = config.mode))
+            put("rcmdsongcount", 1)
+            put("level", 0)
+            put("area_code", 1)
+            put("get_tracker", 1)
+            put("uid", session?.userIdLong ?: 0L)
+        }
+        val response = gatewayClient.executeRequest(
+            KugouRequestOptions(
+                method = "POST",
+                url = "/v1/rcmd_list",
+                data = dataObj,
+                encryptType = KugouEncryptType.ANDROID,
+                headers = mapOf("x-router" to FM_ROUTER)
+            )
+        )
+        ensureDiscoverBizSuccess(response, "获取酷狗推荐电台失败")
+        parseRadioStations(response.bodyJson?.get("data")?.jsonArrayOrNull())
+    }
+
+    suspend fun getRadioCategories(): Result<List<UnifiedRadioGroup>> = runCatchingCancellable {
+        config.ensureModeSynced()
+        val device = deviceStore.getOrCreateDeviceIdentity()
+        val session = optionalKugouSession(userPreferences)
+        val clientTime = nowMs()
+        val uid = session?.userIdLong ?: 0L
+        val dataObj = buildJsonObject {
+            put("kguid", uid)
+            put("clienttime", clientTime)
+            put("mid", device.mid)
+            put("platform", "android")
+            put("clientver", config.effectiveClientVer())
+            put("uid", uid)
+            put("get_tracker", 1)
+            put("key", KugouSigner.signParamsKey(clientTime.toString(), mode = config.mode))
+            put("appid", config.effectiveAppId())
+        }
+        val response = gatewayClient.executeRequest(
+            KugouRequestOptions(
+                method = "POST",
+                url = "/v1/class_fm_song",
+                data = dataObj,
+                encryptType = KugouEncryptType.ANDROID,
+                headers = mapOf("x-router" to FM_ROUTER)
+            )
+        )
+        ensureDiscoverBizSuccess(response, "获取酷狗分类电台失败")
+        parseRadioCategories(response.bodyJson)
+    }
+
+    suspend fun getRadioTracks(
+        fmId: Long,
+        fmType: Int,
+        offset: Int = -1,
+        size: Int = 20
+    ): Result<Pair<List<KugouTrackItemDto>, Int>> = runCatchingCancellable {
+        config.ensureModeSynced()
+        val device = deviceStore.getOrCreateDeviceIdentity()
+        val session = optionalKugouSession(userPreferences)
+        val clientTime = nowMs()
+        val dataObj = buildJsonObject {
+            put("appid", config.effectiveAppId())
+            put("area_code", 1)
+            put("clienttime", clientTime)
+            put("clientver", config.effectiveClientVer())
+            put(
+                "data",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("fmid", fmId)
+                            put("fmtype", fmType)
+                            put("offset", offset)
+                            put("size", size.coerceAtLeast(1))
+                            put("singername", "")
+                        }
+                    )
+                }
+            )
+            put("get_tracker", 1)
+            put("key", KugouSigner.signParamsKey(clientTime.toString(), mode = config.mode))
+            put("mid", device.mid)
+            put("uid", session?.userIdLong ?: 0L)
+        }
+        val response = gatewayClient.executeRequest(
+            KugouRequestOptions(
+                method = "POST",
+                url = "/v1/app_song_list_offset",
+                data = dataObj,
+                encryptType = KugouEncryptType.ANDROID,
+                headers = mapOf("x-router" to FM_ROUTER)
+            )
+        )
+        ensureDiscoverBizSuccess(response, "获取酷狗电台歌曲失败")
+        parseRadioTracks(response.bodyJson)
     }
 
     private fun ensureDiscoverBizSuccess(response: KugouRawResponse, fallbackMessage: String) {
@@ -460,34 +705,98 @@ class KugouDiscoverService(
     }
 
     companion object {
-        const val HOME_DISCOVER_CLIENT_VER = 20809
+        private const val DATE_LENGTH = 10
+        private const val FM_ROUTER = "fm.service.kugou.com"
 
-        private val DEFAULT_HOME_DISCOVER_EXTRA = listOf(
-            "network" to "2",
-            "play_mode" to "2",
-            "no_mv_ret" to "1"
-        )
-
-        // 解析首页刷歌 JSON，支持真实抓包中的 song_info/hash_128/hash_320/hash_flac 结构
-        internal fun parseHomeDiscoverItems(root: JsonObject?): List<KugouHomeDiscoverItemDto> {
+        internal fun parseScenes(root: JsonObject?): List<UnifiedScene> {
             val dataObj = root?.get("data")?.jsonObjectOrNull() ?: root
-            val rawItems = dataObj?.get("items")?.jsonArrayOrNull()
-                ?: dataObj?.get("info")?.jsonArrayOrNull()
-                ?: dataObj?.get("list")?.jsonArrayOrNull()
-                ?: emptyList()
-            return rawItems.mapNotNull { elem ->
+            val rawList = dataObj?.get("list")?.jsonArrayOrNull() ?: return emptyList()
+            return rawList.mapNotNull { elem ->
                 val obj = elem.jsonObjectOrNull() ?: return@mapNotNull null
-                val songObj = obj["song_info"]?.jsonObjectOrNull() ?: obj
-                val track = parseDiscoverTrackItem(songObj) ?: return@mapNotNull null
+                val sceneId = obj.firstPositiveLong("scene_id")
+                val title = obj.firstNonBlank("title")
+                if (sceneId <= 0L || title.isEmpty()) return@mapNotNull null
+                val musicTag = obj["music_tag"]?.jsonObjectOrNull()
+                val moduleId = musicTag?.firstPositiveLong("module_id") ?: 0L
+                val tags = musicTag?.get("module_extra")?.jsonArrayOrNull().orEmpty().mapNotNull { tagElem ->
+                    val tagObj = tagElem.jsonObjectOrNull() ?: return@mapNotNull null
+                    val tagId = tagObj.firstPositiveLong("tag_id")
+                    val tagName = tagObj.firstNonBlank("tag_name")
+                    if (tagId <= 0L || tagName.isEmpty()) return@mapNotNull null
+                    UnifiedSceneTag(
+                        id = tagId,
+                        name = tagName,
+                        coverUrl = normalizeKugouCoverUrl(tagObj.firstNonBlank("pic"))
+                    )
+                }
+                // 没有标签就取不到歌
+                if (tags.isEmpty()) return@mapNotNull null
+                // pic 是四周留白的图标，bg_pic 才是照片
+                val coverUrl = normalizeKugouCoverUrl(
+                    obj.firstNonBlank("bg_pic", "pic")
+                )
                 val extra = obj["extra"]?.jsonObjectOrNull()
-                KugouHomeDiscoverItemDto(
-                    itemId = obj.firstNonBlank("item_id", "itemId").ifBlank { track.mixSongId.toString() },
-                    itemType = obj.firstNonBlank("item_type", "itemType").ifBlank { "song" },
-                    algPath = obj.firstNonBlank("alg_path", "algPath"),
-                    startTimeMs = extra?.long("start_time", 0L) ?: 0L,
-                    track = track
+                UnifiedScene(
+                    platform = MusicPlatform.KUGOU,
+                    id = sceneId,
+                    moduleId = moduleId,
+                    name = title,
+                    subtitle = obj.firstNonBlank("label"),
+                    coverUrl = coverUrl,
+                    color = parseHexColorArgb(obj.firstNonBlank("color")),
+                    songCount = extra?.int("song_count", 0) ?: 0,
+                    tags = tags
                 )
             }
+        }
+
+        private fun parseHexColorArgb(raw: String): Long? {
+            val hex = raw.trim().removePrefix("#")
+            return when (hex.length) {
+                6 -> hex.toLongOrNull(16)?.or(0xFF000000L)
+                8 -> hex.toLongOrNull(16)
+                else -> null
+            }
+        }
+
+        internal fun parseRadioStations(arr: JsonArray?): List<UnifiedRadioStation> {
+            if (arr == null) return emptyList()
+            return arr.mapNotNull { elem ->
+                val obj = elem.jsonObjectOrNull() ?: return@mapNotNull null
+                val id = obj.firstNonBlank("fmid")
+                val name = obj.firstNonBlank("fmname")
+                if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+                UnifiedRadioStation(
+                    platform = MusicPlatform.KUGOU,
+                    id = id,
+                    type = obj.int("fmtype", 0),
+                    name = name,
+                    coverUrl = normalizeKugouCoverUrl(obj.firstNonBlank("imgurl", "banner")),
+                    description = obj.firstNonBlank("description")
+                )
+            }
+        }
+
+        internal fun parseRadioCategories(root: JsonObject?): List<UnifiedRadioGroup> {
+            val dataObj = root?.get("data")?.jsonObjectOrNull() ?: return emptyList()
+            val classList = dataObj["class_list"]?.jsonArrayOrNull() ?: return emptyList()
+            return classList.mapNotNull { elem ->
+                val obj = elem.jsonObjectOrNull() ?: return@mapNotNull null
+                val className = obj.firstNonBlank("classname")
+                val stations = parseRadioStations(obj["fmlist"]?.jsonArrayOrNull())
+                if (className.isEmpty() || stations.isEmpty()) return@mapNotNull null
+                UnifiedRadioGroup(name = className, stations = stations)
+            }
+        }
+
+        internal fun parseRadioTracks(root: JsonObject?): Pair<List<KugouTrackItemDto>, Int> {
+            val firstGroup = root?.get("data")?.jsonArrayOrNull()?.firstOrNull()?.jsonObjectOrNull()
+                ?: return emptyList<KugouTrackItemDto>() to -1
+            val nextOffset = firstGroup.int("offset", -1)
+            val tracks = firstGroup["songs"]?.jsonArrayOrNull().orEmpty().mapNotNull { elem ->
+                elem.jsonObjectOrNull()?.let(::parseDiscoverTrackItem)
+            }
+            return tracks to nextOffset
         }
 
         // 解析推荐歌单广场响应（shared/src/desktopTest/resources/kugou/top_playlist.json）
@@ -558,6 +867,15 @@ class KugouDiscoverService(
                         else -> null
                     }
                 }.orEmpty()
+                val topTracks = obj["songinfo"]?.jsonArrayOrNull()?.mapNotNull { songElem ->
+                    val sObj = songElem.jsonObjectOrNull() ?: return@mapNotNull null
+                    val (name, artist) = resolveKugouTitleAndSinger(
+                        title = sObj.firstNonBlank("songname", "name"),
+                        singer = sObj.firstNonBlank("author", "singername"),
+                        filename = ""
+                    )
+                    if (name.isBlank()) null else KugouRankSongDto(name = name, artist = artist)
+                }.orEmpty()
                 KugouRankDto(
                     rankId = rankId,
                     rankCid = obj.firstPositiveLong("rank_cid", "rankCid"),
@@ -569,8 +887,39 @@ class KugouDiscoverService(
                     updateFrequency = obj.firstNonBlank("update_frequency", "updateFrequency"),
                     playTimes = obj.firstPositiveLong("play_times", "playTimes"),
                     classify = obj.int("classify", 0),
-                    topSongs = topSongs
+                    topSongs = topSongs,
+                    topTracks = topTracks
                 )
+            }
+        }
+
+        internal fun parseDailyRecommendTrackItem(rawObj: JsonObject): KugouTrackItemDto? {
+            val base = parseDiscoverTrackItem(rawObj) ?: return null
+            val rankLabel = rawObj.firstNonBlank("rank_label").takeIf { it.isNotEmpty() }
+            val subCopy = rawObj.firstNonBlank("rec_sub_copy_write").takeIf { it.isNotEmpty() }
+            val (reason, subReason) = when {
+                rankLabel != null && subCopy != null -> rankLabel to subCopy
+                rankLabel != null -> rankLabel to null
+                subCopy != null -> subCopy to null
+                else -> null to null
+            }
+            return base.copy(reason = reason, subReason = subReason)
+        }
+
+        internal fun parseStyleTagGroups(dataObj: JsonObject?): List<KugouStyleTagGroupDto> {
+            val rawGroups = dataObj?.get("tag_info")?.jsonArrayOrNull() ?: return emptyList()
+            return rawGroups.mapNotNull { groupElem ->
+                val groupObj = groupElem.jsonObjectOrNull() ?: return@mapNotNull null
+                val groupName = unescapeHtmlEntities(groupObj.firstNonBlank("name"))
+                val tags = groupObj["child"]?.jsonArrayOrNull().orEmpty().mapNotNull { childElem ->
+                    val childObj = childElem.jsonObjectOrNull() ?: return@mapNotNull null
+                    val id = childObj.firstNonBlank("id")
+                    val name = unescapeHtmlEntities(childObj.firstNonBlank("name"))
+                    if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+                    KugouStyleTagDto(id = id, name = name)
+                }
+                if (groupName.isEmpty() || tags.isEmpty()) return@mapNotNull null
+                KugouStyleTagGroupDto(name = groupName, tags = tags)
             }
         }
 
@@ -634,8 +983,8 @@ class KugouDiscoverService(
                 .takeIf { it > 0L } ?: audioInfo?.firstPositiveLong("mixsongid", "audio_id") ?: 0L
             val rawDur = obj.firstPositiveLong(
                 "timelen", "duration", "time_length", "timelength",
-                "timelength_128", "timelength_320", "timelength_flac"
-            ).takeIf { it > 0L } ?: audioInfo?.firstPositiveLong("timelength", "duration") ?: 0L
+                "timelength_128", "timelength_320", "timelength_flac", "time"
+            ).takeIf { it > 0L } ?: audioInfo?.firstPositiveLong("timelength", "duration", "duration_128", "duration_320", "duration_flac") ?: 0L
 
             val coverUrl = normalizeKugouCoverUrl(
                 listOf(
@@ -645,15 +994,18 @@ class KugouDiscoverService(
                 ).firstOrNull { it.isNotBlank() }
             )
 
+            // 榜单歌曲的各音质放在 audio_info 里
+            val files = listOfNotNull(obj, audioInfo)
             val maxQuality = resolveKugouMaxQualityFromObj(obj) ?: listOfNotNull(
-                UnifiedAudioQuality.EXHIGH.takeIf { obj.string("hash_320").isNotBlank() || obj.long("filesize_320") > 0L },
-                UnifiedAudioQuality.LOSSLESS.takeIf { obj.string("hash_flac").isNotBlank() || obj.long("filesize_flac") > 0L },
-                UnifiedAudioQuality.HIRES.takeIf { obj.string("hash_high").isNotBlank() },
+                UnifiedAudioQuality.EXHIGH.takeIf { files.any { it.string("hash_320").isNotBlank() || it.long("filesize_320") > 0L } },
+                UnifiedAudioQuality.LOSSLESS.takeIf { files.any { it.string("hash_flac").isNotBlank() || it.long("filesize_flac") > 0L } },
+                UnifiedAudioQuality.HIRES.takeIf { files.any { it.string("hash_high").isNotBlank() } },
                 UnifiedAudioQuality.STANDARD.takeIf { hash.isNotBlank() }
             ).maxByOrNull { it.rank }
 
             val privilege = obj.int("privilege", -1)
             val fee = if (privilege != 0 && obj.int("pay_type", 0) > 0) 1 else 0
+            val (climaxStartMs, climaxEndMs) = parseKugouClimaxRangeMs(obj)
 
             return KugouTrackItemDto(
                 hash = hash,
@@ -667,7 +1019,9 @@ class KugouDiscoverService(
                 coverUrl = coverUrl,
                 maxQuality = maxQuality,
                 fee = fee,
-                playable = obj.int("status", 1) != 0
+                playable = obj.int("status", 1) != 0,
+                climaxStartMs = climaxStartMs,
+                climaxEndMs = climaxEndMs
             )
         }
 

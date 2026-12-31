@@ -31,9 +31,8 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.lin0721.linmusic.core.ui.theme.RadiusCompact
-import com.lin0721.linmusic.core.ui.theme.LocalMelodiaWindowSizeClass
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
-import com.lin0721.linmusic.core.ui.theme.MelodiaWindowSizeClass
+import com.lin0721.linmusic.core.ui.theme.usesMelodiaTabletSizing
 
 enum class EntityCoverShape { Rounded, Circle }
 
@@ -58,7 +57,7 @@ fun EntityRow(
         EntityCoverShape.Circle -> CircleShape
     }
     // 平板 Expanded 断点下行高/封面/字号统一加码，结构不变，视觉比例继续照抄 SongRow
-    val isExpanded = LocalMelodiaWindowSizeClass.current == MelodiaWindowSizeClass.Expanded
+    val isExpanded = usesMelodiaTabletSizing
     val coverSize = if (isExpanded) 56.dp else 48.dp
     val verticalPadding = if (isExpanded) 14.dp else 10.dp
     val titleFontSize = if (isExpanded) 17.sp else 15.sp

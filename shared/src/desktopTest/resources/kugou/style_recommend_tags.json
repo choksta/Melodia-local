@@ -1,0 +1,570 @@
+{
+  "status": 1,
+  "error_code": 0,
+  "data": {
+    "title": "华语流行",
+    "tagids": "S14",
+    "tag_info": [
+      {
+        "name": "风格",
+        "child": [
+          {
+            "name": "华语流行",
+            "default": 1,
+            "id": "S14"
+          },
+          {
+            "name": "粤语流行",
+            "id": "S15"
+          },
+          {
+            "name": "韩语流行",
+            "id": "S16"
+          }
+        ]
+      },
+      {
+        "name": "语种",
+        "child": [
+          {
+            "name": "国语",
+            "id": "L1"
+          },
+          {
+            "name": "英语",
+            "id": "L2"
+          },
+          {
+            "name": "粤语",
+            "id": "L5"
+          }
+        ]
+      },
+      {
+        "name": "心情",
+        "child": [
+          {
+            "name": "EMO",
+            "id": "M1"
+          },
+          {
+            "name": "甜蜜",
+            "id": "M3"
+          },
+          {
+            "name": "欢快",
+            "id": "M4"
+          }
+        ]
+      },
+      {
+        "name": "场景",
+        "child": [
+          {
+            "name": "跑步&amp;骑行",
+            "id": "C8"
+          },
+          {
+            "name": "哄睡",
+            "id": "C1"
+          },
+          {
+            "name": "学习",
+            "id": "C5"
+          }
+        ]
+      }
+    ],
+    "song_list": [
+      {
+        "filesize_flac": 30478568,
+        "official_songname": "",
+        "ori_audio_name": "谢谢你的爱",
+        "hash_192": "",
+        "hash_flac": "3B68A915C179892731E98DF4E41948CA",
+        "songname": "谢谢你的爱",
+        "music_trac": 1,
+        "fail_process": 4,
+        "pay_type": 3,
+        "filesize_other": 0,
+        "album_id": "47738641",
+        "remark": "",
+        "language": "国语",
+        "is_file_head_320": 100,
+        "alg_path": "t=1798368344;fr=1;itid=e46f364a-b21e-42ed-2b3e-f658d4799453;citid=;a=4;b=7",
+        "is_file_head": 100,
+        "timelength_320": 264,
+        "cid": 0,
+        "scid": 116120326,
+        "suffix_audio_name": "",
+        "rec_copy_write": "人气歌曲推荐",
+        "mv_hash": "E2B20411474D17310A51EA4F68B391E7",
+        "hash": "3CFBC9F56AA98F04610AF15AE54EA827",
+        "author_name": "金润吉",
+        "sizable_cover": "http://imge.kugou.com/stdmusic/{size}/20221205/20221205173736681313.jpg",
+        "rank_label": "“具有韩式的唱腔”",
+        "bitrate": 128,
+        "is_mv_file_head": 1,
+        "has_accompany": 0,
+        "filesize_128": 4228695,
+        "hash_other": "",
+        "is_publish": 1,
+        "climax_end_time": 36400,
+        "songid": 169801099,
+        "quality_level": 3,
+        "filesize_192": 0,
+        "publish_date": "2021-08-09",
+        "file_size": 4228695,
+        "has_album": 0,
+        "extname": "mp3",
+        "type": "audio",
+        "ips_tags": [
+          {
+            "name": "昨日超万人播放",
+            "ip_id": "96593",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top1W",
+            "ip_id": "97194",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top10W",
+            "ip_id": "97195",
+            "pid": "96647"
+          },
+          {
+            "name": "评论1w+",
+            "ip_id": "97197",
+            "pid": "96649"
+          },
+          {
+            "name": "上周收藏top1W",
+            "ip_id": "97208",
+            "pid": "96650"
+          }
+        ],
+        "level": 2,
+        "time_length": 264,
+        "rec_copy_write_id": "2",
+        "old_cpy": 0,
+        "rec_label_prefix": "M_PHARSE_",
+        "hash_128": "3CFBC9F56AA98F04610AF15AE54EA827",
+        "hash_320": "F3091916E1675691A216C1FA70176377",
+        "relate_goods": {},
+        "climax_start_time": 15500,
+        "climax_timelength": 20900,
+        "black_id": [
+          {
+            "name": "翻唱",
+            "type": 2,
+            "id": "T1"
+          }
+        ],
+        "mv_type": 0,
+        "publish_time": 0,
+        "filesize_ape": 0,
+        "rec_label_type": 7,
+        "filename": "金润吉 - 谢谢你的爱",
+        "filesize_320": 10571434,
+        "trans_param": {
+          "cpy_grade": 5,
+          "classmap": {
+            "attr0": 234885128
+          },
+          "language": "国语",
+          "cpy_attr0": 58997888,
+          "musicpack_advance": 1,
+          "display": 32,
+          "display_rate": 1,
+          "union_cover": "http://imge.kugou.com/stdmusic/{size}/20221205/20221205173736681313.jpg",
+          "ogg_320_filesize": 10825491,
+          "cpy_map": "6",
+          "pay_block_tpl": 1,
+          "ogg_320_hash": "2581E4DF4ACA938761C1D9703313EC52",
+          "qualitymap": {
+            "bits": "28fffc0db4107ffff73fe435",
+            "attr0": 2000675893,
+            "attr1": 1746993151
+          },
+          "is_original": 2,
+          "ogg_128_hash": "045038CB3615F82E255329BEB7087721",
+          "cid": 164183634,
+          "ogg_128_filesize": 3142302,
+          "flags": {},
+          "ipmap": {
+            "attr0": 1107300352,
+            "bits": "42001000"
+          },
+          "hash_offset": {
+            "clip_hash": "20C36DC4945B893BD2A1AC9B7CACBF5A",
+            "start_byte": 0,
+            "file_type": 0,
+            "end_byte": 960125,
+            "end_ms": 60000,
+            "start_ms": 0,
+            "offset_hash": "B45BBE201465DC1F06840AA3910CA1D5"
+          },
+          "appid_block": "3124",
+          "hash_multitrack": "5801CFA6C63C43A55F20044178671CA8",
+          "cpy_level": 1
+        },
+        "is_original": 2,
+        "album_audio_remark": "",
+        "album_audio_id": "331012653",
+        "song_type": "1",
+        "album_name": "谢谢你的爱",
+        "privilege": 10,
+        "singerinfo": [
+          {
+            "is_publish": "1",
+            "name": "金润吉",
+            "id": "91473"
+          }
+        ],
+        "mixsongid": "331012653",
+        "hash_ape": "",
+        "tags": [
+          {
+            "tag_id": "84",
+            "parent_id": "7",
+            "tag_name": "国语"
+          },
+          {
+            "tag_id": "882",
+            "parent_id": "3",
+            "tag_name": "流行"
+          },
+          {
+            "tag_id": "983",
+            "parent_id": "1541",
+            "tag_name": "国语流行"
+          },
+          {
+            "tag_id": "1541",
+            "parent_id": "882",
+            "tag_name": "华语流行"
+          },
+          {
+            "tag_id": "1701",
+            "parent_id": "4",
+            "tag_name": "抒情伤怀"
+          },
+          {
+            "tag_id": "1773",
+            "parent_id": "5",
+            "tag_name": "活动"
+          },
+          {
+            "tag_id": "1779",
+            "parent_id": "1773",
+            "tag_name": "独处时光"
+          },
+          {
+            "tag_id": "1794",
+            "parent_id": "1774",
+            "tag_name": "店铺"
+          },
+          {
+            "tag_id": "1806",
+            "parent_id": "6",
+            "tag_name": "爱情"
+          },
+          {
+            "tag_id": "1817",
+            "parent_id": "1806",
+            "tag_name": "失恋"
+          },
+          {
+            "tag_id": "1818",
+            "parent_id": "1806",
+            "tag_name": "未细分爱情"
+          },
+          {
+            "tag_id": "1877",
+            "parent_id": "1774",
+            "tag_name": "KTV"
+          },
+          {
+            "tag_id": "3189",
+            "parent_id": "0",
+            "tag_name": "2021"
+          },
+          {
+            "tag_id": "3194",
+            "parent_id": "1919",
+            "tag_name": "抖音版（Q音同步）"
+          },
+          {
+            "tag_id": "3233",
+            "parent_id": "0",
+            "tag_name": "单曲"
+          },
+          {
+            "tag_id": "3271",
+            "parent_id": "0",
+            "tag_name": "蝰蛇全景声"
+          },
+          {
+            "tag_id": "3279",
+            "parent_id": "3252",
+            "tag_name": "男声版"
+          }
+        ],
+        "rec_sub_copy_write": "昨日万人收听"
+      },
+      {
+        "filesize_flac": 24808644,
+        "official_songname": "",
+        "ori_audio_name": "丑八怪",
+        "hash_192": "",
+        "hash_flac": "9FD61B6006991D0000F29801B11E0554",
+        "songname": "丑八怪",
+        "music_trac": 1,
+        "fail_process": 4,
+        "pay_type": 3,
+        "filesize_other": 0,
+        "album_id": "960327",
+        "remark": "",
+        "language": "国语",
+        "is_file_head_320": 100,
+        "alg_path": "t=1798368344;fr=2;itid=e46f364a-b21e-42ed-2b3e-f658d4799453;citid=;a=4;b=7",
+        "climax_timelength": 30000,
+        "timelength_320": 248,
+        "cid": 0,
+        "scid": 942085,
+        "suffix_audio_name": "",
+        "rec_copy_write": "人气歌曲推荐",
+        "mv_hash": "263DBCD31AAA2C08499EDD519AD99F42",
+        "hash": "5A2073CBC429473E4629B55C81F8B091",
+        "singerinfo": [
+          {
+            "is_publish": "1",
+            "name": "薛之谦",
+            "id": "3060"
+          }
+        ],
+        "sizable_cover": "http://imge.kugou.com/stdmusic/{size}/20200407/20200407151818862082.jpg",
+        "rank_label": "“用冰刀一样的语气”",
+        "bitrate": 128,
+        "is_mv_file_head": 1,
+        "has_accompany": 1,
+        "filesize_128": 3976059,
+        "hash_other": "",
+        "is_publish": 1,
+        "climax_end_time": 83500,
+        "songid": 643577,
+        "quality_level": 3,
+        "filesize_192": 0,
+        "publish_date": "2013-11-11",
+        "file_size": 3976059,
+        "has_album": 0,
+        "extname": "mp3",
+        "type": "audio",
+        "level": 2,
+        "time_length": 248,
+        "author_name": "薛之谦",
+        "old_cpy": 0,
+        "rec_copy_write_id": "2",
+        "rec_label_prefix": "M_PHARSE_",
+        "is_file_head": 100,
+        "relate_goods": {},
+        "ips_tags": [
+          {
+            "name": "昨日超万人播放",
+            "ip_id": "96593",
+            "pid": "96647"
+          },
+          {
+            "name": "昨日热播10w+",
+            "ip_id": "97190",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top1K",
+            "ip_id": "97193",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top1W",
+            "ip_id": "97194",
+            "pid": "96647"
+          },
+          {
+            "name": "上周播放top10W",
+            "ip_id": "97195",
+            "pid": "96647"
+          }
+        ],
+        "filesize_320": 9940306,
+        "climax_start_time": 53500,
+        "mv_type": 0,
+        "publish_time": 0,
+        "album_name": "意外",
+        "rec_label_type": 7,
+        "filesize_ape": 0,
+        "hash_128": "5A2073CBC429473E4629B55C81F8B091",
+        "trans_param": {
+          "cpy_grade": 5,
+          "classmap": {
+            "attr0": 234881032
+          },
+          "language": "国语",
+          "cpy_attr0": 58735744,
+          "musicpack_advance": 1,
+          "display": 0,
+          "display_rate": 0,
+          "union_cover": "http://imge.kugou.com/stdmusic/{size}/20200407/20200407151818862082.jpg",
+          "ogg_320_filesize": 9785235,
+          "cpy_map": "2",
+          "pay_block_tpl": 1,
+          "ogg_320_hash": "CFC8D7605E8E9F6AABD3DF21B88DE8AC",
+          "qualitymap": {
+            "bits": "28fffc0db411ffffff3fe475",
+            "attr0": 2134893685,
+            "attr1": 1747189759
+          },
+          "is_original": 1,
+          "ogg_128_hash": "1B7C47AC226429CBF73210B51AA8AE2A",
+          "cid": 22470293,
+          "ogg_128_filesize": 2784054,
+          "flags": {},
+          "ipmap": {
+            "attr0": 2475008462848,
+            "bits": "10024042001000"
+          },
+          "hash_offset": {
+            "clip_hash": "B8DA2DBF7592592E83A5785F93DCA84A",
+            "start_byte": 0,
+            "file_type": 0,
+            "end_byte": 960115,
+            "end_ms": 60000,
+            "start_ms": 0,
+            "offset_hash": "8A8FB0BE8A208078313F917397EE1272"
+          },
+          "appid_block": "3124",
+          "hash_multitrack": "2F31A0BA11B1238535D41728B588D0AD",
+          "cpy_level": 1
+        },
+        "is_original": 1,
+        "album_audio_remark": "",
+        "album_audio_id": "32042273",
+        "song_type": "1",
+        "filename": "薛之谦 - 丑八怪",
+        "privilege": 10,
+        "hash_ape": "",
+        "mixsongid": "32042273",
+        "hash_320": "F3DB6601D0AEC4E41FEA1BE80C1D222F",
+        "tags": [
+          {
+            "tag_id": "84",
+            "parent_id": "7",
+            "tag_name": "国语"
+          },
+          {
+            "tag_id": "123",
+            "parent_id": "0",
+            "tag_name": "2013"
+          },
+          {
+            "tag_id": "882",
+            "parent_id": "3",
+            "tag_name": "流行"
+          },
+          {
+            "tag_id": "983",
+            "parent_id": "1541",
+            "tag_name": "国语流行"
+          },
+          {
+            "tag_id": "1541",
+            "parent_id": "882",
+            "tag_name": "华语流行"
+          },
+          {
+            "tag_id": "1701",
+            "parent_id": "4",
+            "tag_name": "抒情伤怀"
+          },
+          {
+            "tag_id": "1751",
+            "parent_id": "1743",
+            "tag_name": "老年版抖音"
+          },
+          {
+            "tag_id": "1773",
+            "parent_id": "5",
+            "tag_name": "活动"
+          },
+          {
+            "tag_id": "1774",
+            "parent_id": "5",
+            "tag_name": "场所"
+          },
+          {
+            "tag_id": "1779",
+            "parent_id": "1773",
+            "tag_name": "独处时光"
+          },
+          {
+            "tag_id": "1794",
+            "parent_id": "1774",
+            "tag_name": "店铺"
+          },
+          {
+            "tag_id": "1857",
+            "parent_id": "6",
+            "tag_name": "特别主题"
+          },
+          {
+            "tag_id": "1860",
+            "parent_id": "1857",
+            "tag_name": "K歌"
+          },
+          {
+            "tag_id": "1861",
+            "parent_id": "1857",
+            "tag_name": "成名曲"
+          },
+          {
+            "tag_id": "1877",
+            "parent_id": "1774",
+            "tag_name": "KTV"
+          },
+          {
+            "tag_id": "3186",
+            "parent_id": "1919",
+            "tag_name": "抖音版（中央同步）"
+          },
+          {
+            "tag_id": "3191",
+            "parent_id": "0",
+            "tag_name": "歌曲性别声音白名单-男"
+          },
+          {
+            "tag_id": "3194",
+            "parent_id": "1919",
+            "tag_name": "抖音版（Q音同步）"
+          },
+          {
+            "tag_id": "3233",
+            "parent_id": "0",
+            "tag_name": "单曲"
+          },
+          {
+            "tag_id": "3271",
+            "parent_id": "0",
+            "tag_name": "蝰蛇全景声"
+          },
+          {
+            "tag_id": "3279",
+            "parent_id": "3252",
+            "tag_name": "男声版"
+          }
+        ],
+        "rec_sub_copy_write": "昨日收藏破万"
+      }
+    ]
+  }
+}

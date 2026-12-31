@@ -38,7 +38,6 @@ import com.lin0721.linmusic.feature.podcast.ui.testResourceProvider
 import com.lin0721.linmusic.feature.search.data.SearchHistoryPreferences
 import com.lin0721.linmusic.feature.search.data.SearchRepository
 import com.lin0721.linmusic.feature.search.domain.HotSearch
-import com.lin0721.linmusic.feature.search.domain.PlaylistCategoryPage
 import com.lin0721.linmusic.feature.search.domain.PlaylistTag
 import com.lin0721.linmusic.feature.search.domain.SearchPageResult
 import com.lin0721.linmusic.feature.search.domain.SearchResultItem
@@ -654,8 +653,6 @@ private class ControllableSearchRepository(
     override fun getPlaylistTags(): Flow<Result<List<PlaylistTag>>> = flowOf(tagsProvider())
     override fun getSuggestions(keyword: String): Flow<Result<List<SearchSuggestion>>> =
         flowOf(Result.success(suggestionsProvider(keyword)))
-    override fun getPlaylistsByCategory(category: String, cursor: Long, limit: Int): Flow<Result<PlaylistCategoryPage>> =
-        flowOf(Result.failure(UnsupportedOperationException()))
     override fun search(keyword: String, type: SearchType, offset: Int, limit: Int): Flow<Result<SearchPageResult>> = flow {
         emit(searchResponder(keyword, type, offset, limit))
     }

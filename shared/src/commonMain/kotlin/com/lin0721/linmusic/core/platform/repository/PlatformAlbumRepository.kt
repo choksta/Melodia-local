@@ -56,6 +56,7 @@ class NeteasePlatformAlbumRepository(
                     name = detail.name,
                     coverUrl = detail.coverImgUrl,
                     description = detail.description.orEmpty(),
+                    publishTimeMs = detail.albumPublishTime,
                     artists = detail.artists.map { it.toUnified(MusicPlatform.NETEASE) },
                     tracks = tracks,
                     trackCount = detail.trackCount.takeIf { it > 0 } ?: tracks.size,

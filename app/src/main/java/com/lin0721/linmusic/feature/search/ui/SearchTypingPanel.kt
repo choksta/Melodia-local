@@ -53,6 +53,7 @@ import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
 import com.lin0721.linmusic.core.ui.components.MelodiaTextButton
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.InfoCardRadius
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaShortHeight
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
@@ -97,7 +98,12 @@ internal fun SearchTypingPanel(
 
     if (query.isBlank()) {
         if (history.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(top = 96.dp), contentAlignment = Alignment.TopCenter) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = if (LocalMelodiaShortHeight.current) 40.dp else 96.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
                 EmptyState(icon = MelodiaIcons.Search, title = searchStrings.typingEmptyTitle)
             }
             return

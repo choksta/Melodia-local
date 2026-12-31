@@ -1,6 +1,8 @@
 package com.lin0721.linmusic.core.player
 
+import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -16,6 +18,7 @@ import coil3.toBitmap
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import com.lin0721.linmusic.core.log.AppLogger
 import java.io.IOException
 import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.CancellationException
@@ -23,7 +26,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+private const val TAG = "CoverBitmapLoader"
 private const val COVER_SIZE_PX = 512
+private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
 
 // 通知大图标与系统媒体面板共用，取缩放图且同一地址只下载一次
 @OptIn(UnstableApi::class)
@@ -60,11 +65,24 @@ internal class CoverBitmapLoader(
         synchronized(lock) {
             val cached = lastFuture
             if (cached != null && lastUri == key && !isFailed(cached)) return cached
+            // Media3 会先发布不带位图的元数据，授权必须赶在返回之前
+            grantReadToSystemUi(uri)
             val future = SettableFuture.create<Bitmap>()
             lastUri = key
             lastFuture = future
             scope.launch(Dispatchers.IO) { fetch(uri, future) }
             return future
+        }
+    }
+
+    // 部分系统的 SystemUI 读取未授权的封面地址会直接崩溃
+    private fun grantReadToSystemUi(uri: Uri) {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return
+        if (uri.authority != "${appContext.packageName}.fileprovider") return
+        try {
+            appContext.grantUriPermission(SYSTEM_UI_PACKAGE, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: RuntimeException) {
+            AppLogger.w(TAG, "封面读取授权失败 uri=$uri", e)
         }
     }
 

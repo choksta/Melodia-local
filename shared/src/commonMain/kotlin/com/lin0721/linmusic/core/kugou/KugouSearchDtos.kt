@@ -143,6 +143,18 @@ data class KugouHotSearchItem(
 )
 
 @Serializable
+data class KugouHotSearchBoard(
+    val name: String,
+    val items: List<KugouHotSearchItem>
+)
+
+@Serializable
+data class KugouHotSearchBoards(
+    val boards: List<KugouHotSearchBoard>,
+    val updatedAt: Long = 0L
+)
+
+@Serializable
 data class KugouSearchSuggestItem(
     val keyword: String,
     val category: String = "",

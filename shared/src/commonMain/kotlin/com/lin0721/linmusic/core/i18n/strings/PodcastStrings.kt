@@ -28,6 +28,11 @@ interface PodcastStrings {
     val finishedLabel: String
     val playDesc: String
     val podcastFallbackName: String
+    val episodeIntroTitle: String
+    val radioIntroTitle: String
+    val moreEpisodesTitle: String
+    val expandLabel: String
+    val collapseLabel: String
 
     // 榜单与我的订阅排序
     val toplistTitle: String

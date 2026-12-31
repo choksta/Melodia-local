@@ -33,8 +33,11 @@ sealed interface CommentsState {
     ) : CommentsState {
         override val totalCount: Int get() = total
 
+        fun canDeleteComment(comment: CommentItem, currentUserId: Long?): Boolean =
+            canDelete && isOwnComment(comment, currentUserId)
+
         // QQ 按服务端 IsSelf 判断本人评论，其余平台比对账号 id
-        fun canDeleteComment(comment: CommentItem, currentUserId: Long?): Boolean = canDelete &&
+        fun isOwnComment(comment: CommentItem, currentUserId: Long?): Boolean =
             if (platform == MusicPlatform.QQ) {
                 comment.isSelf
             } else {

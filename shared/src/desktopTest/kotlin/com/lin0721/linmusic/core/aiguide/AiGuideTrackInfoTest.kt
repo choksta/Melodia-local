@@ -60,15 +60,15 @@ class AiGuideTrackInfoTest {
         AiGuidePrompt.build(track, lang, info).last().content
 
     @Test
-    fun promptPutsListeningCuesFirst() {
+    fun promptPutsBackgroundBeforeListeningCues() {
         fun headings(lang: ResolvedLanguage) = AiGuidePrompt.build(track, lang).first().content.lines()
             .filter { it.startsWith("## ") }
         assertEquals(
-            listOf("## 聆听线索", "## 创作背景", "## 作曲家", "## 关于这个录音"),
+            listOf("## 创作背景", "## 作曲家", "## 聆听线索", "## 关于这个录音"),
             headings(ResolvedLanguage.ZH_CN)
         )
         assertEquals(
-            listOf("## What to Listen For", "## Background", "## Composer", "## About This Recording"),
+            listOf("## Background", "## Composer", "## What to Listen For", "## About This Recording"),
             headings(ResolvedLanguage.EN)
         )
     }

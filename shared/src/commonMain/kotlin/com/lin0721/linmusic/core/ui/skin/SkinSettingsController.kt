@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.preferences.ThemeSettings
+import com.lin0721.linmusic.core.source.MusicPlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -104,7 +105,7 @@ class SkinSettingsController(
     }
 
     // open 在 IO 线程调用，返回 null 视为用户取消
-    fun export(settings: ThemeSettings, skin: Skin?, open: suspend () -> OutputStream?) {
+    fun export(settings: ThemeSettings, skin: Skin?, platform: MusicPlatform, open: suspend () -> OutputStream?) {
         scope.launch {
             val output = try {
                 withContext(Dispatchers.IO) { open() }
@@ -115,7 +116,7 @@ class SkinSettingsController(
                 AppLogger.w(TAG, "没有写入导出文件的权限", e)
                 null.also { exportMessage = com.lin0721.linmusic.core.i18n.AppI18n.current.common.skinNoWritePermission }
             } ?: return@launch
-            exportMessage = if (repository.export(output, settings, skin)) com.lin0721.linmusic.core.i18n.AppI18n.current.common.skinExported else com.lin0721.linmusic.core.i18n.AppI18n.current.common.skinExportFailed
+            exportMessage = if (repository.export(output, settings, skin, platform)) com.lin0721.linmusic.core.i18n.AppI18n.current.common.skinExported else com.lin0721.linmusic.core.i18n.AppI18n.current.common.skinExportFailed
         }
     }
 

@@ -83,14 +83,12 @@ import com.lin0721.linmusic.core.librarystore.RecentStore
 import com.lin0721.linmusic.core.librarystore.RecentStoreKey
 import com.lin0721.linmusic.core.librarystore.mergeOrderedIfEqual
 import com.lin0721.linmusic.core.platform.PlaylistId
-import com.lin0721.linmusic.core.platform.UnifiedAlbum
 import com.lin0721.linmusic.core.platform.UnifiedTrack
 import com.lin0721.linmusic.core.platform.repository.PlatformAlbumRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformDiscoverRouter
 import com.lin0721.linmusic.core.platform.repository.PlatformLibraryRepository
 import com.lin0721.linmusic.core.platform.repository.PlatformPlaylistRouter
 import com.lin0721.linmusic.core.platform.repository.UnifiedRank
-import com.lin0721.linmusic.core.platform.repository.UnifiedStyleRecommend
 import com.lin0721.linmusic.core.platform.repository.UnifiedUserPlaylist
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -98,8 +96,8 @@ import com.lin0721.linmusic.feature.home.domain.HomeCardKind
 import com.lin0721.linmusic.feature.home.domain.HomeCardTarget
 import com.lin0721.linmusic.feature.home.domain.HomeSection
 import com.lin0721.linmusic.feature.home.domain.HomeSectionCard
-import com.lin0721.linmusic.feature.playlist.ui.platformRankEntityId
 import com.lin0721.linmusic.feature.playlist.ui.parsePlatformRankEntityId
+import com.lin0721.linmusic.feature.music.ui.playPlatformRankTracks
 import com.lin0721.linmusic.core.kugou.runCatchingCancellable
 import com.lin0721.linmusic.core.librarystore.LibraryListStore
 import com.lin0721.linmusic.core.platform.AccountId
@@ -625,13 +623,8 @@ class HomeViewModel(
                     val state = PlatformHomeState(
                         platform = targetPlatform,
                         accountKey = accountKey,
-                        discoverTracks = feed.discoverTracks,
-                        newSongs = feed.newSongs,
-                        newAlbums = feed.newAlbums,
-                        styleRecommend = feed.styleRecommend,
                         dailySongs = feed.dailySongs,
                         playlists = feed.recommendPlaylists,
-                        toplists = feed.toplists,
                         recentPlaylists = recentPlaylists,
                         playlistPage = 1,
                         hasMore = feed.recommendPlaylistsHasMore
@@ -820,17 +813,6 @@ class HomeViewModel(
         viewModelScope.launch { _toastEvent.emit(AppI18n.current.home.toastDailyNoSongs) }
     }
 
-    fun playPlatformDiscoverTrack(platform: MusicPlatform, index: Int = 0) {
-        val state = uiState.value
-        val tracks = (state as? HomeUiState.Success)?.data?.platformState(platform)?.discoverTracks.orEmpty()
-        if (tracks.isNotEmpty()) {
-            val queueItems = tracks.map(QueueItem::fromUnified)
-            playerManager.playQueue(queueItems, index.coerceIn(0, queueItems.size - 1), PlatformMessages.discoverSourceName(platform))
-        } else {
-            viewModelScope.launch { _toastEvent.emit(AppI18n.current.home.toastDiscoverNoSongs) }
-        }
-    }
-
     fun addUnifiedTrackToPlayNext(track: UnifiedTrack) {
         playerManager.addToPlayNext(listOf(QueueItem.fromUnified(track)))
         viewModelScope.launch { _toastEvent.emit(AppI18n.current.home.toastAddedToPlayNext) }
@@ -839,24 +821,13 @@ class HomeViewModel(
     fun playPlatformRank(rank: UnifiedRank, startIndex: Int = 0) {
         val router = platformDiscoverRouter ?: return
         viewModelScope.launch {
-            router.getRankTracks(rank, page = 1, pageSize = 50).first().fold(
-                onSuccess = { page ->
-                    if (page.tracks.isEmpty()) {
-                        _toastEvent.emit(AppI18n.current.home.toastToplistEmpty)
-                    } else {
-                        val queueItems = page.tracks.map(QueueItem::fromUnified)
-                        val source = PlaySource(
-                            kind = PlaySource.Kind.RANK,
-                            id = 0L,
-                            name = rank.name,
-                            coverUrl = rank.coverUrl,
-                            platform = rank.platform,
-                            rawId = platformRankEntityId(rank)
-                        )
-                        playerManager.playQueue(queueItems, startIndex.coerceIn(0, queueItems.size - 1), rank.name, source)
-                    }
-                },
-                onFailure = { _toastEvent.emit(it.toUserMessage(resourceProvider)) }
+            playPlatformRankTracks(
+                discoverRepository = router,
+                playbackController = playerManager,
+                resourceProvider = resourceProvider,
+                rank = rank,
+                startIndex = startIndex,
+                onToast = { _toastEvent.emit(it) }
             )
         }
     }
@@ -1142,7 +1113,8 @@ class HomeViewModel(
                     _toastEvent.emit(PlatformMessages.loginPlatformFirstHomeToast(targetPlatform))
                     return@launch
                 }
-                val targetMode = mode ?: settingsPreferences.personalFmMode.first()
+                val targetMode = mode?.takeIf { it.platform == targetPlatform }
+                    ?: settingsPreferences.personalFmModeOf(targetPlatform).first()
                 platformDiscoverRouter.getPersonalFmSongs(targetPlatform, targetMode).first().fold(
                     onSuccess = { tracks ->
                         val items = tracks.map(QueueItem::fromUnified)
@@ -1210,7 +1182,9 @@ class HomeViewModel(
 
     fun switchPersonalFmMode(mode: PersonalFmMode) {
         viewModelScope.launch {
-            val targetPlatform = resolveEffectiveBrowsePlatform()
+            val isFmActive = playerManager.playContext.value == PlaybackController.CONTEXT_PERSONAL_FM
+            // 正在放 FM 时按模式所属平台切，浏览平台可能已经换了
+            val targetPlatform = if (isFmActive) mode.platform else resolveEffectiveBrowsePlatform()
             if (targetPlatform.usesPlatformRepository) {
                 if (userPreferences.activeAccountOf(targetPlatform).first() == null) {
                     _toastEvent.emit(PlatformMessages.loginPlatformFirstHomeToast(targetPlatform))
@@ -1220,7 +1194,7 @@ class HomeViewModel(
                 _toastEvent.emit(AppI18n.current.home.toastLoginAccountFirst)
                 return@launch
             }
-            if (playerManager.playContext.value == PlaybackController.CONTEXT_PERSONAL_FM) {
+            if (isFmActive) {
                 playerManager.switchPersonalFmMode(mode)
             } else {
                 startPersonalFm(mode)
@@ -1259,19 +1233,7 @@ class HomeViewModel(
                 }
             }
             HomeCardKind.SONG -> {
-                if (card.platform.usesPlatformRepository) {
-                    val data = (_uiState.value as? HomeUiState.Success)?.data ?: return
-                    val tracks = resolvePlatformShelfTracks(data, card.platform, card.entityId, shelfCards)
-                    val index = tracks.indexOfFirst { it.id.canonical == card.entityId }
-                    if (index >= 0) {
-                        val queueItems = tracks.map(QueueItem::fromUnified)
-                        playerManager.playQueue(
-                            queueItems,
-                            index,
-                            shelfTitle.ifBlank { PlatformMessages.discoverSourceName(card.platform) }
-                        )
-                    }
-                } else {
+                if (!card.platform.usesPlatformRepository) {
                     val songs = shelfCards.filter { it.kind == HomeCardKind.SONG }.mapNotNull { item ->
                         val id = item.entityId.toLongOrNull() ?: return@mapNotNull null
                         HomeCard.Song(
@@ -1319,12 +1281,7 @@ class HomeViewModel(
                 }
             }
             HomeCardKind.SONG -> {
-                if (card.platform.usesPlatformRepository) {
-                    val data = (_uiState.value as? HomeUiState.Success)?.data ?: return
-                    val track = resolvePlatformShelfTracks(data, card.platform, card.entityId, emptyList())
-                        .firstOrNull { it.id.canonical == card.entityId }
-                    if (track != null) addUnifiedTrackToPlayNext(track)
-                } else {
+                if (!card.platform.usesPlatformRepository) {
                     val id = card.entityId.toLongOrNull() ?: return
                     addShelfSongToPlayNext(
                         HomeCard.Song(
@@ -1354,10 +1311,6 @@ class HomeViewModel(
     }
 
     private fun resolvePlatformRank(card: HomeSectionCard): UnifiedRank? {
-        val fromFeed = (_uiState.value as? HomeUiState.Success)
-            ?.data?.platformState(card.platform)?.toplists
-            ?.firstOrNull { platformRankEntityId(it) == card.entityId }
-        if (fromFeed != null) return fromFeed
         val parsed = parsePlatformRankEntityId(card.entityId) ?: return null
         return UnifiedRank(
             platform = card.platform,
@@ -1575,7 +1528,7 @@ class HomeViewModel(
                 val (kind, entityId) = when (item.kind) {
                     PlaySource.Kind.ALBUM -> HomeCardKind.ALBUM to com.lin0721.linmusic.core.platform.AlbumId.of(platform, item.effectiveRawId).canonical
                     PlaySource.Kind.RANK -> HomeCardKind.RANK to item.effectiveRawId
-                    PlaySource.Kind.PLAYLIST, PlaySource.Kind.RADIO -> HomeCardKind.PLAYLIST to PlaylistId.of(platform, item.effectiveRawId).canonical
+                    PlaySource.Kind.PLAYLIST, PlaySource.Kind.RADIO, PlaySource.Kind.STATION -> HomeCardKind.PLAYLIST to PlaylistId.of(platform, item.effectiveRawId).canonical
                 }
                 val resolved = if (item.kind == PlaySource.Kind.PLAYLIST && externalStore != null) {
                     val pid = PlaylistId.of(platform, item.effectiveRawId)
@@ -1605,129 +1558,8 @@ class HomeViewModel(
                 result += HomeSection.Quick(items = recentCards)
             }
         }
-
-        if (state.dailySongs.isNotEmpty()) {
-            result += HomeSection.Daily(
-                items = state.dailySongs.map { daily ->
-                    HomeSectionCard(
-                        platform = platform,
-                        entityId = daily.track.id.canonical,
-                        kind = HomeCardKind.SONG,
-                        title = daily.track.name,
-                        coverUrl = daily.track.coverUrl,
-                        caption = daily.track.artists.joinToString(" / ") { it.name }
-                    )
-                },
-                platform = platform
-            )
-        }
-        val homeStrings = AppI18n.current.home
-        if (state.discoverTracks.isNotEmpty()) {
-            result += HomeSection.Shelf(
-                blockCode = "${platform.key}_discover_tracks",
-                title = homeStrings.shelfDiscoverNewSongs,
-                cards = state.discoverTracks.map { it.toHomeSongCard() }
-            )
-        }
-        if (state.newSongs.isNotEmpty()) {
-            result += HomeSection.Shelf(
-                blockCode = "${platform.key}_new_songs",
-                title = homeStrings.shelfNewSongExpress,
-                cards = state.newSongs.map { it.toHomeSongCard() }
-            )
-        }
-        val styleRec = state.styleRecommend
-        if (styleRec != null && styleRec.tracks.isNotEmpty()) {
-            val styleTitle = if (styleRec.title.isNotBlank()) {
-                homeStrings.shelfStyleRecommendTitled(styleRec.title)
-            } else {
-                homeStrings.shelfStyleRecommend
-            }
-            result += HomeSection.Shelf(
-                blockCode = "${platform.key}_style_recommend",
-                title = styleTitle,
-                cards = styleRec.tracks.map { it.toHomeSongCard() }
-            )
-        }
-        if (state.playlists.isNotEmpty()) {
-            result += HomeSection.Shelf(
-                blockCode = "${platform.key}_playlists",
-                title = homeStrings.shelfRecommendPlaylists,
-                cards = state.playlists.map { playlist ->
-                    HomeSectionCard(
-                        platform = platform,
-                        entityId = playlist.id.canonical,
-                        kind = HomeCardKind.PLAYLIST,
-                        title = playlist.name,
-                        coverUrl = playlist.coverUrl,
-                        caption = playlist.creator?.nickname.orEmpty()
-                    )
-                }
-            )
-        }
-        if (state.newAlbums.isNotEmpty()) {
-            result += HomeSection.Shelf(
-                blockCode = "${platform.key}_new_albums",
-                title = homeStrings.shelfNewAlbums,
-                cards = state.newAlbums.mapNotNull { album ->
-                    val entityId = album.id?.canonical ?: return@mapNotNull null
-                    HomeSectionCard(
-                        platform = platform,
-                        entityId = entityId,
-                        kind = HomeCardKind.ALBUM,
-                        title = album.name,
-                        coverUrl = album.coverUrl,
-                        caption = album.artists.joinToString(" / ") { it.name }
-                    )
-                }
-            )
-        }
-        if (state.toplists.isNotEmpty()) {
-            result += HomeSection.Shelf(
-                blockCode = "${platform.key}_toplists",
-                title = PlatformMessages.toplistsShelfTitle(platform),
-                showRank = true,
-                cards = state.toplists.map { rank ->
-                    HomeSectionCard(
-                        platform = platform,
-                        entityId = platformRankEntityId(rank),
-                        kind = HomeCardKind.RANK,
-                        title = rank.name,
-                        coverUrl = rank.coverUrl,
-                        caption = rank.updateFrequency
-                    )
-                }
-            )
-        }
         return result
     }
-
-    // 按所属货架的卡片顺序取曲目；无货架上下文时只取该曲
-    private fun resolvePlatformShelfTracks(
-        data: HomeFeedData,
-        platform: MusicPlatform,
-        entityId: String,
-        shelfCards: List<HomeSectionCard>
-    ): List<UnifiedTrack> {
-        val state = data.platformState(platform) ?: return emptyList()
-        val byId = sequenceOf(
-            state.discoverTracks,
-            state.newSongs,
-            state.styleRecommend?.tracks.orEmpty(),
-            state.dailySongs.map { it.track }
-        ).flatten().associateBy { it.id.canonical }
-        if (shelfCards.isEmpty()) return listOfNotNull(byId[entityId])
-        return shelfCards.mapNotNull { byId[it.entityId] }
-    }
-
-    private fun UnifiedTrack.toHomeSongCard(): HomeSectionCard = HomeSectionCard(
-        platform = platform,
-        entityId = id.canonical,
-        kind = HomeCardKind.SONG,
-        title = name,
-        coverUrl = coverUrl,
-        caption = artists.joinToString(" / ") { it.name }
-    )
 }
 
 private const val PLATFORM_RECENT_LIMIT = 8

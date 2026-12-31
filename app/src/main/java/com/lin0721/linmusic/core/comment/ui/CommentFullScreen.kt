@@ -31,13 +31,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lin0721.linmusic.core.comment.commentAutoLoad
 import com.lin0721.linmusic.core.comment.data.CommentSortType
 import com.lin0721.linmusic.core.comment.domain.CommentComposerState
+import com.lin0721.linmusic.core.comment.visible
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.CommentItem
+import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.ui.components.LoadMoreError
 import com.lin0721.linmusic.core.ui.components.MelodiaButton
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
@@ -53,6 +57,7 @@ import androidx.compose.runtime.setValue
 import com.lin0721.linmusic.core.ui.theme.paneBackdrop
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.ArrowBack
+import org.koin.compose.koinInject
 
 // 全屏主评论页：全屏 overlay 覆盖层，展示完整评论流并内嵌底部输入栏
 @Composable
@@ -60,6 +65,7 @@ fun CommentFullScreen(
     commentsState: CommentsState,
     currentUserId: Long?,
     composerState: CommentComposerState,
+    targetVersion: Int,
     onBack: () -> Unit,
     onSortChange: (CommentSortType) -> Unit,
     onLikeComment: (CommentItem) -> Unit,
@@ -70,12 +76,16 @@ fun CommentFullScreen(
     onRequireLogin: () -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
-    bottomOverlayInset: Dp = 0.dp
+    bottomOverlayInset: Dp = 0.dp,
+    songTitle: String? = null,
+    songArtist: String? = null
 ) {
-    var replyTarget by remember { mutableStateOf<CommentItem?>(null) }
+    var replyTarget by remember(targetVersion) { mutableStateOf<CommentItem?>(null) }
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val c = S.social.comment
+    val blockStore = koinInject<SettingsPreferences>().commentBlockStore
+    val blockCommenter = rememberBlockCommenter(blockStore)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -100,12 +110,34 @@ fun CommentFullScreen(
                     tint = MelodiaColors.TextPrimary
                 )
             }
-            Text(
-                text = titleText,
-                color = MelodiaColors.TextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = MelodiaSpacing.sm),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = titleText,
+                    color = MelodiaColors.TextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!songTitle.isNullOrBlank()) {
+                    val subtitle = listOfNotNull(
+                        songTitle.takeIf { it.isNotBlank() },
+                        songArtist?.takeIf { it.isNotBlank() }
+                    ).joinToString(" - ")
+                    Text(
+                        text = subtitle,
+                        color = MelodiaColors.TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             Box(modifier = Modifier.size(40.dp))
         }
 
@@ -124,7 +156,7 @@ fun CommentFullScreen(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            when (commentsState) {
+            when (val commentsState = blockStore.visible(commentsState)) {
                 is CommentsState.Loading -> {
                     CommentListSkeleton(modifier = Modifier.fillMaxSize())
                 }
@@ -160,7 +192,8 @@ fun CommentFullScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            if (commentsState.hasMore) BlockedPageHint(onLoadMore)
+                            else Text(
                                 text = c.emptyComments,
                                 color = MelodiaColors.TextSecondary,
                                 fontSize = 14.sp
@@ -174,11 +207,13 @@ fun CommentFullScreen(
                                 lastVisible >= allComments.size - 3
                             }
                         }
-                        LaunchedEffect(shouldLoadMore, commentsState.hasMore, commentsState.isLoadingMore, commentsState.loadMoreError) {
-                            if (shouldLoadMore && commentsState.hasMore && !commentsState.isLoadingMore && commentsState.loadMoreError == null) {
-                                onLoadMore()
-                            }
-                        }
+                        val needsManualLoad = commentAutoLoad(
+                            listKey = commentsState.sortType,
+                            nearEnd = shouldLoadMore,
+                            visibleCount = allComments.size,
+                            canLoadMore = commentsState.hasMore && !commentsState.isLoadingMore && commentsState.loadMoreError == null,
+                            onLoadMore = onLoadMore
+                        )
 
                         LazyColumn(
                             state = listState,
@@ -207,6 +242,12 @@ fun CommentFullScreen(
                                         }
                                     },
                                     onExpandFloorClick = { onExpandFloor(comment) },
+                                    onBlockClick = if (commentsState.isOwnComment(comment, currentUserId)) null else {
+                                        {
+                                            if (replyTarget?.user == comment.user) replyTarget = null
+                                            blockCommenter(comment.user)
+                                        }
+                                    },
                                     onDeleteClick = if (commentsState.canDeleteComment(comment, currentUserId)) {
                                         { onDeleteClick(comment) }
                                     } else null
@@ -227,6 +268,9 @@ fun CommentFullScreen(
                                         )
                                     }
                                 }
+                            }
+                            if (needsManualLoad) {
+                                item(key = "blocked_page_hint") { BlockedPageHint(onLoadMore) }
                             }
                             commentsState.loadMoreError?.let { message ->
                                 item(key = "load_more_error") { LoadMoreError(message, onLoadMore) }

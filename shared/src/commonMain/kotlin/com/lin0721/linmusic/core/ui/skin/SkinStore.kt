@@ -3,6 +3,7 @@ package com.lin0721.linmusic.core.ui.skin
 import com.lin0721.linmusic.core.log.AppLogger
 import com.lin0721.linmusic.core.preferences.SettingsPreferences
 import com.lin0721.linmusic.core.preferences.ThemeSettings
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.font.FontStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -201,9 +202,9 @@ class SkinRepository(
     }
 
     // 导出当前生效的配色；写入失败返回 false
-    suspend fun export(output: OutputStream, settings: ThemeSettings, skin: Skin?): Boolean = withContext(Dispatchers.IO) {
-        val dark = resolveSkinPalette(true, settings.accentId(true), settings.customHex(true), skin)
-        val light = resolveSkinPalette(false, settings.accentId(false), settings.customHex(false), skin)
+    suspend fun export(output: OutputStream, settings: ThemeSettings, skin: Skin?, platform: MusicPlatform): Boolean = withContext(Dispatchers.IO) {
+        val dark = resolveSkinPalette(true, settings.accentId(true), settings.customHex(true), skin, platform = platform)
+        val light = resolveSkinPalette(false, settings.accentId(false), settings.customHex(false), skin, platform = platform)
         try {
             output.use { SkinPackage.export(it, skin?.id ?: DEFAULT_EXPORT_ID, skin?.name ?: com.lin0721.linmusic.core.i18n.AppI18n.current.common.skinDefaultExportName, dark, light, skin) }
             true

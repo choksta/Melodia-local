@@ -121,6 +121,7 @@ interface PlayerCoreStrings {
     val listenTogether: String
     val downloadEpisode: String
     val miniPlayerLyricsToggle: String
+    val fillPlayerFirstScreenToggle: String
     val lyricsCardShowTranslation: String
     val dynamicCoverToggle: String
     val mvBackgroundToggle: String
@@ -201,6 +202,9 @@ interface PlayerLyricStrings {
     val alignLabel: String
     val alignLeft: String
     val alignCenter: String
+    val positionLabel: String
+    val positionCenter: String
+    val positionUpper: String
     val alignRight: String
     val secondaryTextLabel: String
     val secondaryTranslation: String

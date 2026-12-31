@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Album
@@ -66,6 +67,7 @@ import com.lin0721.linmusic.core.player.PlayMode
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.player.QueueItem
 import com.lin0721.linmusic.core.player.SimilarRoamingController
+import com.lin0721.linmusic.core.player.queueContextLabel
 import com.lin0721.linmusic.core.player.resolveQueueSourceDestination
 import com.lin0721.linmusic.core.share.SongShareLink
 import com.lin0721.linmusic.core.source.MusicPlatform
@@ -103,6 +105,7 @@ import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.ChevronRight
 import com.lin0721.linmusic.core.ui.icons.Queue
 import com.lin0721.linmusic.core.ui.icons.Close
+import com.lin0721.linmusic.core.ui.icons.Comment
 import com.lin0721.linmusic.core.ui.icons.Copy
 import com.lin0721.linmusic.core.ui.icons.Delete
 import com.lin0721.linmusic.core.ui.icons.Drag
@@ -131,6 +134,7 @@ fun PlayQueuePanel(
     val playSource by controller.playSource.collectAsState()
     val playMode by controller.playMode.collectAsState()
     val personalFmMode by playerViewModel.personalFmMode.collectAsState()
+    val personalFmModes by playerViewModel.personalFmModes.collectAsState()
     val podcastProgress by playerViewModel.podcastProgress.collectAsState()
     val isRoaming = playContext == SimilarRoamingController.CONTEXT_ROAMING
     val isPersonalFm = playContext == PlaybackController.CONTEXT_PERSONAL_FM
@@ -148,7 +152,7 @@ fun PlayQueuePanel(
             resolveQueueSourceDestination(playSource, playContext, currentItem)
         }
     }
-    val sourceLabel = sourceDestination?.label ?: playContext?.takeIf {
+    val sourceLabel = sourceDestination?.label ?: queueContextLabel(playContext)?.takeIf {
         !singleTrackContext && !isIntelligence && it != PlaybackController.CONTEXT_PODCAST
     }
 
@@ -262,6 +266,7 @@ fun PlayQueuePanel(
         if (isPersonalFm) {
             PersonalFmQueueBanner(
                 mode = personalFmMode,
+                showMode = personalFmModes.isNotEmpty(),
                 onExitFm = playerViewModel::disablePersonalFm,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
             )
@@ -441,6 +446,7 @@ private fun QueueHeader(
 @Composable
 private fun PersonalFmQueueBanner(
     mode: PersonalFmMode,
+    showMode: Boolean,
     onExitFm: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -453,7 +459,7 @@ private fun PersonalFmQueueBanner(
     ) {
         Icon(MelodiaIcons.Radio, null, tint = DesktopColors.AccentText, modifier = Modifier.size(16.dp))
         Text(
-            S.player.queue.queueModePersonalFm(mode.displayName),
+            if (showMode) S.player.queue.queueModePersonalFm(S.home.fmModeName(mode)) else S.home.personalFmTitle,
             color = DesktopColors.TextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
@@ -715,6 +721,12 @@ private fun QueueItemMenu(
                     navigator.showMessage(AppI18n.current.playlist.toastLoginRequired)
                 })
             }
+        }
+        SongCommentRequests.fromQueueItem(item)?.let { req ->
+            MenuItem(S.playlist.commentsDesc, icon = MelodiaIcons.Comment, onClick = {
+                onDismiss()
+                navigator.openSongComments(req)
+            })
         }
         // 外部平台歌曲与网易云曲目通过 SongShareLink 统一生成网页链接与二维码链接
         val shareLink = SongShareLink.from(item)

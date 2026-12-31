@@ -295,6 +295,43 @@ class PlatformRoutersTest {
     }
 
     @Test
+    fun `酷狗默认收藏确认没有歌才隐藏，请求失败或有歌时保留`() = runTest {
+        suspend fun names(tracksResponse: MockResponse): List<String> {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    when (request.requestUrl?.encodedPath) {
+                        "/v7/get_all_list" -> MockResponse().setResponseCode(200).setBody(
+                            """{"status": 1, "data": {"info": [
+                                {"listid": 4001, "global_collection_id": "collection_3_889900_4001_0", "name": "默认收藏", "is_def": 1, "count": 0, "type": 0},
+                                {"listid": 4002, "global_collection_id": "collection_3_889900_4002_0", "name": "我喜欢", "count": 0, "type": 0},
+                                {"listid": 4003, "global_collection_id": "collection_3_889900_4003_0", "name": "空歌单", "count": 0, "type": 0}
+                            ]}}"""
+                        )
+                        "/v4/get_list_all_file_v3" -> tracksResponse
+                        else -> MockResponse().setResponseCode(404)
+                    }
+            }
+            val playlistSvc = KugouPlaylistService(config, gatewayClient, userPreferences)
+            val artistSvc = KugouArtistService(config, deviceStore, gatewayClient, userPreferences)
+            val playbackSvc = KugouPlaybackService(config, deviceStore, gatewayClient, userPreferences)
+            val kugouRepo = KugouPlatformLibraryRepository(playlistSvc, artistSvc, playbackSvc) { kugouEnabled }
+            return kugouRepo.getUserPlaylists(AccountId.kugou(889900L)).first().getOrThrow().map { it.name }
+        }
+
+        val empty = MockResponse().setResponseCode(200).setBody("""{"status": 1, "error_code": 0, "data": {"count": 0, "info": []}}""")
+        assertEquals(listOf("我喜欢", "空歌单"), names(empty))
+
+        assertEquals(listOf("默认收藏", "我喜欢", "空歌单"), names(MockResponse().setResponseCode(500)))
+
+        val hasTracks = MockResponse().setResponseCode(200).setBody(
+            """{"status": 1, "error_code": 0, "data": {"count": 7, "info": [
+                {"hash": "AABB1122", "name": "周杰伦 - 晴天", "timelen": 269000, "cover": "http://imge.kugou.com/{size}/first.jpg"}
+            ]}}"""
+        )
+        assertEquals(listOf("默认收藏", "我喜欢", "空歌单"), names(hasTracks))
+    }
+
+    @Test
     fun `PlatformPlaylistRouter 支持酷狗双路径读取与跨平台持久化混排`() = runTest {
         val neteaseAddedIds = mutableListOf<Long>()
         val neteaseRemovedIds = mutableListOf<Long>()

@@ -12,6 +12,9 @@ import com.lin0721.linmusic.core.auth.UserProfile
 import com.lin0721.linmusic.core.comment.data.CommentRepository
 import com.lin0721.linmusic.core.download.SongDownloader
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.model.Artist
+import com.lin0721.linmusic.core.model.ArtistAlbum
+import com.lin0721.linmusic.core.model.ArtistInfo
 import com.lin0721.linmusic.core.network.NetworkStateProvider
 import com.lin0721.linmusic.core.network.ResourceProvider
 import com.lin0721.linmusic.core.platform.TrackId
@@ -30,6 +33,7 @@ import com.lin0721.linmusic.core.source.ExternalTrack
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.source.QQSongIdResolver
 import com.lin0721.linmusic.feature.artist.data.ArtistRepository
+import com.lin0721.linmusic.feature.artist.domain.ArtistAlbumPage
 import com.lin0721.linmusic.feature.player.data.MvUrlData
 import com.lin0721.linmusic.feature.player.data.MvUrlRequest
 import com.lin0721.linmusic.feature.player.data.MvUrlResponse
@@ -78,6 +82,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -130,6 +135,203 @@ class PlayerDynamicCoverTest {
         storeScope.cancel()
         Dispatchers.resetMain()
         tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun `清空播放后重播同一首歌重新获取歌词且连续更新不重复请求`() = runTest(scheduler) {
+        val settings = SettingsPreferences(testStore("settings_restart.preferences_pb"))
+        val userPrefs = UserPreferences(testStore("user_restart.preferences_pb"))
+        val controller = FakeController()
+        var requests = 0
+        var firstRequestCancelled = false
+        val resolver = LyricsResolver(
+            playbackRepository = unsupportedProxy<PlaybackRepository>(),
+            readLocalLyrics = {
+                requests++
+                if (requests == 1) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        firstRequestCancelled = true
+                    }
+                } else {
+                    "[00:00.00]synthetic replay line"
+                }
+            },
+            localUriOf = { "local" },
+            processingDispatcher = testDispatcher
+        )
+        val vm = createViewModel(settings, userPrefs, controller, unsupportedProxy<PlayerRepository>(), lyricsResolverOverride = resolver)
+        val item = QueueItem(-5L, "Local", "Artist", "")
+        controller.play(item)
+        advanceUntilIdle()
+        assertEquals(1, requests)
+        assertTrue(vm.songDetailState.value.isLyricsLoading)
+
+        // 同一曲目更新元数据时不应取消正在进行的歌词加载。
+        controller.play(item.copy(title = "Local updated"))
+        advanceUntilIdle()
+        assertEquals(1, requests)
+        assertFalse(firstRequestCancelled)
+
+        controller.stopAndClearQueue()
+        advanceUntilIdle()
+        assertTrue(firstRequestCancelled)
+        assertEquals(-1L, vm.songDetailState.value.songId)
+        assertFalse(vm.songDetailState.value.isLyricsLoading)
+        assertFalse(vm.songDetailState.value.isMiniLyricLoading)
+        assertTrue(vm.songDetailState.value.lyrics.isEmpty())
+        assertEquals(-1, vm.primaryLyricIndex.value)
+
+        controller.play(item)
+        advanceUntilIdle()
+        assertEquals(2, requests)
+        assertEquals(item.songId, vm.songDetailState.value.songId)
+        assertTrue(vm.songDetailState.value.lyrics.any { it.text == "synthetic replay line" })
+        assertFalse(vm.songDetailState.value.isLyricsLoading)
+        assertFalse(vm.songDetailState.value.isMiniLyricLoading)
+
+        controller.play(item.copy(title = "Local again"))
+        advanceUntilIdle()
+        assertEquals(2, requests)
+    }
+
+    @Test
+    fun `切换聚焦艺人或歌曲取消旧专辑和相似艺人请求`() = runTest(scheduler) {
+        val settings = SettingsPreferences(testStore("settings_artist.preferences_pb"))
+        val userPrefs = UserPreferences(testStore("user_artist.preferences_pb"))
+        val controller = FakeController()
+        data class Pending(
+            val albums: CompletableDeferred<Result<ArtistAlbumPage>> = CompletableDeferred(),
+            val similar: CompletableDeferred<Result<List<ArtistInfo>>> = CompletableDeferred(),
+            var albumsCancelled: Boolean = false,
+            var similarCancelled: Boolean = false
+        )
+        val pendingById = mutableMapOf(1L to Pending(), 2L to Pending(), 3L to Pending())
+        val artistRepo = object : ArtistRepository by unsupportedProxy<ArtistRepository>() {
+            override fun getArtistAlbums(artistId: Long, limit: Int, offset: Int): Flow<Result<ArtistAlbumPage>> {
+                val pending = pendingById.getValue(artistId)
+                return flow {
+                    try {
+                        emit(pending.albums.await())
+                    } finally {
+                        pending.albumsCancelled = !pending.albums.isCompleted
+                    }
+                }
+            }
+            override fun getSimilarArtists(artistId: Long): Flow<Result<List<ArtistInfo>>> {
+                val pending = pendingById.getValue(artistId)
+                return flow {
+                    try {
+                        emit(pending.similar.await())
+                    } finally {
+                        pending.similarCancelled = !pending.similar.isCompleted
+                    }
+                }
+            }
+        }
+        val playerRepo = object : PlayerRepository by unsupportedProxy<PlayerRepository>() {
+            override fun getSongDetail(songId: Long): Flow<Result<Track>> = flowOf(
+                Result.success(Track(id = songId, ar = if (songId == 10L) {
+                    listOf(Artist(1L, "A"), Artist(2L, "B"))
+                } else {
+                    listOf(Artist(3L, "C"))
+                }))
+            )
+        }
+        fun complete(pending: Pending, id: Long) {
+            pending.albums.complete(Result.success(ArtistAlbumPage(listOf(ArtistAlbum(id = id)), false)))
+            pending.similar.complete(Result.success(listOf(ArtistInfo(id, "Similar", ""))))
+        }
+        val vm = createViewModel(settings, userPrefs, controller, playerRepo, artistRepo = artistRepo)
+        controller.play(QueueItem(10L, "Song10", "Artist", ""))
+        advanceUntilIdle()
+        val initialA = pendingById.getValue(1L)
+        assertEquals(1L, vm.songDetailState.value.currentArtistItem?.artistId)
+        assertTrue(vm.songDetailState.value.isArtistAlbumsLoading)
+        assertTrue(vm.songDetailState.value.isSimilarArtistsLoading)
+
+        // 初始 A 尚未返回，手动选择 B，B 比 A 更早得到结果。
+        vm.selectArtist(1)
+        advanceUntilIdle()
+        complete(pendingById.getValue(2L), 2L)
+        advanceUntilIdle()
+        assertEquals(2L, vm.songDetailState.value.currentArtistItem?.artistId)
+        assertEquals(listOf(2L), vm.songDetailState.value.artistAlbums.map { it.id })
+        assertEquals(listOf(2L), vm.songDetailState.value.similarArtists.map { it.id })
+        initialA.albums.complete(Result.success(ArtistAlbumPage(listOf(ArtistAlbum(id = 1L)), false)))
+        initialA.similar.complete(Result.failure(IllegalStateException("old result")))
+        advanceUntilIdle()
+        assertEquals(listOf(2L), vm.songDetailState.value.artistAlbums.map { it.id })
+        assertEquals(listOf(2L), vm.songDetailState.value.similarArtists.map { it.id })
+        assertFalse(vm.songDetailState.value.isArtistAlbumsLoading)
+        assertFalse(vm.songDetailState.value.isSimilarArtistsLoading)
+        assertTrue(initialA.albumsCancelled)
+        assertTrue(initialA.similarCancelled)
+
+        // 手动发起第二次 A 请求后切歌，旧请求也不能覆盖新歌曲 C。
+        val manualA = Pending()
+        pendingById[1L] = manualA
+        vm.selectArtist(0)
+        advanceUntilIdle()
+        assertTrue(vm.songDetailState.value.isArtistAlbumsLoading)
+        controller.play(QueueItem(20L, "Song20", "Artist", ""))
+        advanceUntilIdle()
+        complete(pendingById.getValue(3L), 3L)
+        advanceUntilIdle()
+        manualA.albums.complete(Result.failure(IllegalStateException("old result")))
+        manualA.similar.complete(Result.success(listOf(ArtistInfo(1L, "A", ""))))
+        advanceUntilIdle()
+        assertEquals(20L, vm.songDetailState.value.songId)
+        assertEquals(3L, vm.songDetailState.value.currentArtistItem?.artistId)
+        assertEquals(listOf(3L), vm.songDetailState.value.artistAlbums.map { it.id })
+        assertEquals(listOf(3L), vm.songDetailState.value.similarArtists.map { it.id })
+        assertFalse(vm.songDetailState.value.isArtistAlbumsLoading)
+        assertFalse(vm.songDetailState.value.isSimilarArtistsLoading)
+        assertTrue(manualA.albumsCancelled)
+        assertTrue(manualA.similarCancelled)
+
+        // 重新播放歌曲 10，手选 B 尚未返回时停止，随后重播同一首歌曲。
+        pendingById[1L] = Pending()
+        val stoppingB = Pending()
+        pendingById[2L] = stoppingB
+        val song10 = QueueItem(10L, "Song10", "Artist", "")
+        controller.play(song10)
+        advanceUntilIdle()
+        vm.selectArtist(1)
+        advanceUntilIdle()
+        assertEquals(2L, vm.songDetailState.value.currentArtistItem?.artistId)
+        assertTrue(vm.songDetailState.value.isArtistAlbumsLoading)
+        assertTrue(vm.songDetailState.value.isSimilarArtistsLoading)
+
+        controller.stopAndClearQueue()
+        advanceUntilIdle()
+        assertTrue(stoppingB.albumsCancelled)
+        assertTrue(stoppingB.similarCancelled)
+        assertEquals(-1L, vm.songDetailState.value.songId)
+        assertTrue(vm.songDetailState.value.artists.isEmpty())
+        assertTrue(vm.songDetailState.value.artistAlbums.isEmpty())
+        assertTrue(vm.songDetailState.value.similarArtists.isEmpty())
+        assertFalse(vm.songDetailState.value.isArtistAlbumsLoading)
+        assertFalse(vm.songDetailState.value.isSimilarArtistsLoading)
+
+        val replayA = Pending()
+        pendingById[1L] = replayA
+        controller.play(song10)
+        advanceUntilIdle()
+        assertEquals(1L, vm.songDetailState.value.currentArtistItem?.artistId)
+        assertTrue(vm.songDetailState.value.isArtistAlbumsLoading)
+        assertTrue(vm.songDetailState.value.isSimilarArtistsLoading)
+        complete(replayA, 1L)
+        advanceUntilIdle()
+        stoppingB.albums.complete(Result.success(ArtistAlbumPage(listOf(ArtistAlbum(id = 2L)), false)))
+        stoppingB.similar.complete(Result.failure(IllegalStateException("old stop result")))
+        advanceUntilIdle()
+        assertEquals(10L, vm.songDetailState.value.songId)
+        assertEquals(listOf(1L), vm.songDetailState.value.artistAlbums.map { it.id })
+        assertEquals(listOf(1L), vm.songDetailState.value.similarArtists.map { it.id })
+        assertFalse(vm.songDetailState.value.isArtistAlbumsLoading)
+        assertFalse(vm.songDetailState.value.isSimilarArtistsLoading)
     }
 
     @Test
@@ -737,7 +939,9 @@ class PlayerDynamicCoverTest {
         settings: SettingsPreferences,
         userPrefs: UserPreferences,
         controller: PlaybackController,
-        playerRepo: PlayerRepository
+        playerRepo: PlayerRepository,
+        lyricsResolverOverride: LyricsResolver? = null,
+        artistRepo: ArtistRepository = unsupportedProxy<ArtistRepository>()
     ): PlayerViewModel {
         val likeRepo = FakeSongLikeRepository()
         val resourceProvider = testResourceProvider
@@ -759,7 +963,7 @@ class PlayerDynamicCoverTest {
             externalSongLikes = ExternalSongLikes(externalStore, userPrefs) { emptyList() },
             settingsPreferences = settings
         )
-        val lyricsResolver = LyricsResolver(
+        val lyricsResolver = lyricsResolverOverride ?: LyricsResolver(
             playbackRepository = playbackRepo,
             readLocalLyrics = { null },
             localUriOf = { null },
@@ -779,7 +983,7 @@ class PlayerDynamicCoverTest {
                 networkStateProvider = NetworkStateProvider { true },
                 playerRepository = playerRepo,
                 playbackRepository = playbackRepo,
-                artistRepository = unsupportedProxy<ArtistRepository>(),
+                artistRepository = artistRepo,
                 commentRepository = unsupportedProxy<CommentRepository>(),
                 songLikeRepository = likeRepo,
                 songCollectDelegate = collectDelegate,
@@ -850,7 +1054,11 @@ class PlayerDynamicCoverTest {
         override fun removeFromQueue(index: Int) = Unit
         override fun moveInQueue(from: Int, to: Int) = Unit
         override fun clearQueue() = Unit
-        override fun stopAndClearQueue() = Unit
+        override fun stopAndClearQueue() {
+            _queue.value = emptyList()
+            _currentItem.value = null
+            _nowPlaying.value = null
+        }
         override fun toggleShuffle() = Unit
         override fun toggleRepeat() = Unit
         override fun rotatePlayMode() = Unit

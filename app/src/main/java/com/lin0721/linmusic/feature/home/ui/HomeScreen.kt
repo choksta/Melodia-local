@@ -1,14 +1,10 @@
 package com.lin0721.linmusic.feature.home.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -25,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lin0721.linmusic.core.platform.PlatformCapabilities
 import com.lin0721.linmusic.core.platform.PlatformSpecialIds
+import com.lin0721.linmusic.core.platform.repository.UnifiedPlaylistTag
+import com.lin0721.linmusic.core.platform.repository.UnifiedScene
 import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.player.PlaybackController
 import com.lin0721.linmusic.core.source.MusicPlatform
@@ -35,24 +33,16 @@ import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.ScreenSlideDurationMs
 import com.lin0721.linmusic.core.ui.theme.uiTween
 import com.lin0721.linmusic.feature.home.domain.HomeCardTarget
-import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewContent
-import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewStatus
-import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewUiState
-import com.lin0721.linmusic.feature.music.ui.PlatformFollowNewViewModel
-import com.lin0721.linmusic.feature.music.ui.PlatformMusicContent
-import com.lin0721.linmusic.feature.music.ui.PlatformMusicUiState
-import com.lin0721.linmusic.feature.music.ui.PlatformMusicViewModel
+import com.lin0721.linmusic.feature.home.ui.platform.PlatformHomeContent
 import com.lin0721.linmusic.feature.music.ui.MusicContent
 import com.lin0721.linmusic.feature.music.ui.MusicViewModel
 import com.lin0721.linmusic.feature.newworks.ui.NewWorksFeedActions
 import com.lin0721.linmusic.feature.newworks.ui.NewWorksFeedContent
 import com.lin0721.linmusic.feature.newworks.ui.NewWorksViewModel
-import com.lin0721.linmusic.feature.playlist.ui.PlaylistImportState
 import com.lin0721.linmusic.feature.podcast.ui.PodcastHomeActions
 import com.lin0721.linmusic.feature.podcast.ui.PodcastHomeContent
 import com.lin0721.linmusic.feature.podcast.ui.PodcastHomeViewModel
 import org.koin.androidx.compose.koinViewModel
-import org.koin.core.qualifier.named
 
 internal const val TAB_ALL = 0
 internal const val TAB_MUSIC = 1
@@ -74,25 +64,23 @@ fun HomeScreen(
     onShowNewWorksFeedChanged: (Boolean) -> Unit = {},
     onPlaylistClick: (Long, Boolean) -> Unit = { _, _ -> },
     onPlaylistEntityClick: (String, Boolean) -> Unit = { _, _ -> },
+    onArtistEntityClick: (String) -> Unit = {},
+    onOpenScene: (UnifiedScene) -> Unit = {},
     onArtistClick: (Long) -> Unit = {},
     onRadioClick: (Long) -> Unit = {},
     onPodcastSubscribedClick: () -> Unit = {},
     onPodcastToplistClick: () -> Unit = {},
     onPodcastCategoryClick: (id: Long, name: String) -> Unit = { _, _ -> },
     onStyleClick: (id: Long, name: String) -> Unit = { _, _ -> },
-    onPlatformCategoryClick: (
-        platform: MusicPlatform,
-        categoryId: Int,
-        categoryName: String,
-        parentCategoryId: Int,
-        parentCategoryName: String,
-        colorIndex: Int
-    ) -> Unit = { _, _, _, _, _, _ -> },
+    onPlatformCategoryClick: (MusicPlatform, UnifiedPlaylistTag) -> Unit = { _, _ -> },
     onDailyRecommendClick: () -> Unit = {},
     onSearchClick: () -> Unit = {},
     onCloudClick: () -> Unit = {},
     onOpenSidebar: () -> Unit = {},
     onOpenPlayer: () -> Unit = {},
+    onOpenPlatformLogin: (MusicPlatform) -> Unit = {},
+    isMiniPlayerLiked: Boolean = false,
+    onMiniPlayerLikeClick: () -> Unit = {},
     onLoginScreenVisibilityChanged: (Boolean) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -111,16 +99,6 @@ fun HomeScreen(
     val qqAccount = platformAccounts[MusicPlatform.QQ]
     val capabilities = PlatformCapabilities.of(browsePlatform)
     val isExternalPlatform = browsePlatform.usesPlatformRepository
-    val platformMusicViewModel: PlatformMusicViewModel? = if (isExternalPlatform) {
-        koinViewModel(key = "home_music_${browsePlatform.name}", qualifier = named(browsePlatform.name))
-    } else {
-        null
-    }
-    val platformFollowNewViewModel: PlatformFollowNewViewModel? = if (isExternalPlatform && capabilities.supportsFollowNewWorks) {
-        koinViewModel(key = "home_follow_new_${browsePlatform.name}", qualifier = named(browsePlatform.name))
-    } else {
-        null
-    }
     val playContext by viewModel.playerManager.playContext.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.playerManager.nowPlaying.collectAsStateWithLifecycle()
     val isPlaying by viewModel.playerManager.isPlaying.collectAsStateWithLifecycle()
@@ -159,10 +137,6 @@ fun HomeScreen(
     val hotTopCoverUrl by viewModel.hotlistTopCoverUrl.collectAsStateWithLifecycle()
     val radarPlaylist by viewModel.radarPlaylist.collectAsStateWithLifecycle()
     val musicUiState by musicViewModel.uiState.collectAsStateWithLifecycle()
-    val platformMusicUiState = platformMusicViewModel?.uiState?.collectAsStateWithLifecycle()?.value ?: PlatformMusicUiState.Loading
-    val platformFollowNewUiState = platformFollowNewViewModel?.uiState?.collectAsStateWithLifecycle()?.value ?: PlatformFollowNewUiState.Loading
-    val platformFollowNewStatus = platformFollowNewViewModel?.status?.collectAsStateWithLifecycle()?.value ?: PlatformFollowNewStatus()
-    val platformFollowNewImportState = platformFollowNewViewModel?.importState?.collectAsStateWithLifecycle()?.value ?: PlaylistImportState()
     val podcastState by podcastViewModel.state.collectAsStateWithLifecycle()
     val newWorksUiState by newWorksViewModel.uiState.collectAsStateWithLifecycle()
     val newWorksCollectState by newWorksViewModel.collectState.collectAsStateWithLifecycle()
@@ -198,22 +172,14 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(platformFollowNewViewModel) {
-        platformFollowNewViewModel?.toastEvent?.collect { message ->
-            ToastManager.showToast(message)
-        }
-    }
-
     // 本地模式只有单页；其他平台按能力裁剪播客与关注新作品入口
     val singleFeed = browsePlatform == MusicPlatform.LOCAL
     val isNetease = browsePlatform == MusicPlatform.NETEASE
 
-    LaunchedEffect(browsePlatform, capabilities.supportsPodcast, capabilities.supportsFollowNewWorks) {
+    LaunchedEffect(browsePlatform, capabilities.supportsFollowNewWorks) {
         if (singleFeed && (selectedTab != TAB_ALL || showNewWorksFeed)) {
             onTabSelected(TAB_ALL)
             onShowNewWorksFeedChanged(false)
-        } else if (!capabilities.supportsPodcast && selectedTab == TAB_PODCAST) {
-            onTabSelected(TAB_ALL)
         }
         if (isExternalPlatform && !capabilities.supportsFollowNewWorks && showNewWorksFeed) {
             onShowNewWorksFeedChanged(false)
@@ -221,24 +187,18 @@ fun HomeScreen(
     }
 
     // 各 tab 的数据都等真正切过去才拉，避免拖慢「全部」的首屏
-    LaunchedEffect(selectedTab, browsePlatform, platformMusicViewModel) {
-        when {
-            browsePlatform == MusicPlatform.NETEASE -> when (selectedTab) {
+    LaunchedEffect(selectedTab, browsePlatform) {
+        if (browsePlatform == MusicPlatform.NETEASE) {
+            when (selectedTab) {
                 TAB_MUSIC -> musicViewModel.loadIfNeeded()
                 TAB_PODCAST -> podcastViewModel.loadIfNeeded()
             }
-            isExternalPlatform && selectedTab == TAB_MUSIC -> {
-                platformMusicViewModel?.loadIfNeeded()
-            }
-            else -> Unit
         }
     }
 
-    LaunchedEffect(showNewWorksFeed, selectedTab, browsePlatform, platformFollowNewViewModel) {
-        when {
-            isNetease && showNewWorksFeed -> newWorksViewModel.loadIfNeeded()
-            isExternalPlatform && capabilities.supportsFollowNewWorks && selectedTab == TAB_MUSIC && showNewWorksFeed ->
-                platformFollowNewViewModel?.loadIfNeeded()
+    LaunchedEffect(showNewWorksFeed, browsePlatform) {
+        if (isNetease && showNewWorksFeed) {
+            newWorksViewModel.loadIfNeeded()
         }
     }
 
@@ -270,50 +230,26 @@ fun HomeScreen(
 
             Box(modifier = Modifier.weight(1f)) {
                 when {
-                    isExternalPlatform && selectedTab == TAB_MUSIC -> {
-                        val effectiveShowNewWorks = capabilities.supportsFollowNewWorks && showNewWorksFeed
-                        val fadeSpec = uiTween<Float>(200)
-                        val slideSpec = uiTween<androidx.compose.ui.unit.IntOffset>(220)
-                        AnimatedContent(
-                            targetState = effectiveShowNewWorks,
-                            transitionSpec = {
-                                val enterOffset = { fullWidth: Int -> if (targetState) 24 else -24 }
-                                val exitOffset = { fullWidth: Int -> if (targetState) -24 else 24 }
-                                (fadeIn(fadeSpec) + slideInHorizontally(slideSpec, enterOffset))
-                                    .togetherWith(fadeOut(fadeSpec) + slideOutHorizontally(slideSpec, exitOffset))
-                            },
-                            label = "platform_music_subtab"
-                        ) { showFollowNew ->
-                            if (showFollowNew && platformFollowNewViewModel != null) {
-                                PlatformFollowNewContent(
-                                    platform = browsePlatform,
-                                    uiState = platformFollowNewUiState,
-                                    status = platformFollowNewStatus,
-                                    importState = platformFollowNewImportState,
-                                    onRetry = platformFollowNewViewModel::load,
-                                    onLoadMore = platformFollowNewViewModel::loadMore,
-                                    onAlbumClick = { album ->
-                                        onPlaylistEntityClick(album.id.canonical, true)
-                                    },
-                                    onTogglePlay = platformFollowNewViewModel::togglePlayAlbum,
-                                    onAddToPlayNext = platformFollowNewViewModel::addToPlayNext,
-                                    onPrepareImportTargets = platformFollowNewViewModel::prepareImportTargets,
-                                    onAddToPlaylist = platformFollowNewViewModel::addToPlaylist,
-                                    onCreatePlaylistAndAdd = platformFollowNewViewModel::createPlaylistAndAdd
-                                )
-                            } else if (platformMusicViewModel != null) {
-                                PlatformMusicContent(
-                                    platform = browsePlatform,
-                                    uiState = platformMusicUiState,
-                                    onSelectCategory = platformMusicViewModel::selectCategory,
-                                    onSubCategoryClick = { id, name, parentId, parentName, colorIndex ->
-                                        onPlatformCategoryClick(browsePlatform, id, name, parentId, parentName, colorIndex)
-                                    },
-                                    onRetryCategories = platformMusicViewModel::loadCategories
-                                )
-                            }
-                        }
-                    }
+                    isExternalPlatform -> PlatformHomeContent(
+                        browsePlatform = browsePlatform,
+                        selectedTab = selectedTab,
+                        showNewWorksFeed = showNewWorksFeed,
+                        onShowNewWorksFeedChanged = onShowNewWorksFeedChanged,
+                        viewModel = viewModel,
+                        uiState = uiState,
+                        sections = sections,
+                        isRefreshing = isRefreshing,
+                        isLoggedIn = platformAccounts[browsePlatform] != null,
+                        isMiniPlayerLiked = isMiniPlayerLiked,
+                        onMiniPlayerLikeClick = onMiniPlayerLikeClick,
+                        onPlaylistEntityClick = onPlaylistEntityClick,
+                        onArtistEntityClick = onArtistEntityClick,
+                        onOpenScene = onOpenScene,
+                        onDailyRecommendClick = onDailyRecommendClick,
+                        onCloudClick = onCloudClick,
+                        onOpenPlatformLogin = onOpenPlatformLogin,
+                        onPlatformCategoryClick = onPlatformCategoryClick
+                    )
 
                     isNetease && selectedTab == TAB_MUSIC && showNewWorksFeed -> NewWorksFeedContent(
                         uiState = newWorksUiState,

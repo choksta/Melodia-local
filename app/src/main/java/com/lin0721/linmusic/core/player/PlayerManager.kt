@@ -111,6 +111,8 @@ private const val PERIODIC_STATE_SAVE_INTERVAL_MS = 3000L
 
 // 预取结果的保鲜期：播放链接带时效，超过这个时间就重取一次，避免拿到过期地址
 private const val PREFETCH_REFRESH_INTERVAL_MS = 10 * 60 * 1000L
+// 高潮片段结尾的检查间隔
+private const val CLIMAX_END_POLL_MS = 120L
 
 // 预取到的下一首播放链接，按 songId 校验有效性
 private data class PrefetchedUrl(
@@ -266,6 +268,9 @@ class PlayerManager(
         userPreferences = userPreferences,
         discoverRepository = platformDiscoverRouter
     )
+    private val platformRadio = PlatformRadioController(
+        scope, platformDiscoverRouter, settingsPreferences, playbackQueue, stateStore
+    )
     private val networkGuard = PlaybackNetworkGuard(
         context = context,
         scope = scope,
@@ -378,6 +383,9 @@ class PlayerManager(
     private var pendingAutoFadeMs: Long = 0L
     private var autoCrossfadeScheduledSongId: Long = -1L
     private var autoCrossfadeJob: Job? = null
+    private val climaxTracker = ClimaxSegmentTracker()
+    private var climaxEndWatcherJob: Job? = null
+    private var pendingClimaxSnapshot: ClimaxSegmentTracker.State? = null
     private val pcmDecoder = PcmWindowDecoder(context)
     private val edgeAnalyzer = TrackEdgeAnalyzer(pcmDecoder)
 
@@ -555,6 +563,7 @@ class PlayerManager(
             try {
                 val qs = stateStore.loadQueueState()
                 playbackQueue.restore(qs.queue, qs.currentIndex, qs.playContext, qs.playSource)
+                personalFm.onQueueRestored()
             } finally {
                 queueRestored.complete(Unit)
             }
@@ -616,12 +625,24 @@ class PlayerManager(
             isPlaying = isPlaying,
             onTick = { positionMs ->
                 val dur = progress.duration.value
+                val currentItem = playbackQueue.currentItem()
                 val songId = _currentTrack.value?.mediaId?.toLongOrNull() ?: -1L
-                val isPlatformCurrent = playbackQueue.currentItem()?.effectivePlatform?.usesPlatformRepository == true
+                val isPlatformCurrent = currentItem?.effectivePlatform?.usesPlatformRepository == true
                 if (dur > 0L && (songId != -1L || isPlatformCurrent)) {
-                    val remainingMs = dur - positionMs
+                    // 取地址期间播放器里还是上一首，进度条时长也可能是旧值，以播放器实际装载的为准
+                    val trackKey = currentItem
+                        ?.takeIf { controllerHolder.currentMediaId == it.songId.toString() }
+                        ?.effectiveTrackId?.canonical
+                    if (!climaxTracker.checkDuration(trackKey, controllerHolder.duration)) {
+                        stopClimaxSchedule()
+                        controllerHolder.seekTo(0L)
+                        progress.setPosition(0L)
+                    }
+                    val climax = climaxTracker.segmentFor(trackKey)
+                    val (remainingMs, playedMs) = ClimaxSegmentPolicy.fmProgressFor(climax, positionMs, dur)
                     if (songId > 0L) roaming.onProgressTick(songId, remainingMs)
-                    personalFm.onProgressTick(songId, remainingMs)
+                    personalFm.onProgressTick(songId, remainingMs, playedMs)
+                    platformRadio.onProgressTick(songId, remainingMs)
                     maybePrefetchNextTrackUrl(remainingMs)
                     maybeScheduleAutoCrossfade(songId, remainingMs, dur)
                     maybeMeasureCurrentLoudness(songId)
@@ -818,6 +839,9 @@ class PlayerManager(
         if (playContext != PlaybackController.CONTEXT_PERSONAL_FM) {
             personalFm.cancel()
         }
+        if (PlatformRadioController.parse(playContext) == null) {
+            platformRadio.cancel()
+        }
 
         when (playContext) {
             SimilarRoamingController.CONTEXT_ROAMING -> roaming.prepare()
@@ -914,13 +938,16 @@ class PlayerManager(
             return
         }
 
-        fetchUrlAndPlay(currentIndex, podcastStartPositionFor(currentIndex, startPositionMs, playContext))
+        fetchUrlAndPlay(currentIndex, startPositionFor(currentIndex, startPositionMs, playContext))
     }
 
     // 单曲播放（向后兼容，创建 1 项队列）
     override fun playAudio(songId: Long, url: String, title: String, artist: String, coverUrl: String, startPosition: Long, playContext: String?) {
         if (playContext != PlaybackController.CONTEXT_PERSONAL_FM) {
             personalFm.cancel()
+        }
+        if (PlatformRadioController.parse(playContext) == null) {
+            platformRadio.cancel()
         }
         val item = QueueItem(songId, title, artist, coverUrl)
         playbackQueue.replaceWithSingle(item)
@@ -1010,8 +1037,8 @@ class PlayerManager(
         flushCurrentPodcastProgress(markFinished = false)
         consecutiveErrors = 0
         val nextIndex = playbackQueue.nextIndex()
-        // 命中预取就跳过取链，同时带上播客续播位置（本地定制 + 上游）
-        fetchUrlAndPlayReusingPrefetch(nextIndex, podcastStartPositionFor(nextIndex))
+        // 命中预取就跳过取链，同时按上游规则带上播客续播 / 高潮起播位置（本地定制 + 上游）
+        fetchUrlAndPlayReusingPrefetch(nextIndex, startPositionFor(nextIndex))
     }
 
     override fun playPrevious() {
@@ -1026,7 +1053,7 @@ class PlayerManager(
         flushCurrentPodcastProgress(markFinished = false)
         consecutiveErrors = 0
         val prevIndex = playbackQueue.previousIndex()
-        fetchUrlAndPlay(prevIndex, podcastStartPositionFor(prevIndex))
+        fetchUrlAndPlay(prevIndex, startPositionFor(prevIndex))
     }
 
     // 滑动切歌专用
@@ -1035,7 +1062,7 @@ class PlayerManager(
         flushCurrentPodcastProgress(markFinished = false)
         consecutiveErrors = 0
         val prevIndex = playbackQueue.previousIndex()
-        fetchUrlAndPlay(prevIndex, podcastStartPositionFor(prevIndex))
+        fetchUrlAndPlay(prevIndex, startPositionFor(prevIndex))
     }
 
     override fun playAtIndex(index: Int) {
@@ -1072,7 +1099,7 @@ class PlayerManager(
         }
         flushCurrentPodcastProgress(markFinished = false)
         // 命中预取就跳过取链（本地定制）
-        fetchUrlAndPlayReusingPrefetch(index, podcastStartPositionFor(index))
+        fetchUrlAndPlayReusingPrefetch(index, startPositionFor(index))
     }
 
     // 重复点击当前曲目：播放或缓冲中暂停，已暂停则继续
@@ -1090,7 +1117,7 @@ class PlayerManager(
         if (removedSongId != null && playbackQueue.items.value.none { it.songId == removedSongId }) {
             encryptedStreamRegistry.releaseBySongId(removedSongId)
         }
-        if (replayIndex >= 0) fetchUrlAndPlay(replayIndex, podcastStartPositionFor(replayIndex))
+        if (replayIndex >= 0) fetchUrlAndPlay(replayIndex, startPositionFor(replayIndex))
         saveQueueState()
     }
 
@@ -1193,6 +1220,7 @@ class PlayerManager(
         if (index >= 0) {
             playbackQueue.setCurrentIndex(index)
             saveQueueState()
+            restoreClimaxSegment(index)
         }
         progress.setPosition(controllerHolder.currentPosition)
         progress.updateDurationFromController()
@@ -1211,6 +1239,7 @@ class PlayerManager(
     }
 
     override fun seekTo(positionMs: Long) {
+        if (climaxTracker.cancel()) stopClimaxSchedule()
         val target = positionMs.coerceAtLeast(0L)
         lyricRenderClock.reset(target, SystemClock.elapsedRealtime(), _isPlaying.value, awaitSeek = true)
         val dlna = activeDlnaSession()
@@ -1255,7 +1284,7 @@ class PlayerManager(
             _playWhenReady.value = true
             val indexToPlay = playbackQueue.currentIndex.value.coerceAtLeast(0)
             val startPos = progress.currentPosition.value.takeIf { it > 0L }
-                ?: podcastStartPositionFor(indexToPlay)
+                ?: startPositionFor(indexToPlay)
             fetchUrlAndPlay(indexToPlay, startPos)
             return
         }
@@ -1367,6 +1396,10 @@ class PlayerManager(
         autoCrossfadeJob?.cancel()
         roaming.cancel()
         personalFm.cancel()
+        platformRadio.cancel()
+        stopClimaxEndWatcher()
+        climaxTracker.onLoading()
+        pendingClimaxSnapshot = null
         networkGuard.cancelRecoveryWait()
         MelodiaPlaybackService.stopPendingForeground(context)
 
@@ -1475,6 +1508,8 @@ class PlayerManager(
         prefetchedSource: PlaybackSourceInfo? = null,
         playWhenReady: Boolean = true,
         autoTransition: Boolean = false,
+        // 旧歌还没放完就切走时，取到新地址前先让它停下
+        pauseOutgoing: Boolean = !autoTransition,
         fadeInMs: Long = 0L,
         maxQualityCap: UnifiedAudioQuality? = null
     ) {
@@ -1483,6 +1518,10 @@ class PlayerManager(
 
         activePlayJob?.cancel()
         pendingSkipFromIndex = null
+        stopClimaxEndWatcher()
+        // 连续切歌或断网重试时，播放器里仍是最初那首
+        climaxTracker.snapshot().takeIf { it.segment != null }?.let { pendingClimaxSnapshot = it }
+        climaxTracker.onLoading()
         roaming.cancel()
         networkGuard.cancelRecoveryWait()
         awaitingNetwork = networkRetryAttempt > 0
@@ -1585,6 +1624,7 @@ class PlayerManager(
             progress.resetTo(startPosition, preserveDuration = startPosition > 0L)
             if (playWhenReady) showPendingTrack(item)
             personalFm.prefetchOnPlay(item.songId)
+            platformRadio.prefetchOnPlay()
 
             // 平台曲目优先走官方播放路由（直链/响度/声明档位），失败或试听时回退换源插件
             if (platformPlaybackRouter != null && platformEnablement.routesToRepository(item.effectivePlatform)) {
@@ -1641,11 +1681,12 @@ class PlayerManager(
                         fadeInMs = fadeInMs,
                         isLocalOrDownloaded = false,
                         resolvedQuality = UnifiedAudioQuality.fromCode(prefetchedLevel, item.effectivePlatform),
-                        maxQualityCap = maxQualityCap
+                        maxQualityCap = maxQualityCap,
+                        allowClimax = prefetchedSource?.kind != PlaybackSourceKind.COMMUNITY
                     )
                     return@launch
                 }
-                if (playWhenReady && !autoTransition && _currentTrack.value?.mediaId?.toLongOrNull() != item.songId) {
+                if (playWhenReady && pauseOutgoing && _currentTrack.value?.mediaId?.toLongOrNull() != item.songId) {
                     pauseOutgoingWhilePending()
                 }
                 val qualityCode = preferredQualityCodeFor(item.effectivePlatform)
@@ -1694,7 +1735,8 @@ class PlayerManager(
                             fadeInMs = fadeInMs,
                             isLocalOrDownloaded = false,
                             resolvedQuality = null,
-                            maxQualityCap = maxQualityCap
+                            maxQualityCap = maxQualityCap,
+                            allowClimax = false
                         )
                     }
                     is OfficialRouteDecision.Failed -> {
@@ -1717,7 +1759,7 @@ class PlayerManager(
             // 外部平台歌曲轮到时才经换源插件解析，解析失败按播放失败跳下一首
             val external = item.external
             if (external != null) {
-                if (playWhenReady && !autoTransition && _currentTrack.value?.mediaId?.toLongOrNull() != item.songId) {
+                if (playWhenReady && pauseOutgoing && _currentTrack.value?.mediaId?.toLongOrNull() != item.songId) {
                     pauseOutgoingWhilePending()
                 }
                 val url = (if (maxQualityCap == null) prefetchedUrl else null) ?: externalResolver.resolve(external)
@@ -1795,7 +1837,7 @@ class PlayerManager(
             }
 
             // 弱网下取播放地址可能耗时很久，界面已切到新歌，旧歌不能继续出声
-            if (playWhenReady && !autoTransition && _currentTrack.value?.mediaId?.toLongOrNull() != item.songId) {
+            if (playWhenReady && pauseOutgoing && _currentTrack.value?.mediaId?.toLongOrNull() != item.songId) {
                 pauseOutgoingWhilePending()
             }
 
@@ -1886,19 +1928,32 @@ class PlayerManager(
         fadeInMs: Long,
         isLocalOrDownloaded: Boolean,
         resolvedQuality: UnifiedAudioQuality?,
-        maxQualityCap: UnifiedAudioQuality?
+        maxQualityCap: UnifiedAudioQuality?,
+        allowClimax: Boolean = true
     ) {
+        pendingClimaxSnapshot = null
         val dlnaSession = activeDlnaSession()
         if (dlnaSession == null) {
+            val atClimaxStart = startPosition > 0L && startPosition == climaxStartFor(item)
+            // 换源和试听与片段时间对不上，从头放
+            val localStart = if (atClimaxStart && !allowClimax) 0L else startPosition
+            if (localStart != startPosition) pendingStartPosition = localStart
             controllerHolder.playItem(
-                mediaItem.withPlaybackExtras(autoTransition, startPosition, fadeInMs),
+                mediaItem.withPlaybackExtras(autoTransition, localStart, fadeInMs, atClimaxStart = atClimaxStart && allowClimax),
                 playbackQueue.playMode.value,
-                startPosition,
+                localStart,
                 playWhenReady
             )
             // 本地定制：本机起播后顺手预取下一首链接，切歌手感从约 1.2s 降到 0.3s 量级。
             // 投屏到 DLNA 时不预取——那边播的是远端地址，本地取链没意义
             if (playWhenReady) prefetchNextTrackUrl()
+            climaxTracker.onLoaded(
+                item = item,
+                playContext = playbackQueue.playContext.value,
+                mode = personalFm.currentMode.value,
+                startMs = localStart,
+                allowed = allowClimax
+            )?.let { startClimaxEndWatcher(item, it) }
             return
         }
 
@@ -2056,7 +2111,7 @@ class PlayerManager(
             candidate = if (backward) (candidate - 1 + size) % size else playbackQueue.nextIndexFrom(candidate)
             val item = playbackQueue.itemAt(candidate) ?: return@repeat
             if (item.songId in playable) {
-                fetchUrlAndPlay(candidate, playWhenReady = playWhenReady, autoTransition = autoTransition)
+                fetchUrlAndPlay(candidate, climaxStartFor(item), playWhenReady = playWhenReady, autoTransition = autoTransition)
                 return
             }
         }
@@ -2091,6 +2146,7 @@ class PlayerManager(
         // resetTo() 已经把进度条乐观置零/清空时长，撤销后按播放器的真实位置纠正回来
         progress.setPosition(controllerHolder.currentPosition)
         progress.updateDurationFromController()
+        restoreClimaxSegment(fromIndex)
         return true
     }
 
@@ -2274,17 +2330,64 @@ class PlayerManager(
         }
     }
 
-    private fun podcastStartPositionFor(
+    private fun startPositionFor(
         index: Int,
         explicitStartPositionMs: Long = 0L,
         playContext: String? = playbackQueue.playContext.value
     ): Long {
         val item = playbackQueue.itemAt(index) ?: return 0L
-        return resolvePodcastResumePosition(item.songId, playContext, explicitStartPositionMs, podcastProgressMap)
+        val podcastResume = resolvePodcastResumePosition(item.songId, playContext, explicitStartPositionMs, podcastProgressMap)
+        return if (podcastResume > 0L) podcastResume else climaxStartFor(item, playContext)
+    }
+
+    // 只听高潮时的起播位置，其他情况和投屏时为 0
+    private fun climaxStartFor(item: QueueItem?, playContext: String? = playbackQueue.playContext.value): Long =
+        if (activeDlnaSession() != null) 0L
+        else ClimaxSegmentPolicy.startPositionFor(item, playContext, personalFm.currentMode.value)
+
+    private fun stopClimaxEndWatcher() {
+        climaxEndWatcherJob?.cancel()
+        climaxEndWatcherJob = null
+    }
+
+    // 改放整首后，按片段结尾排好的淡化一并作废
+    private fun stopClimaxSchedule() {
+        stopClimaxEndWatcher()
+        autoCrossfadeJob?.cancel()
+        autoCrossfadeScheduledSongId = -1L
+    }
+
+    // 放弃还没装载的新歌、旧歌继续放时，恢复旧歌的片段
+    private fun restoreClimaxSegment(index: Int) {
+        val snapshot = pendingClimaxSnapshot ?: return
+        pendingClimaxSnapshot = null
+        climaxTracker.restore(snapshot)
+        val item = playbackQueue.itemAt(index) ?: return
+        climaxTracker.segmentFor(item.effectiveTrackId.canonical)?.let { startClimaxEndWatcher(item, it) }
+    }
+
+    private fun startClimaxEndWatcher(item: QueueItem, segment: ClimaxSegment) {
+        stopClimaxEndWatcher()
+        val trackKey = item.effectiveTrackId.canonical
+        val mediaId = item.songId.toString()
+        climaxEndWatcherJob = scope.launch {
+            while (climaxTracker.segmentFor(trackKey) == segment) {
+                if (!_isPlaying.value) {
+                    _isPlaying.first { it }
+                    continue
+                }
+                val remainingMs = segment.endMs - controllerHolder.currentPosition
+                if (remainingMs <= 0L && controllerHolder.currentMediaId == mediaId) {
+                    playNextOnEnded(pauseOutgoing = true)
+                    return@launch
+                }
+                delay(remainingMs.coerceIn(1L, CLIMAX_END_POLL_MS))
+            }
+        }
     }
 
     // 歌曲自然播完时自动切下一首，优先使用预取缓存实现无缝衔接
-    private fun playNextOnEnded() {
+    private fun playNextOnEnded(pauseOutgoing: Boolean = false) {
         if (playbackQueue.isEmpty) return
         flushCurrentPodcastProgress(markFinished = true)
         consecutiveErrors = 0
@@ -2294,11 +2397,12 @@ class PlayerManager(
         prefetchedNextUrl = null
         fetchUrlAndPlay(
             nextIndex,
-            startPosition = podcastStartPositionFor(nextIndex),
+            startPosition = startPositionFor(nextIndex),
             prefetchedUrl = cached?.url,
             prefetchedLevel = cached?.level,
             prefetchedSource = cached?.source,
-            autoTransition = true
+            autoTransition = true,
+            pauseOutgoing = pauseOutgoing
         )
     }
 
@@ -2311,16 +2415,17 @@ class PlayerManager(
         autoCrossfadeScheduledSongId = songId
         autoCrossfadeJob?.cancel()
         autoCrossfadeJob = scope.launch {
-            val analyze = smartCrossfadeEnabled && isWifiConnected()
+            val climax = climaxTracker.segmentFor(playbackQueue.currentItem()?.effectiveTrackId?.canonical)
+            val analyze = climax == null && smartCrossfadeEnabled && isWifiConnected()
             val sourceUri = requestedSource?.takeIf { it.first == songId }?.second
             // 尾部与下一首开头并行分析
             val endDeferred = async {
                 if (analyze && sourceUri != null) edgeAnalyzer.effectiveEndMs(songId.toString(), sourceUri, durationMs) else null
             }
             val startDeferred = async { if (analyze) analyzeNextTrackStart() else null }
-            val effectiveEndMs = endDeferred.await()?.coerceAtMost(durationMs) ?: durationMs
+            val effectiveEndMs = climax?.endMs ?: endDeferred.await()?.coerceAtMost(durationMs) ?: durationMs
             val nextStart = startDeferred.await()
-            val fadeMs = CrossfadePolicy.autoFadeMs(crossfadeDurationMs, effectiveEndMs)
+            val fadeMs = CrossfadePolicy.autoFadeMs(crossfadeDurationMs, climax?.lengthMs ?: effectiveEndMs)
             if (fadeMs <= 0L) return@launch
             val triggerMs = CrossfadePolicy.triggerPositionMs(effectiveEndMs, fadeMs)
             AppLogger.i(TAG, "自动交叉淡化已排期 songId=$songId end=$effectiveEndMs/$durationMs fadeMs=$fadeMs nextStart=$nextStart")
@@ -2378,7 +2483,8 @@ class PlayerManager(
     private suspend fun MediaItem.withPlaybackExtras(
         autoTransition: Boolean,
         startPosition: Long,
-        fadeInMs: Long = 0L
+        fadeInMs: Long = 0L,
+        atClimaxStart: Boolean = false
     ): MediaItem {
         val songId = mediaId.toLongOrNull()
         val uri = localConfiguration?.uri?.toString()
@@ -2387,7 +2493,8 @@ class PlayerManager(
             autoTransition = autoTransition,
             enabled = crossfadeEnabled,
             isPlaying = _isPlaying.value,
-            startPositionMs = startPosition,
+            // 高潮起点不是断点续播，照常淡化
+            startPositionMs = if (atClimaxStart) 0L else startPosition,
             autoFadeMs = pendingAutoFadeMs
         )
         val startupFadeInMs = if (!autoTransition && fadeMs <= 0L) fadeInMs.coerceAtLeast(0L) else 0L
@@ -2637,6 +2744,8 @@ class PlayerManager(
         bufferingStallJob?.cancel()
         roaming.cancel()
         personalFm.cancel()
+        platformRadio.cancel()
+        stopClimaxEndWatcher()
     }
 
     // 当前曲目开始上报时的来源与队列项，切歌后补报时长要沿用它而不是新队列的来源
@@ -2742,7 +2851,8 @@ class PlayerManager(
             return
         }
         skipMessage?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
-        fetchUrlAndPlay(playbackQueue.nextIndexFrom(failedIndex))
+        val nextIndex = playbackQueue.nextIndexFrom(failedIndex)
+        fetchUrlAndPlay(nextIndex, climaxStartFor(playbackQueue.itemAt(nextIndex)))
     }
 
     // 重新加载当前歌曲（用于切换音质时立即生效）
@@ -2849,7 +2959,7 @@ class PlayerManager(
         val playedSeconds = currentTrackPlayedMs() / 1000L
         personalFm.trashCurrent(playedSeconds) { nextIndex ->
             consecutiveErrors = 0
-            fetchUrlAndPlay(nextIndex)
+            fetchUrlAndPlay(nextIndex, climaxStartFor(playbackQueue.itemAt(nextIndex)))
         }
     }
 
@@ -2898,6 +3008,13 @@ class PlayerManager(
             reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT ||
             reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
             lyricRenderClock.reset(newPosition.positionMs, SystemClock.elapsedRealtime(), _isPlaying.value)
+        }
+        // 通知栏、锁屏直接拖动播放器，不经过 seekTo
+        if (reason == Player.DISCONTINUITY_REASON_SEEK &&
+            newPosition.mediaItem?.mediaId == playbackQueue.currentItem()?.songId?.toString() &&
+            climaxTracker.cancel()
+        ) {
+            stopClimaxSchedule()
         }
     }
 
@@ -3029,7 +3146,8 @@ class PlayerManager(
             fadeInMs = fadeInMs,
             isLocalOrDownloaded = false,
             resolvedQuality = resolvedQuality,
-            maxQualityCap = maxQualityCap
+            maxQualityCap = maxQualityCap,
+            allowClimax = !isTrialFallback
         )
     }
 
@@ -3188,7 +3306,10 @@ class PlayerManager(
         if (streamErrorRecoverySongId == item.songId) return false
         streamErrorRecoverySongId = item.songId
 
-        val position = controllerHolder.currentPositionOrNull ?: progress.currentPosition.value
+        // 高潮起点落在实际音频之外（多为只给试听片段），改从头放
+        val outOfRange = error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE
+        if (outOfRange && climaxTracker.cancel()) stopClimaxSchedule()
+        val position = if (outOfRange) 0L else controllerHolder.currentPositionOrNull ?: progress.currentPosition.value
         AppLogger.i(TAG, "播放链接疑似失效，换新链接原地续播 songId=${item.songId} positionMs=$position")
         fetchUrlAndPlay(index, position, playWhenReady = _playWhenReady.value)
         return true

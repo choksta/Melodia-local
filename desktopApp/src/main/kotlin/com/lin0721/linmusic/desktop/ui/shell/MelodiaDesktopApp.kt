@@ -116,6 +116,7 @@ import com.lin0721.linmusic.desktop.ui.track.CollectPromptHost
 import com.lin0721.linmusic.desktop.ui.track.LocalAlwaysShowLikedBadge
 import com.lin0721.linmusic.desktop.ui.track.LocalCurrentAccountPlatform
 import com.lin0721.linmusic.desktop.ui.track.LocalDesktopPreferences
+import com.lin0721.linmusic.desktop.ui.track.LocalShowSongTranslation
 import com.lin0721.linmusic.desktop.ui.track.LocalShowSongVipBadge
 import com.lin0721.linmusic.desktop.ui.update.UpdateDialog
 import com.lin0721.linmusic.desktop.ui.update.openInBrowser
@@ -186,6 +187,9 @@ fun WindowScope.MelodiaDesktopApp(
         }
     }
     val browsePlatform by deps.homeViewModel.browsePlatform.collectAsState()
+    LaunchedEffect(browsePlatform) {
+        state.syncHomePlatform(browsePlatform)
+    }
     val defaultPlaylistPrivate by deps.settingsPreferences.defaultPlaylistPrivate.collectAsState(initial = false)
     val hasNowPlaying by remember(controller) {
         controller.nowPlaying.map { it != null }.distinctUntilChanged()
@@ -338,6 +342,7 @@ fun WindowScope.MelodiaDesktopApp(
     val pluginLayouts by deps.plugins.layouts.collectAsState()
     val alwaysShowLikedBadge by deps.settingsPreferences.alwaysShowLikedBadge.collectAsState(initial = true)
     val showSongVipBadge by deps.settingsPreferences.showSongVipBadge.collectAsState(initial = true)
+    val showSongTranslation by deps.settingsPreferences.showSongTranslation.collectAsState(initial = true)
     val pluginCards = remember(deps) { PluginCardContext(deps.playerCards, deps.pluginPages, DesktopPluginPageUi) }
     val currentAccountPlatform by deps.userPreferences.currentPlatform.collectAsState(MusicPlatform.NETEASE)
     val windowDragArea = remember(this) { windowDragAreaOf(this) }
@@ -355,6 +360,7 @@ fun WindowScope.MelodiaDesktopApp(
         LocalCoverColorMemory provides deps.coverColorMemory,
         LocalAlwaysShowLikedBadge provides alwaysShowLikedBadge,
         LocalShowSongVipBadge provides showSongVipBadge,
+        LocalShowSongTranslation provides showSongTranslation,
         LocalDesktopPreferences provides deps.desktopPreferences
     ) {
         val scope = rememberCoroutineScope()

@@ -6,6 +6,7 @@ import com.lin0721.linmusic.core.model.PlaylistCreator
 import com.lin0721.linmusic.core.model.PlaylistDetail
 import com.lin0721.linmusic.core.model.SongPrivilege
 import com.lin0721.linmusic.core.model.Track
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import retrofit2.http.Body
 import retrofit2.http.POST
@@ -25,6 +26,12 @@ interface PlaylistApi {
         @Path("id") id: Long,
         @Body body: EmptyBody = EmptyBody()
     ): AlbumDetailResponse
+
+    // 网易云 EAPI 专辑 v3 详情接口，仅用于读取古典专辑作品集分组 showreels，无需登录
+    @POST("/eapi/album/v3/detail")
+    suspend fun getAlbumDetailV3(
+        @Body body: AlbumDetailV3Request
+    ): AlbumDetailV3Response
 
     // ================== 歌单歌曲操作 (添加/删除) ==================
     @POST("/eapi/playlist/manipulate/tracks")
@@ -156,7 +163,38 @@ data class AlbumInfo(
     val picUrl: String = "",
     val description: String? = null,
     // 专辑署名歌手（可能多位），比取首曲 ar 更准确
-    val artists: List<Artist> = emptyList()
+    val artists: List<Artist> = emptyList(),
+    val publishTime: Long = 0
+)
+
+// ======================= 专辑 v3 详情 DTO =======================
+
+@Serializable
+data class AlbumDetailV3Request(
+    val id: Long,
+    @SerialName("cache_key") val cacheKey: String
+)
+
+@Serializable
+data class AlbumDetailV3Response(
+    val code: Int = 0,
+    val showreels: List<ShowreelDto>? = null
+) {
+    val isSuccess: Boolean get() = code == 200
+}
+
+@Serializable
+data class ShowreelDto(
+    val showreelName: String? = null,
+    val composerName: String? = null,
+    val otherArtists: List<String>? = null,
+    val songList: List<ShowreelSongDto>? = null
+)
+
+@Serializable
+data class ShowreelSongDto(
+    val songId: String? = null,
+    val songName: String? = null
 )
 
 // ======================= 歌单管理 DTO =======================

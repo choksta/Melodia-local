@@ -313,7 +313,7 @@ object ZhCnStrings : MelodiaStrings {
         override val colorBrightness = "明度"
         override val invalidHexHint = "请输入 #RRGGBB 格式的颜色"
         override val lowContrastHint = "该颜色与背景对比度较低，按钮和图标可能不易看清"
-        override val accentNeteaseRed = "网易红"
+        override val accentFollowPlatform = "跟随平台"
         override val accentCoral = "珊瑚橙"
         override val accentAmber = "琥珀"
         override val accentGreen = "翠绿"
@@ -405,6 +405,13 @@ object ZhCnStrings : MelodiaStrings {
         override val playerModeAutoSubtitle = "自动：竖屏全屏式，横屏侧边小窗式"
         override val playerModeFullscreenSubtitle = "全屏式：点击展开，返回直接收起"
         override val playerModePickerTitle = "选择播放页模式"
+        override val playerStyleTitle = "播放页样式"
+        override val playerStyleLandscapeLabel = "横屏"
+        override val playerStylePortraitLabel = "竖屏"
+        override val playerStyleCover = "整幅封面"
+        override val playerStyleSleeve = "唱片封套"
+        override val playerStyleLyrics = "歌词主场"
+        override val playerStyleFade = "封面渐隐"
         override val sidePositionRight = "右侧"
         override val sidePositionLeft = "左侧"
         override val sidePositionPickerTitle = "选择侧边播放页位置"
@@ -427,6 +434,12 @@ object ZhCnStrings : MelodiaStrings {
         override val playlistTagsSubtitle = "在搜索页显示精品歌单分类"
         override val searchSuggestionTitle = "搜索联想"
         override val searchSuggestionSubtitle = "输入时显示联想词与匹配的歌手、专辑，不影响搜索历史"
+        override val blocklistTitle = "黑名单"
+        override val blocklistHint = "不显示这些人的评论，点击可解除屏蔽"
+        override val blocklistEmpty = "黑名单为空，可在评论菜单中屏蔽"
+        override val blocklistRemoveDesc = "解除屏蔽"
+        override val blocklistManage = "管理"
+        override fun blocklistSubtitle(count: Int) = if (count > 0) "已屏蔽 $count 人的评论" else "在评论菜单中屏蔽的人会显示在这里"
 
         override val systemLockscreenTitle = "启用系统锁屏显示"
         override val systemLockscreenSubtitle = "在锁屏界面展示播放控制器与歌词面板"
@@ -476,6 +489,7 @@ object ZhCnStrings : MelodiaStrings {
             SettingsSearchEntryText("quality_show_playback_source", "QUALITY_SOURCES", 1, "显示播放来源", "来源 播放页 平台 网易云 酷狗 qq"),
             SettingsSearchEntryText("quality_show_max", "QUALITY_SOURCES", 1, "显示歌曲最高音质", "徽标 列表 无损 Hi-Res 母带"),
             SettingsSearchEntryText("quality_show_vip_badge", "QUALITY_SOURCES", 1, "显示 VIP 标识", "vip 会员 图标 徽标 标识 badge"),
+            SettingsSearchEntryText("quality_show_song_translation", "QUALITY_SOURCES", 1, "显示歌名翻译", "翻译 译名 外文 歌名"),
             SettingsSearchEntryText("source_search_aggregation", "QUALITY_SOURCES", 2, "多平台聚合搜索", "酷狗 酷我 QQ 音乐"),
             SettingsSearchEntryText("source_fallback", "QUALITY_SOURCES", 2, "无版权/VIP 自动换源", "试听 灰色 解灰 换源"),
             SettingsSearchEntryText("source_community_priority", "QUALITY_SOURCES", 2, "社区源优先", "LX unm"),
@@ -537,6 +551,7 @@ object ZhCnStrings : MelodiaStrings {
             SettingsSearchEntryText("appearance_bottom_bar_gradient", "APPEARANCE", 1, "底栏渐变透明", "底栏 底部导航栏 渐变 透明 模糊"),
             SettingsSearchEntryText("appearance_start_in_library", "APPEARANCE", 1, "启动默认打开音乐库", "冷启动 首页"),
             SettingsSearchEntryText("appearance_player_mode", "APPEARANCE", 2, "播放页模式", "全屏式 侧边小窗 平板 横屏"),
+            SettingsSearchEntryText("appearance_player_style", "APPEARANCE", 2, "播放页样式", "平板 横屏 竖屏 整幅封面 唱片封套 封面渐隐 歌词主场"),
             SettingsSearchEntryText("appearance_side_position", "APPEARANCE", 2, "侧边播放页位置", "左侧 右侧"),
             SettingsSearchEntryText("appearance_side_pinned", "APPEARANCE", 2, "侧边播放页钉住", "返回键"),
             SettingsSearchEntryText("appearance_home_recent_play", "APPEARANCE", 3, "首页最近播放", "主页 精简 隐藏"),
@@ -547,6 +562,7 @@ object ZhCnStrings : MelodiaStrings {
             SettingsSearchEntryText("appearance_hot_search", "APPEARANCE", 3, "热搜榜", "搜索 热搜 排行 精简"),
             SettingsSearchEntryText("appearance_playlist_tags", "APPEARANCE", 3, "歌单分类", "搜索 精品歌单 分类 标签 精简"),
             SettingsSearchEntryText("appearance_search_suggestion", "APPEARANCE", 3, "搜索联想", "搜索 建议 联想 补全 精简"),
+            SettingsSearchEntryText("appearance_blocklist", "APPEARANCE", 3, "黑名单", "评论 屏蔽 拉黑 解除"),
 
             SettingsSearchEntryText("system_lockscreen", "SYSTEM", 0, "启用系统锁屏显示", "锁屏 控制器"),
             SettingsSearchEntryText("system_car_mode", "SYSTEM", 1, "车载模式蓝牙自动启动", "蓝牙 车机 自动播放"),
@@ -600,6 +616,9 @@ object ZhCnStrings : MelodiaStrings {
 
         override fun playerModeSideSubtitle(positionLabel: String) =
             "侧边小窗式：播放页固定在${positionLabel}，与内容并排"
+
+        override fun playerStyleSummary(landscapeLabel: String, portraitLabel: String) =
+            "横屏：$landscapeLabel · 竖屏：$portraitLabel"
 
         override fun sidePlayerPositionTitle(positionLabel: String) = "侧边播放页位置：$positionLabel"
 

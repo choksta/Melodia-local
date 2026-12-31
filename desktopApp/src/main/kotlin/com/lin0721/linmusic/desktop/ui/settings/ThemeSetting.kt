@@ -46,6 +46,7 @@ import com.lin0721.linmusic.core.i18n.strings.SettingsStrings
 import com.lin0721.linmusic.core.preferences.ThemeMode
 import com.lin0721.linmusic.core.preferences.ThemeSettings
 import com.lin0721.linmusic.core.ui.theme.ColorPickerState
+import com.lin0721.linmusic.core.ui.theme.LocalAccentPlatform
 import com.lin0721.linmusic.core.ui.theme.MIN_ACCENT_CONTRAST
 import com.lin0721.linmusic.core.ui.theme.MelodiaPalette
 import com.lin0721.linmusic.core.ui.theme.MelodiaPalettes
@@ -85,7 +86,7 @@ private fun accentDisplayName(
     fallback: String,
     strings: SettingsStrings
 ): String = when (accentId) {
-    ThemeAccents.DEFAULT_ID -> strings.accentNeteaseRed
+    ThemeAccents.DEFAULT_ID -> strings.accentFollowPlatform
     "coral" -> strings.accentCoral
     "amber" -> strings.accentAmber
     "green" -> if (isDark) strings.accentGreen else strings.accentLightGreen
@@ -107,8 +108,9 @@ internal fun ThemeSetting(
 ) {
     val settingsStrings = S.settings
     var pickerFor by remember { mutableStateOf<Boolean?>(null) }
-    val darkAccent = ThemeAccents.resolve(settings.darkAccentId, settings.darkCustomHex, isDark = true)
-    val lightAccent = ThemeAccents.resolve(settings.lightAccentId, settings.lightCustomHex, isDark = false)
+    val platform = LocalAccentPlatform.current
+    val darkAccent = ThemeAccents.resolve(settings.darkAccentId, settings.darkCustomHex, isDark = true, platform = platform)
+    val lightAccent = ThemeAccents.resolve(settings.lightAccentId, settings.lightCustomHex, isDark = false, platform = platform)
     val switcher = rememberThemeSwitcher()
     val currentIsDark = DesktopColors.IsDark
     val systemDark by SystemDarkTheme.isDark.collectAsState()
@@ -141,7 +143,7 @@ internal fun ThemeSetting(
     }
     pickerFor?.let { isDark ->
         val initial = settings.customHex(isDark)?.let(::parseRgbHex)
-            ?: ThemeAccents.resolve(settings.accentId(isDark), null, isDark)
+            ?: ThemeAccents.resolve(settings.accentId(isDark), null, isDark, platform = platform)
         CustomAccentDialog(
             isDark = isDark,
             initial = initial,
@@ -216,7 +218,8 @@ private fun AccentRow(
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             ThemeAccents.presets(isDark).forEach { accent ->
                 DesktopTooltip(accentDisplayName(accent.id, isDark, accent.label, settingsStrings)) {
-                    AccentSwatch(accent.color, selected = selectedId == accent.id, onClick = { onSelect(accent.id) })
+                    val color = ThemeAccents.resolve(accent.id, null, isDark, platform = LocalAccentPlatform.current)
+                    AccentSwatch(color, selected = selectedId == accent.id, onClick = { onSelect(accent.id) })
                 }
             }
             val custom = customHex?.let(::parseRgbHex)

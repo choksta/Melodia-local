@@ -62,6 +62,7 @@ class SearchRepositoryPodcastTest {
         override suspend fun getHotSearchDetail(body: EmptyBody): HotSearchDetailResponse = error("unused")
         override suspend fun getHighQualityTags(body: EmptyBody): HighQualityTagsResponse = error("unused")
         override suspend fun getHighQualityPlaylists(body: HighQualityPlaylistRequest): HighQualityPlaylistResponse = error("unused")
+        override suspend fun getHotPlaylistsByCategory(body: com.lin0721.linmusic.feature.search.data.dto.HotPlaylistCategoryRequest): HighQualityPlaylistResponse = error("unused")
         override suspend fun getSearchSuggest(body: SearchSuggestRequest): SearchSuggestResponse = error("unused")
         override suspend fun getSearchSuggestWeb(body: SearchSuggestRequest): SearchSuggestWebResponse = error("unused")
         override suspend fun getSearchSuggestMobile(body: SearchSuggestMobileRequest): SearchSuggestMobileResponse = error("unused")

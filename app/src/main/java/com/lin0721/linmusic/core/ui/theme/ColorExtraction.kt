@@ -63,6 +63,8 @@ suspend fun extractBackdropPaletteFromUrl(context: Context, url: String): Player
             .build()
         val bitmap = context.imageLoader.execute(request).image?.toBitmap() ?: return FallbackBackdropPalette
         extractBackdropPalette(bitmap)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         AppLogger.d(TAG, "取色请求失败，使用默认深灰色板", e)
         FallbackBackdropPalette
@@ -297,7 +299,9 @@ object PaletteMemoryCache {
 
     fun get(mediaId: String): PlayerBackdropPalette? = cache.get(mediaId)
 
+    // 兜底色不入缓存，下次播放重新取色
     fun put(mediaId: String, palette: PlayerBackdropPalette) {
+        if (palette == FallbackBackdropPalette) return
         cache.put(mediaId, palette)
     }
 }

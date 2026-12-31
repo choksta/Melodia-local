@@ -214,7 +214,10 @@ jobs:
       # 仅在合入 main 或手动触发时验证 R8 规则与正式构建，避免拖慢 PR 反馈
       - name: Release 构建（含 R8）
         if: needs.detect.outputs.run_release == 'true'
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: |
+          # 后一次打包会清空输出目录，arm64 放最后供下方上传
+          ./gradlew :app:assembleRelease -PreleaseAbi=armeabi-v7a --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
 
       - name: 上传测试报告
         if: always()

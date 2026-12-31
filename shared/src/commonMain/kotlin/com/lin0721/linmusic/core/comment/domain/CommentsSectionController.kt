@@ -48,7 +48,7 @@ sealed interface CommentFloorState {
         val isLoadingMore: Boolean = false,
         val loadMoreError: String? = null
     ) : CommentFloorState
-    data class Error(val message: String) : CommentFloorState
+    data class Error(val message: String, val ownerComment: CommentItem) : CommentFloorState
 }
 
 private data class TabCacheEntry(
@@ -75,11 +75,17 @@ class CommentsSectionController(
     private val _floorState = MutableStateFlow<CommentFloorState>(CommentFloorState.Idle)
     val floorState: StateFlow<CommentFloorState> = _floorState.asStateFlow()
 
+    // 每次更换评论对象时递增，界面据此清掉指向旧评论的回复对象
+    private val _targetVersion = MutableStateFlow(0)
+    val targetVersion: StateFlow<Int> = _targetVersion.asStateFlow()
+
     private var threadId: String = ""
     private var currentTarget: CommentTarget? = null
     private var currentKugouSpecialId: String? = null
     private var currentSortType: CommentSortType = CommentSortType.RECOMMEND
     private var currentPageNo: Int = 1
+    // 楼层打开、关闭或复位后，旧请求不能覆盖当前楼层与分页游标。
+    private var floorRequestToken: Long = 0L
     private var currentFloorPageNo: Int = 1
     private var currentFloorCursor: Long? = null
     private var currentFloorTotal: Int = 0
@@ -92,6 +98,9 @@ class CommentsSectionController(
     fun load(threadId: String) {
         if (this.currentTarget == null && this.threadId == threadId && _commentsState.value is CommentsState.Success) {
             return
+        }
+        if (this.currentTarget != null || this.threadId != threadId) {
+            onTargetChanged()
         }
         this.currentTarget = null
         this.currentKugouSpecialId = null
@@ -112,6 +121,9 @@ class CommentsSectionController(
         if (this.currentTarget == target && _commentsState.value is CommentsState.Success) {
             return
         }
+        if (this.currentTarget != target) {
+            onTargetChanged()
+        }
         this.currentTarget = target
         this.currentKugouSpecialId = null
         this.threadId = ""
@@ -119,6 +131,11 @@ class CommentsSectionController(
         this.currentPageNo = 1
         _commentsState.value = CommentsState.Loading(sortType = currentSortType)
         fetchPage(pageNo = 1, sortType = currentSortType, previousCursor = null, append = false)
+    }
+
+    private fun onTargetChanged() {
+        _targetVersion.value++
+        resetTransientUi()
     }
 
     fun retry() {
@@ -326,7 +343,7 @@ class CommentsSectionController(
 
     // author 用于服务端未按预期返回新评论对象时，本地兜底构造一条乐观展示的评论——
     fun submitComment(content: String, author: CommentUser) {
-        if (content.isBlank()) return
+        if (content.isBlank() || !hasActiveSource()) return
         _composerState.value = CommentComposerState.Submitting
         val requestTarget = currentTarget
         val requestThreadId = threadId
@@ -369,7 +386,7 @@ class CommentsSectionController(
     }
 
     fun submitReply(parentCommentId: Long, content: String, author: CommentUser) {
-        if (content.isBlank()) return
+        if (content.isBlank() || !hasActiveSource()) return
         _composerState.value = CommentComposerState.Submitting
         val requestTarget = currentTarget
         val requestThreadId = threadId
@@ -526,10 +543,16 @@ class CommentsSectionController(
     }
 
     fun openFloor(comment: CommentItem) {
+        floorRequestToken++
         currentFloorPageNo = 1
         currentFloorCursor = null
         _floorState.value = CommentFloorState.Loading
         fetchFloor(comment, time = -1, pageNo = 1, append = false)
+    }
+
+    fun retryFloor() {
+        val state = _floorState.value as? CommentFloorState.Error ?: return
+        openFloor(state.ownerComment)
     }
 
     fun loadMoreFloor() {
@@ -541,10 +564,37 @@ class CommentsSectionController(
     }
 
     fun closeFloor() {
+        floorRequestToken++
         _floorState.value = CommentFloorState.Idle
     }
 
+    // 仅重置楼层与输入态，不动已加载列表
+    fun resetTransientUi() {
+        closeFloor()
+        _composerState.value = CommentComposerState.Idle
+    }
+
+    // 切歌或关闭弹层时复位状态，避免异步解析期间残留上一首的列表、错误或楼层
+    fun reset() {
+        threadId = ""
+        currentTarget = null
+        currentKugouSpecialId = null
+        currentSortType = CommentSortType.RECOMMEND
+        currentPageNo = 1
+        currentFloorPageNo = 1
+        currentFloorCursor = null
+        currentFloorTotal = 0
+        currentFloorLoaded = 0
+        sortCache.clear()
+        closeFloor()
+        _composerState.value = CommentComposerState.Idle
+        _commentsState.value = CommentsState.Loading(sortType = CommentSortType.RECOMMEND)
+    }
+
+    fun hasActiveSource(): Boolean = currentTarget != null || threadId.isNotEmpty()
+
     private fun fetchFloor(ownerComment: CommentItem, time: Long, pageNo: Int, append: Boolean) {
+        val requestToken = floorRequestToken
         val requestTarget = currentTarget
         val requestThreadId = threadId
         val router = platformCommentRouter
@@ -562,7 +612,7 @@ class CommentsSectionController(
                     limit = PAGE_SIZE,
                     kugouSpecialId = currentKugouSpecialId
                 ).collect { result ->
-                    if (requestTarget != currentTarget || requestThreadId != threadId) return@collect
+                    if (requestToken != floorRequestToken || requestTarget != currentTarget || requestThreadId != threadId) return@collect
                     result.onSuccess { data ->
                         currentFloorPageNo = pageNo
                         val previous = _floorState.value as? CommentFloorState.Success
@@ -594,13 +644,13 @@ class CommentsSectionController(
                                 )
                             }
                         } else {
-                            _floorState.value = CommentFloorState.Error(error.toUserMessage(resourceProvider))
+                            _floorState.value = CommentFloorState.Error(error.toUserMessage(resourceProvider), ownerComment)
                         }
                     }
                 }
             } else {
                 repository.getFloorComments(requestThreadId, ownerComment.commentId, time, PAGE_SIZE).collect { result ->
-                    if (requestTarget != currentTarget || requestThreadId != threadId) return@collect
+                    if (requestToken != floorRequestToken || requestTarget != currentTarget || requestThreadId != threadId) return@collect
                     result.onSuccess { data ->
                         currentFloorPageNo = pageNo
                         val previous = _floorState.value as? CommentFloorState.Success
@@ -621,7 +671,7 @@ class CommentsSectionController(
                                 )
                             }
                         } else {
-                            _floorState.value = CommentFloorState.Error(error.toUserMessage(resourceProvider))
+                            _floorState.value = CommentFloorState.Error(error.toUserMessage(resourceProvider), ownerComment)
                         }
                     }
                 }

@@ -45,6 +45,8 @@ import com.lin0721.linmusic.core.ui.theme.MelodiaPress
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.feature.player.presentation.secondaryText
 
+internal const val DefaultFullScreenLyricScale = 1.12f
+
 // 歌词单行：按距当前行的远近做缩放与透明度递减，当前行走逐字流光，可附带译文/罗马音与背景和声
 // 缩放/透明度动画值只在 graphicsLayer 块内读取，变化时仅刷新绘制阶段
 @Composable
@@ -71,6 +73,7 @@ fun FullScreenLyricsRow(
     translationColor: Color? = null,
     romanizationColor: Color? = null,
     isPlaying: Boolean = true,
+    hideAbovePlayback: Boolean = false,
     springOffsetProvider: () -> Float = { 0f },
     // 宽屏按下点命中判定用：上报本行文字实际占据的范围（根坐标），离开组合时上报 Rect.Zero
     onTextBoundsInRoot: ((Rect) -> Unit)? = null,
@@ -135,7 +138,7 @@ fun FullScreenLyricsRow(
     val secondaryColor = if (showRoma) romanizationColor else translationColor
 
     val targetScale = when {
-        isCurrent -> activeScale ?: 1.12f
+        isCurrent -> activeScale ?: DefaultFullScreenLyricScale
         isCenterTarget -> 1.04f
         else -> when (distance) {
             0, 1 -> 0.98f
@@ -150,6 +153,7 @@ fun FullScreenLyricsRow(
     )
 
     val targetAlpha = when {
+        hideAbovePlayback -> 0f
         isCurrent -> 1f
         isCenterTarget -> 0.95f
         else -> when (distance) {
@@ -212,7 +216,7 @@ fun FullScreenLyricsRow(
                         CompositingStrategy.Auto
                     }
                 }
-                .pressable(MelodiaPress.None) {
+                .pressable(MelodiaPress.None, enabled = !hideAbovePlayback) {
                     onClick()
                 },
             horizontalAlignment = horizontalAlignment

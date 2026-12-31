@@ -13,16 +13,6 @@ data class KugouDailyRecommendResult(
     val tracks: List<KugouTrackItemDto> = emptyList()
 )
 
-// 酷狗首页刷歌推荐单条（module/home_discover.js）
-@Serializable
-data class KugouHomeDiscoverItemDto(
-    val itemId: String = "",
-    val itemType: String = "song",
-    val algPath: String = "",
-    val startTimeMs: Long = 0L,
-    val track: KugouTrackItemDto
-)
-
 // 酷狗私人 FM 推荐批次（module/personal_fm.js）
 @Serializable
 data class KugouPersonalFmResult(
@@ -73,6 +63,9 @@ data class KugouRecommendedPlaylistsPage(
     val hasMore: Boolean = false
 )
 
+@Serializable
+data class KugouRankSongDto(val name: String, val artist: String = "")
+
 // 酷狗排行榜单条（module/rank_list.js）
 @Serializable
 data class KugouRankDto(
@@ -84,7 +77,27 @@ data class KugouRankDto(
     val updateFrequency: String = "",
     val playTimes: Long = 0L,
     val classify: Int = 0,
-    val topSongs: List<String> = emptyList()
+    val topSongs: List<String> = emptyList(),
+    val topTracks: List<KugouRankSongDto> = emptyList()
+)
+
+@Serializable
+data class KugouRankEntryMeta(
+    val originalIndex: Int = 0,
+    val lastOriginalIndex: Int = 0,
+    val rankCount: Int = 0
+)
+
+@Serializable
+data class KugouRankInfoDto(
+    val rankId: Long,
+    val name: String = "",
+    val intro: String = "",
+    val coverUrl: String = "",
+    val updateNote: String = "",
+    val allTotal: Int = -1,
+    val recentYearTotal: Int = -1,
+    val newTotal: Int = -1
 )
 
 // 酷狗排行榜曲目分页（module/rank_audio.js）
@@ -95,7 +108,8 @@ data class KugouRankTracksPage(
     val tracks: List<KugouTrackItemDto> = emptyList(),
     val totalCount: Int = tracks.size,
     val page: Int = 1,
-    val hasMore: Boolean = false
+    val hasMore: Boolean = false,
+    val entryMeta: Map<String, KugouRankEntryMeta> = emptyMap()
 )
 
 // 酷狗新碟上架单条（module/top_album.js）
@@ -109,10 +123,25 @@ data class KugouNewAlbumDto(
     val songCount: Int = 0
 )
 
+// 酷狗风格推荐标签
+@Serializable
+data class KugouStyleTagDto(
+    val id: String,
+    val name: String
+)
+
+@Serializable
+data class KugouStyleTagGroupDto(
+    val name: String,
+    val tags: List<KugouStyleTagDto> = emptyList()
+)
+
 // 酷狗风格推荐结果（module/everyday_style_recommend.js）
 @Serializable
 data class KugouStyleRecommendResult(
     val title: String = "",
+    val tagId: String = "",
+    val tagGroups: List<KugouStyleTagGroupDto> = emptyList(),
     val tracks: List<KugouTrackItemDto> = emptyList()
 )
 

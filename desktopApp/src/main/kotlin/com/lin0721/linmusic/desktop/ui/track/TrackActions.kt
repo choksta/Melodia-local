@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequest
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.model.Track
@@ -38,6 +40,8 @@ class TrackActions(
     val onReduceRecommend: ((Track) -> Unit)? = null,
     // 非空时点击下载直接按该档位下载，不弹音质子菜单
     val directDownloadLevel: String? = null,
+    // 返回 null 时菜单隐藏「评论」（如未匹配云盘曲目）
+    val resolveCommentRequest: ((Track) -> SongCommentRequest?)? = { SongCommentRequests.fromTrack(it) },
     // 页面专属的菜单项，追加在菜单末尾
     val extraMenuItems: (@Composable MenuScope.(Track, dismiss: () -> Unit) -> Unit)? = null
 )
@@ -57,6 +61,7 @@ fun rememberTrackActions(
     onRemove: ((Track) -> Unit)? = null,
     onReduceRecommend: ((Track) -> Unit)? = null,
     directDownloadLevel: String? = null,
+    resolveCommentRequest: ((Track) -> SongCommentRequest?)? = { SongCommentRequests.fromTrack(it) },
     extraMenuItems: (@Composable MenuScope.(Track, dismiss: () -> Unit) -> Unit)? = null
 ): TrackActions {
     val navigator = LocalDesktopNavigator.current
@@ -93,6 +98,7 @@ fun rememberTrackActions(
         onRemove = onRemove,
         onReduceRecommend = onReduceRecommend,
         directDownloadLevel = directDownloadLevel,
+        resolveCommentRequest = resolveCommentRequest,
         extraMenuItems = extraMenuItems
     )
 }

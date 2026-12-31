@@ -28,6 +28,11 @@ val hasReleaseSigning = releaseStoreFile != null &&
         releaseKeyPassword != null &&
         rootProject.file(releaseStoreFile).exists()
 
+// release 包每次只含单一架构，默认 arm64，32 位设备用 -PreleaseAbi=armeabi-v7a；debug 不受影响
+val defaultReleaseAbi = "arm64-v8a"
+val releaseAbi = (project.findProperty("releaseAbi") as String?) ?: defaultReleaseAbi
+require(releaseAbi in setOf(defaultReleaseAbi, "armeabi-v7a")) { "不支持的 releaseAbi：$releaseAbi" }
+
 android {
     namespace = "com.lin0721.linmusic"
     compileSdk {
@@ -84,7 +89,7 @@ android {
             isShrinkResources = true
             // 仅 release 过滤架构：64 位设备已占绝对多数，debug 保留全架构以便跑模拟器
             ndk {
-                abiFilters += listOf("arm64-v8a")
+                abiFilters += listOf(releaseAbi)
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -141,9 +146,10 @@ android {
     }
 }
 
-// 自定义输出 APK 文件名：Melodia-v{versionName}-{buildType}.apk
+// 自定义输出 APK 文件名：Melodia-v{versionName}[-{abi}]-{buildType}.apk，默认架构不带后缀
 base {
-    archivesName.set("Melodia-v${android.defaultConfig.versionName}")
+    val abiSuffix = if (releaseAbi == defaultReleaseAbi) "" else "-$releaseAbi"
+    archivesName.set("Melodia-v${android.defaultConfig.versionName}$abiSuffix")
 }
 
 baselineProfile {

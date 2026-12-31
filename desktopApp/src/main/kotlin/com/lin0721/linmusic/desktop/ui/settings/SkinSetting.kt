@@ -56,6 +56,7 @@ import com.lin0721.linmusic.core.ui.skin.rememberSkinSettingsController
 import com.lin0721.linmusic.core.ui.skin.resolveSkinPalette
 import com.lin0721.linmusic.core.ui.skin.skinExportFileName
 import com.lin0721.linmusic.core.ui.skin.skinSwitchChangesTheme
+import com.lin0721.linmusic.core.ui.theme.LocalAccentPlatform
 import com.lin0721.linmusic.core.ui.theme.rememberThemeSwitcher
 import com.lin0721.linmusic.desktop.platform.chooseFile
 import com.lin0721.linmusic.desktop.platform.chooseSaveFile
@@ -93,8 +94,9 @@ internal fun SkinSetting(settings: ThemeSettings, repository: SkinRepository) {
     val skinId = settings.skinId(isDark)
     val activeSkin = visiblePresets.firstOrNull { it.id == skinId } ?: visibleInstalled.firstOrNull { it.id == skinId }
     val switcher = rememberThemeSwitcher()
+    val platform = LocalAccentPlatform.current
     val switchTo: (Skin?, Offset) -> Unit = { target, center ->
-        val changes = skinSwitchChangesTheme(settings, systemDark, activeSkin, target)
+        val changes = skinSwitchChangesTheme(settings, systemDark, activeSkin, target, platform)
         switcher.switch(center, changesTheme = changes) { controller.apply(target?.id ?: BUILTIN_SKIN_ID, isDark) }
     }
 
@@ -162,7 +164,7 @@ internal fun SkinSetting(settings: ThemeSettings, repository: SkinRepository) {
             DialogButton(
                 settingsStrings.skinExportCurrent,
                 onClick = {
-                    controller.export(settings, activeSkin) {
+                    controller.export(settings, activeSkin, platform) {
                         chooseSaveFile(desktop.exportThemeTitle, skinExportFileName(activeSkin), SKIN_FILE_EXTENSION)?.outputStream()
                     }
                 }
@@ -265,8 +267,9 @@ private fun SkinCard(
 
 @Composable
 private fun SkinThumb(skin: Skin?, settings: ThemeSettings, isDark: Boolean, modifier: Modifier) {
-    val palette = remember(skin, settings, isDark) {
-        resolveSkinPalette(isDark, settings.accentId(isDark), settings.customHex(isDark), skin)
+    val platform = LocalAccentPlatform.current
+    val palette = remember(skin, settings, isDark, platform) {
+        resolveSkinPalette(isDark, settings.accentId(isDark), settings.customHex(isDark), skin, platform = platform)
     }
     ModeThumb(palette, palette.accent, modifier)
 }

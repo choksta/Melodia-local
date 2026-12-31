@@ -42,6 +42,7 @@ import com.lin0721.linmusic.core.ui.icons.Download
 import com.lin0721.linmusic.core.ui.icons.PlaylistAdd
 import com.lin0721.linmusic.core.ui.icons.Share
 import com.lin0721.linmusic.core.ui.icons.Album
+import com.lin0721.linmusic.core.ui.icons.Comment
 import com.lin0721.linmusic.core.ui.icons.Group
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -77,6 +78,7 @@ fun PlaylistSongOptionsSheet(
     onReduceRecommend: ((Track) -> Unit)? = null,
     // 统一分享入口（打开分享卡片页，非网易云歌曲不展示好友快发条）
     onShareClick: ((Track) -> Unit)? = null,
+    onCommentsClick: ((Track) -> Unit)? = null,
     // 额外操作项
     extraOptions: @Composable ColumnScope.() -> Unit = {},
     artistEntityIds: Map<Long, String> = emptyMap(),
@@ -209,6 +211,17 @@ fun PlaylistSongOptionsSheet(
                             } else {
                                 onCollectClick(track.id)
                             }
+                        }
+                    )
+                }
+
+                if (onCommentsClick != null) {
+                    OptionRow(
+                        icon = MelodiaIcons.Comment,
+                        text = p.commentsDesc,
+                        onClick = {
+                            onDismiss()
+                            onCommentsClick(track)
                         }
                     )
                 }

@@ -33,6 +33,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.lin0721.linmusic.LocalOpenSongComments
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -474,8 +476,12 @@ fun CloudScreen(
         CloudOverlay.Hidden -> Unit
 
         is CloudOverlay.Options -> {
+            val openSongComments = LocalOpenSongComments.current
             val song = current.song
             val track = remember(song) { song.toTrack() }
+            val commentRequest = remember(song, track) {
+                if (!song.isUnmatched && song.playSongId > 0L) SongCommentRequests.fromTrack(track) else null
+            }
             PlaylistSongOptionsSheet(
                 track = track,
                 isLiked = song.playSongId in likedSongIds,
@@ -495,6 +501,7 @@ fun CloudScreen(
                 onPickArtists = { artists ->
                     artistPickerEntries = artists.map { ArtistPickerEntry(id = it.id, name = it.name) }
                 },
+                onCommentsClick = commentRequest?.let { req -> { openSongComments(req) } },
                 onShareClick = if (!song.isUnmatched) {
                     { shareTarget = it }
                 } else null,

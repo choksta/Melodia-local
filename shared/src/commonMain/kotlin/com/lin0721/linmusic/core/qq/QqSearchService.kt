@@ -48,7 +48,13 @@ data class QqHotkeyDto(
     val title: String = "",
     val score: Int = 0,
     val description: String = "",
-    val iconUrl: String? = null
+    val iconUrl: String? = null,
+    val coverUrl: String? = null
+)
+
+data class QqHotSearchBoardsDto(
+    val items: List<QqHotkeyDto>,
+    val updatedAt: Long = 0L
 )
 
 data class QqSuggestionItemDto(
@@ -124,7 +130,7 @@ class QqSearchService(
         }
     }
 
-    suspend fun getHotSearches(): Result<List<QqHotkeyDto>> = runCatchingCancellable {
+    suspend fun getHotSearchBoards(): Result<QqHotSearchBoardsDto> = runCatchingCancellable {
         val response = cgiClient.executeCgi(
             module = "music.musicsearch.HotkeyService",
             method = "GetHotkeyForQQMusicMobile",
@@ -132,23 +138,51 @@ class QqSearchService(
                 put("search_id", searchIdProvider())
             }
         )
-        val list = (response.data["vec_hotkey"] as? JsonArray).orEmpty()
-        list.mapIndexedNotNull { index, elem ->
+        parseHotSearchBoards(response.data)
+    }
+
+    suspend fun getHotSearches(): Result<List<QqHotkeyDto>> =
+        getHotSearchBoards().map { it.items }
+
+    internal fun parseHotSearchBoards(data: JsonObject): QqHotSearchBoardsDto {
+        val updatedAt = parseQqHotkeyTimeMillis(data.qqSafeString("hotkey_time"))
+        val list = (data["vec_hotkey"] as? JsonArray).orEmpty()
+        val items = list.mapIndexedNotNull { index, elem ->
             val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
             val keyword = obj.qqSafeString("query").ifBlank { obj.qqSafeString("title") }
             if (keyword.isEmpty()) return@mapIndexedNotNull null
             val score = obj.qqSafeInt("score").takeIf { it > 0 } ?: (list.size - index).coerceAtLeast(0)
-            val icon = obj.qqSafeString("pic_url")
-                .ifBlank { obj.qqSafeString("cover_pic_url") }
+            val cover = obj.qqSafeString("cover_pic_url")
+                .ifBlank { obj.qqSafeString("pic_url") }
                 .takeIf { it.isNotBlank() }
+            val rawDesc = obj.qqSafeString("description").trim()
+            val description = if (rawDesc == "正在热搜") "" else rawDesc
             QqHotkeyDto(
                 keyword = keyword,
                 title = obj.qqSafeString("title").ifBlank { keyword },
                 score = score,
-                description = obj.qqSafeString("description"),
-                iconUrl = icon
+                description = description,
+                iconUrl = null,
+                coverUrl = cover
             )
         }
+        return QqHotSearchBoardsDto(items = items, updatedAt = updatedAt)
+    }
+
+    internal fun parseQqHotkeyTimeMillis(raw: String): Long {
+        val trimmed = raw.trim()
+        if (trimmed.length != 12 || trimmed.any { !it.isDigit() }) return 0L
+        return runCatching {
+            val year = trimmed.substring(0, 4).toInt()
+            val month = trimmed.substring(4, 6).toInt()
+            val day = trimmed.substring(6, 8).toInt()
+            val hour = trimmed.substring(8, 10).toInt()
+            val minute = trimmed.substring(10, 12).toInt()
+            java.time.LocalDateTime.of(year, month, day, hour, minute)
+                .atZone(java.time.ZoneId.of("Asia/Shanghai"))
+                .toInstant()
+                .toEpochMilli()
+        }.getOrDefault(0L)
     }
 
     internal fun parseSearchPage(

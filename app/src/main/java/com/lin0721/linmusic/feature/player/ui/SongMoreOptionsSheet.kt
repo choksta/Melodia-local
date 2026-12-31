@@ -65,6 +65,7 @@ import com.lin0721.linmusic.core.ui.icons.Share
 import com.lin0721.linmusic.core.ui.icons.Album
 import com.lin0721.linmusic.core.ui.icons.Clock
 import com.lin0721.linmusic.core.ui.icons.Group
+import com.lin0721.linmusic.core.ui.icons.OpenInFull
 import com.lin0721.linmusic.core.ui.icons.Sparkle
 import com.lin0721.linmusic.core.ui.icons.Tune
 import com.lin0721.linmusic.core.ui.icons.Video
@@ -92,6 +93,9 @@ fun SongMoreOptionsSheet(
     askDownloadQuality: Boolean = true,
     showMiniLyric: Boolean = true,
     onToggleMiniLyric: (Boolean) -> Unit,
+    showFillScreenToggle: Boolean = false,
+    fillPlayerFirstScreen: Boolean = false,
+    onToggleFillPlayerFirstScreen: (Boolean) -> Unit = {},
     showLyricsCardTranslation: Boolean = true,
     onToggleLyricsCardTranslation: (Boolean) -> Unit = {},
     mvBackgroundEnabled: Boolean = false,
@@ -116,6 +120,7 @@ fun SongMoreOptionsSheet(
     songId: Long? = null,
     isPersonalFm: Boolean = false,
     personalFmMode: PersonalFmMode = PersonalFmMode.DEFAULT,
+    showFmModeOption: Boolean = true,
     onPersonalFmModeClick: () -> Unit = {},
     onDisablePersonalFm: () -> Unit = {}
 ) {
@@ -277,17 +282,19 @@ fun SongMoreOptionsSheet(
             }
 
             if (isPersonalFm) {
-                OptionRow(
-                    icon = MelodiaIcons.Radio,
-                    text = coreStrings.switchFmModeItem(queueStrings.fmModeName(personalFmMode)),
-                    onClick = {
-                        scope.launch {
-                            sheetState.hide()
-                            onDismiss()
-                            onPersonalFmModeClick()
+                if (showFmModeOption) {
+                    OptionRow(
+                        icon = MelodiaIcons.Radio,
+                        text = coreStrings.switchFmModeItem(queueStrings.fmModeName(personalFmMode)),
+                        onClick = {
+                            scope.launch {
+                                sheetState.hide()
+                                onDismiss()
+                                onPersonalFmModeClick()
+                            }
                         }
-                    }
-                )
+                    )
+                }
                 OptionRow(
                     icon = MelodiaIcons.Close,
                     text = queueStrings.exitPersonalFm,
@@ -594,6 +601,35 @@ fun SongMoreOptionsSheet(
                     MelodiaSwitch(
                         checked = showMiniLyric,
                         onCheckedChange = onToggleMiniLyric
+                    )
+                }
+
+                // 播放页撑满首屏开关（播客也显示，平板面板及全部卡片隐藏时不显示）
+                if (showFillScreenToggle) Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleFillPlayerFirstScreen(!fillPlayerFirstScreen) }
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = MelodiaIcons.OpenInFull,
+                        contentDescription = null,
+                        tint = MelodiaColors.TextPrimary.copy(alpha = 0.7f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text(
+                        text = coreStrings.fillPlayerFirstScreenToggle,
+                        color = MelodiaColors.TextPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MelodiaSwitch(
+                        checked = fillPlayerFirstScreen,
+                        onCheckedChange = onToggleFillPlayerFirstScreen
                     )
                 }
 

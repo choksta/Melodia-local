@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -48,9 +47,14 @@ import com.lin0721.linmusic.core.ui.components.EmptyState
 import com.lin0721.linmusic.core.ui.components.CoverPreviewBounds
 import com.lin0721.linmusic.core.ui.components.LocalCoverPreview
 import com.lin0721.linmusic.core.ui.components.MelodiaIconButton
+import com.lin0721.linmusic.core.ui.components.ShortSplitPaneActions
+import com.lin0721.linmusic.core.ui.components.ShortSplitPaneTitle
 import com.lin0721.linmusic.core.ui.components.toCoverPreviewBounds
-import com.lin0721.linmusic.core.ui.components.SecondaryScreenScaffold
 import com.lin0721.linmusic.core.ui.interaction.pressable
+import com.lin0721.linmusic.core.ui.components.ShortSplitBackdrop
+import com.lin0721.linmusic.core.ui.components.ShortSplitDetailScaffold
+import com.lin0721.linmusic.core.ui.theme.LocalMelodiaShortHeight
+import com.lin0721.linmusic.feature.localmusic.ui.components.rememberLocalCoverUrl
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
@@ -106,6 +110,66 @@ fun LocalArtistScreen(
                 MissingContent(title = strings.artistMissingTitle, onBack = navigation.onBack)
                 return@LocalLibraryStateGate
             }
+            val listItems: LazyListScope.() -> Unit = {
+                if (albums.isNotEmpty()) {
+                    item(key = "albums_header") { LocalSectionHeader(strings.tabAlbums) }
+                    item(key = "albums") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = MelodiaSpacing.md),
+                            horizontalArrangement = Arrangement.spacedBy(MelodiaSpacing.sm)
+                        ) {
+                            items(albums, key = { it.key }) { album ->
+                                LocalAlbumCard(
+                                    coverSourceUri = album.coverSourceUri,
+                                    title = strings.displayAlbum(album.name),
+                                    subtitle = albumMeta(album, strings),
+                                    width = ArtistAlbumCardWidth,
+                                    onClick = { navigation.openAlbum(album.key) }
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "songs_header") { LocalSectionHeader(strings.tabSongs) }
+                trackItems(
+                    tracks = artist.tracks,
+                    subtitleOf = { strings.displayAlbum(it.albumName) },
+                    playingMediaId = playingMediaId,
+                    isPlaying = isPlaying,
+                    viewModel = viewModel,
+                    state = state
+                )
+            }
+            if (LocalMelodiaShortHeight.current) {
+                ShortSplitDetailScaffold(
+                    backdrop = ShortSplitBackdrop.Image(
+                        url = rememberLocalCoverUrl(artist.tracks.first().uri),
+                        title = strings.displayArtist(artist.name),
+                        alignment = Alignment.TopCenter
+                    ),
+                    onBack = navigation.onBack,
+                    leftPaneContent = {
+                        ShortSplitPaneTitle(
+                            title = strings.displayArtist(artist.name),
+                            subtitle = strings.artistSummary(artist.tracks.size, artist.albumCount),
+                            fontSize = 46.sp
+                        )
+                        ShortSplitPaneActions(
+                            isPlaying = false,
+                            onPlay = { viewModel.playTracks(artist.tracks) },
+                            onShuffle = { viewModel.playTracks(artist.tracks, shuffle = true) }
+                        ) {
+                            LocalSelectionActions(state, artist.tracks, viewModel) { confirmDelete = true }
+                        }
+                    }
+                ) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = LocalBottomOverlayInset.current + MelodiaSpacing.md),
+                        content = listItems
+                    )
+                }
+                return@LocalLibraryStateGate
+            }
             LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomOverlayInset.current + MelodiaSpacing.md)) {
                 item(key = "hero") {
                     LocalHeroHeader(
@@ -144,34 +208,7 @@ fun LocalArtistScreen(
                         )
                     }
                 }
-                if (albums.isNotEmpty()) {
-                    item(key = "albums_header") { LocalSectionHeader(strings.tabAlbums) }
-                    item(key = "albums") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = MelodiaSpacing.md),
-                            horizontalArrangement = Arrangement.spacedBy(MelodiaSpacing.sm)
-                        ) {
-                            items(albums, key = { it.key }) { album ->
-                                LocalAlbumCard(
-                                    coverSourceUri = album.coverSourceUri,
-                                    title = strings.displayAlbum(album.name),
-                                    subtitle = albumMeta(album, strings),
-                                    width = ArtistAlbumCardWidth,
-                                    onClick = { navigation.openAlbum(album.key) }
-                                )
-                            }
-                        }
-                    }
-                }
-                item(key = "songs_header") { LocalSectionHeader(strings.tabSongs) }
-                trackItems(
-                    tracks = artist.tracks,
-                    subtitleOf = { strings.displayAlbum(it.albumName) },
-                    playingMediaId = playingMediaId,
-                    isPlaying = isPlaying,
-                    viewModel = viewModel,
-                    state = state
-                )
+                listItems()
             }
         }
     }
@@ -210,6 +247,56 @@ fun LocalAlbumScreen(
         LocalLibraryStateGate(viewModel) { state ->
             if (album == null) {
                 MissingContent(title = strings.albumMissingTitle, onBack = navigation.onBack)
+                return@LocalLibraryStateGate
+            }
+            if (LocalMelodiaShortHeight.current) {
+                ShortSplitDetailScaffold(
+                    backdrop = ShortSplitBackdrop.FullSquareCover(
+                        url = rememberLocalCoverUrl(album.coverSourceUri),
+                        title = strings.displayAlbum(album.name)
+                    ),
+                    onBack = navigation.onBack
+                ) {
+                    LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomOverlayInset.current + MelodiaSpacing.md)) {
+                        item(key = "album_header") {
+                            Column(modifier = Modifier.padding(horizontal = MelodiaSpacing.md, vertical = MelodiaSpacing.md)) {
+                                ShortSplitPaneTitle(
+                                    title = strings.displayAlbum(album.name),
+                                    subtitle = albumMeta(album, strings, withDuration = true)
+                                )
+                                Text(
+                                    text = "${strings.displayArtist(album.artist)} ›",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .padding(top = MelodiaSpacing.xs)
+                                        .pressable(MelodiaPress.Pill, enabled = library.artist(album.artist) != null) {
+                                            navigation.openArtist(album.artist)
+                                        }
+                                )
+                                ShortSplitPaneActions(
+                                    isPlaying = false,
+                                    onPlay = { viewModel.playTracks(album.tracks) },
+                                    onShuffle = { viewModel.playTracks(album.tracks, shuffle = true) }
+                                ) {
+                                    LocalSelectionActions(state, album.tracks, viewModel) { confirmDelete = true }
+                                }
+                            }
+                        }
+                        trackItems(
+                            tracks = album.tracks,
+                            subtitleOf = { strings.displayArtist(it.artist) },
+                            playingMediaId = playingMediaId,
+                            isPlaying = isPlaying,
+                            viewModel = viewModel,
+                            state = state,
+                            showTrackNumber = true,
+                            showCover = false
+                        )
+                    }
+                }
                 return@LocalLibraryStateGate
             }
             LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomOverlayInset.current + MelodiaSpacing.md)) {
@@ -316,7 +403,8 @@ private fun LazyListScope.trackItems(
     isPlaying: Boolean,
     viewModel: LocalMusicViewModel,
     state: LocalMusicUiState.Success,
-    showTrackNumber: Boolean = false
+    showTrackNumber: Boolean = false,
+    showCover: Boolean = true
 ) {
     items(tracks, key = { "track_${it.uri}" }) { track ->
         LocalTrackRow(
@@ -325,6 +413,7 @@ private fun LazyListScope.trackItems(
             playingMediaId = playingMediaId,
             isPlaying = isPlaying,
             index = if (showTrackNumber) track.displayTrackNumber else null,
+            showCover = showCover,
             selectionMode = state.isSelectionMode,
             selected = track.uri.toString() in state.selectedUris,
             onClick = {

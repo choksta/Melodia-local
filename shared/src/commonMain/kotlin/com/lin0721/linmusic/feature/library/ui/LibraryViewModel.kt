@@ -65,6 +65,7 @@ import com.lin0721.linmusic.feature.library.data.AlbumSubItem
 import com.lin0721.linmusic.feature.library.data.LibraryPreferences
 import com.lin0721.linmusic.feature.library.data.LibraryRepository
 import com.lin0721.linmusic.feature.playlist.data.PlaylistRepository
+import com.lin0721.linmusic.feature.playlist.domain.PlaylistQueueLoader
 import com.lin0721.linmusic.feature.playlist.domain.UpdatePlaylistCoverUseCase
 import com.lin0721.linmusic.feature.recent.data.RecentRepository
 import com.lin0721.linmusic.feature.recent.domain.RecentPlaylist
@@ -146,6 +147,8 @@ class LibraryViewModel(
     private val platformAlbumRouter: PlatformAlbumRouter? = null,
     private val playbackPreferences: PlaybackPreferences? = null
 ) : ViewModel() {
+
+    private val playlistQueueLoader = PlaylistQueueLoader(playlistRepository, platformPlaylistRouter)
 
     private val listStore: LibraryListStore by lazy {
         libraryListStore ?: LibraryListStore(
@@ -1683,29 +1686,26 @@ class LibraryViewModel(
         }
         viewModelScope.launch {
             when (item.type) {
-                LibraryItemType.PLAYLIST, LibraryItemType.ALBUM -> {
-                    val isAlbum = item.type == LibraryItemType.ALBUM
-                    val detailFlow = if (isAlbum) playlistRepository.getAlbumDetail(id) else playlistRepository.getPlaylistDetail(id)
-                    val detail = detailFlow.first().getOrElse {
+                LibraryItemType.PLAYLIST -> {
+                    val loaded = playlistQueueLoader
+                        .load(PlaylistId.netease(id), allowPartial = true)
+                        .getOrElse {
+                            _toastEvent.emit(it.toUserMessage(resourceProvider))
+                            return@launch
+                        }
+                    playerManager.playQueue(loaded.items, 0, loaded.source.name, loaded.source)
+                }
+                LibraryItemType.ALBUM -> {
+                    val detail = playlistRepository.getAlbumDetail(id).first().getOrElse {
                         _toastEvent.emit(it.toUserMessage(resourceProvider))
                         return@launch
                     }
-                    val tracks = if (!isAlbum && detail.trackIds.size > detail.tracks.size) {
-                        playlistRepository.loadAllTracks(detail).first().getOrElse { detail.tracks }
-                    } else {
-                        detail.tracks
-                    }
-                    if (tracks.isEmpty()) {
-                        val libStrings = AppI18n.current.library
-                        _toastEvent.emit(
-                            if (isAlbum) libStrings.toastNoPlayableAlbumTracks
-                            else libStrings.toastNoPlayablePlaylistTracks
-                        )
+                    if (detail.tracks.isEmpty()) {
+                        _toastEvent.emit(AppI18n.current.library.toastNoPlayableAlbumTracks)
                         return@launch
                     }
-                    val queueItems = tracks.map { QueueItem(it.id, it.name, it.ar.joinToString("/") { ar -> ar.name }, it.al.picUrl) }
-                    val kind = if (isAlbum) PlaySource.Kind.ALBUM else PlaySource.Kind.PLAYLIST
-                    playerManager.playQueue(queueItems, 0, detail.name, PlaySource(kind, detail.id, detail.name, detail.coverImgUrl))
+                    val queueItems = detail.tracks.map { QueueItem(it.id, it.name, it.ar.joinToString("/") { ar -> ar.name }, it.al.picUrl) }
+                    playerManager.playQueue(queueItems, 0, detail.name, PlaySource(PlaySource.Kind.ALBUM, detail.id, detail.name, detail.coverImgUrl))
                 }
                 LibraryItemType.ARTIST -> {
                     artistRepository.getArtistTopSongs(id).first().onSuccess { songs ->
@@ -1740,27 +1740,26 @@ class LibraryViewModel(
         }
         viewModelScope.launch {
             when (item.type) {
-                LibraryItemType.PLAYLIST, LibraryItemType.ALBUM -> {
-                    val isAlbum = item.type == LibraryItemType.ALBUM
-                    val detailFlow = if (isAlbum) playlistRepository.getAlbumDetail(id) else playlistRepository.getPlaylistDetail(id)
-                    val detail = detailFlow.first().getOrElse {
+                LibraryItemType.PLAYLIST -> {
+                    val loaded = playlistQueueLoader
+                        .load(PlaylistId.netease(id), allowPartial = true)
+                        .getOrElse {
+                            _toastEvent.emit(it.toUserMessage(resourceProvider))
+                            return@launch
+                        }
+                    playerManager.addToPlayNext(loaded.items)
+                    _toastEvent.emit(AppI18n.current.library.toastAddedToPlayNext)
+                }
+                LibraryItemType.ALBUM -> {
+                    val detail = playlistRepository.getAlbumDetail(id).first().getOrElse {
                         _toastEvent.emit(it.toUserMessage(resourceProvider))
                         return@launch
                     }
-                    val tracks = if (!isAlbum && detail.trackIds.size > detail.tracks.size) {
-                        playlistRepository.loadAllTracks(detail).first().getOrElse { detail.tracks }
-                    } else {
-                        detail.tracks
-                    }
-                    if (tracks.isEmpty()) {
-                        val libStrings = AppI18n.current.library
-                        _toastEvent.emit(
-                            if (isAlbum) libStrings.toastNoPlayableAlbumTracks
-                            else libStrings.toastNoPlayablePlaylistTracks
-                        )
+                    if (detail.tracks.isEmpty()) {
+                        _toastEvent.emit(AppI18n.current.library.toastNoPlayableAlbumTracks)
                         return@launch
                     }
-                    val queueItems = tracks.map { QueueItem(it.id, it.name, it.ar.joinToString("/") { ar -> ar.name }, it.al.picUrl) }
+                    val queueItems = detail.tracks.map { QueueItem(it.id, it.name, it.ar.joinToString("/") { ar -> ar.name }, it.al.picUrl) }
                     playerManager.addToPlayNext(queueItems)
                     _toastEvent.emit(AppI18n.current.library.toastAddedToPlayNext)
                 }
@@ -1812,34 +1811,14 @@ class LibraryViewModel(
         when (item.type) {
             LibraryItemType.PLAYLIST -> {
                 val pid = PlaylistId.parseOrNull(item.entityId) ?: return null
-                val router = platformPlaylistRouter ?: return null
-                val detail = router.getPlaylistDetail(pid).first().getOrElse {
-                    _toastEvent.emit(it.toUserMessage(resourceProvider))
-                    return null
-                }
-                val tracks = if (detail.nextPageCursor != null) {
-                    router.loadAllTracks(detail).first().getOrElse {
+                val loaded = playlistQueueLoader
+                    .load(pid, allowPartial = allowPartial)
+                    .getOrElse {
                         _toastEvent.emit(it.toUserMessage(resourceProvider))
-                        if (!allowPartial) return null
-                        detail.tracks
+                        return null
                     }
-                } else {
-                    detail.tracks
-                }
-                if (tracks.isEmpty()) {
-                    _toastEvent.emit(AppI18n.current.library.toastNoPlayablePlaylistTracks)
-                    return null
-                }
-                val queueItems = tracks.map { QueueItem.fromUnified(it) }
-                val source = PlaySource(
-                    PlaySource.Kind.PLAYLIST,
-                    pid.toDeterministicLegacyId(),
-                    detail.name,
-                    detail.coverUrl,
-                    platform = pid.platform,
-                    rawId = pid.rawId
-                )
-                return queueItems to source
+                loaded.partialError?.let { _toastEvent.emit(it.toUserMessage(resourceProvider)) }
+                return loaded.items to loaded.source
             }
             LibraryItemType.ARTIST -> {
                 val aid = ArtistId.parseOrNull(item.entityId) ?: return null

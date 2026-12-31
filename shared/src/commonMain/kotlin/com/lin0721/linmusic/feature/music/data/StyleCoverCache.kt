@@ -22,7 +22,8 @@ private const val KEY_PREFIX = "c_"
 class StyleCoverCache(
     private val dataStore: DataStore<Preferences>? = null,
     private val ttlMs: Long = STYLE_COVER_TTL_MS,
-    private val nowMs: () -> Long = System::currentTimeMillis
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val keyPrefix: String = KEY_PREFIX
 ) {
     private data class CacheEntry(val url: String, val updatedAt: Long)
 
@@ -97,8 +98,9 @@ class StyleCoverCache(
         val discarded = ArrayList<Preferences.Key<*>>()
         val restored = try {
             store.data.first().asMap().mapNotNull { (key, value) ->
-                val rawId = key.name.removePrefix(KEY_PREFIX)
-                val id = if (rawId != key.name) rawId.toLongOrNull() else null
+                if (!key.name.startsWith(keyPrefix)) return@mapNotNull null
+                val rawId = key.name.removePrefix(keyPrefix)
+                val id = rawId.toLongOrNull()
                 val entry = (value as? String)?.let(::parseEntry)
                 when {
                     id == null || id <= 0L -> null
@@ -125,7 +127,7 @@ class StyleCoverCache(
         try {
             store.edit { prefs ->
                 updates.forEach { (id, entry) ->
-                    prefs[stringPreferencesKey("$KEY_PREFIX$id")] = "${entry.url}|${entry.updatedAt}"
+                    prefs[stringPreferencesKey("$keyPrefix$id")] = "${entry.url}|${entry.updatedAt}"
                 }
             }
         } catch (e: CancellationException) {

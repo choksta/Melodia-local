@@ -685,4 +685,51 @@ class MelodiaNavigationStateTest {
         assertEquals(entryBefore, nav.currentEntry)
         assertEquals(before, captureState(nav))
     }
+
+    @Test
+    fun `外部平台重复点击第二个标签不会切回推荐`() = inSnapshot {
+        val nav = MelodiaNavigationState()
+        nav.selectHomeTab(1, isExternalPlatform = true)
+        assertEquals(1, nav.homeTab)
+        nav.selectHomeTab(1, isExternalPlatform = true)
+        assertEquals(1, nav.homeTab)
+        assertFalse(nav.showMusicNewWorks)
+    }
+
+    @Test
+    fun `网易云重复点击音乐标签仍切回全部`() = inSnapshot {
+        val nav = MelodiaNavigationState()
+        nav.selectHomeTab(com.lin0721.linmusic.feature.home.ui.TAB_MUSIC, isExternalPlatform = false)
+        assertEquals(com.lin0721.linmusic.feature.home.ui.TAB_MUSIC, nav.homeTab)
+        nav.selectHomeTab(com.lin0721.linmusic.feature.home.ui.TAB_MUSIC, isExternalPlatform = false)
+        assertEquals(com.lin0721.linmusic.feature.home.ui.TAB_ALL, nav.homeTab)
+    }
+
+    @Test
+    fun `外部平台在非推荐页返回时先回到推荐`() = inSnapshot {
+        val nav = MelodiaNavigationState()
+        nav.selectHomeTab(3, isExternalPlatform = true)
+        assertEquals(3, nav.homeTab)
+        assertEquals(BackTarget.HomeCollapse, nav.peekBackTarget())
+
+        nav.navigateBack()
+        assertEquals(com.lin0721.linmusic.feature.home.ui.TAB_ALL, nav.homeTab)
+        assertFalse(nav.canGoBackToHomeAll)
+    }
+
+    @Test
+    fun `切换平台或恢复越界标签时归零`() = inSnapshot {
+        val nav = MelodiaNavigationState(initialHomeTab = 9)
+        nav.normalizeHomeTabForPlatform(isExternalPlatform = true)
+        assertEquals(com.lin0721.linmusic.feature.home.ui.TAB_ALL, nav.homeTab)
+
+        nav.selectHomeTab(2, isExternalPlatform = true)
+        nav.updateShowMusicNewWorks(true)
+        nav.resetHomeTabForPlatformSwitch()
+        assertEquals(com.lin0721.linmusic.feature.home.ui.TAB_ALL, nav.homeTab)
+        assertFalse(nav.showMusicNewWorks)
+
+        nav.selectHomeTab(99, isExternalPlatform = true)
+        assertEquals(com.lin0721.linmusic.feature.home.ui.TAB_ALL, nav.homeTab)
+    }
 }

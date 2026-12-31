@@ -130,6 +130,7 @@ fun LocalTrackRow(
     onClick: () -> Unit,
     onMoreClick: (coverUrl: String?) -> Unit,
     index: Int? = null,
+    showCover: Boolean = true,
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onSwipeToQueue: (() -> Unit)? = null
@@ -150,6 +151,7 @@ fun LocalTrackRow(
         isActive = playingMediaId == track.queueSongId.toString(),
         isPlaying = isPlaying,
         index = index,
+        showCover = showCover,
         showDownloadBadge = false,
         onClick = onClick,
         onSwipeToQueue = if (!selectionMode) onSwipeToQueue else null,

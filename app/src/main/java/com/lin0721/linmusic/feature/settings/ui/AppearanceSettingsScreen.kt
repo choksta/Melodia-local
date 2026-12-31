@@ -33,6 +33,7 @@ import com.lin0721.linmusic.core.ui.theme.BottomSheetShape
 import com.lin0721.linmusic.core.ui.theme.LocalMelodiaWindowSizeClass
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.theme.MelodiaWindowSizeClass
+import com.lin0721.linmusic.core.ui.theme.supportsMelodiaTabletPlayer
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.icons.Check
 
@@ -49,6 +50,8 @@ fun AppearanceSettingsView(viewModel: SettingsViewModel) {
     val bottomBarGradient by viewModel.bottomBarGradient.collectAsStateWithLifecycle()
     val startInLibrary by viewModel.startInLibrary.collectAsStateWithLifecycle()
     val playerPageMode by viewModel.playerPageMode.collectAsStateWithLifecycle()
+    val tabletLandscapeStyle by viewModel.tabletLandscapeStyle.collectAsStateWithLifecycle()
+    val tabletPortraitStyle by viewModel.tabletPortraitStyle.collectAsStateWithLifecycle()
     val sidePlayerPinned by viewModel.sidePlayerPinned.collectAsStateWithLifecycle()
     val sidePlayerPosition by viewModel.sidePlayerPosition.collectAsStateWithLifecycle()
     val uiScalePercent by viewModel.uiScalePercent.collectAsStateWithLifecycle()
@@ -65,10 +68,14 @@ fun AppearanceSettingsView(viewModel: SettingsViewModel) {
     val hotSearchEnabled by viewModel.hotSearchEnabled.collectAsStateWithLifecycle()
     val playlistTagsEnabled by viewModel.playlistTagsEnabled.collectAsStateWithLifecycle()
     val searchSuggestionEnabled by viewModel.searchSuggestionEnabled.collectAsStateWithLifecycle()
+    val blockedCommenters = viewModel.commentBlockList.collectAsStateWithLifecycle().value.users
+    val supportsTabletPlayer = supportsMelodiaTabletPlayer
 
     var showLanguageSheet by remember { mutableStateOf(false) }
     var showBottomBarSheet by remember { mutableStateOf(false) }
+    var showBlocklistSheet by remember { mutableStateOf(false) }
     var showPlayerModeSheet by remember { mutableStateOf(false) }
+    var showPlayerStyleSheet by remember { mutableStateOf(false) }
     var showSidePositionSheet by remember { mutableStateOf(false) }
 
     val playerPageModes = listOf(
@@ -222,27 +229,38 @@ fun AppearanceSettingsView(viewModel: SettingsViewModel) {
                 }
             }
 
-            item {
-                SettingsGroupCard(sectionTitles[2]) {
-                    SettingsRow(
-                        title = settingsStrings.playerPageModeTitle(playerModeLabel),
-                        subtitle = playerModeSubtitle,
-                        onClick = { showPlayerModeSheet = true }
-                    )
-                    if (playerPageMode != SettingsPreferences.PLAYER_PAGE_MODE_FULLSCREEN) {
+            if (supportsTabletPlayer) {
+                item {
+                    SettingsGroupCard(sectionTitles[2]) {
+                        SettingsRow(
+                            title = settingsStrings.playerPageModeTitle(playerModeLabel),
+                            subtitle = playerModeSubtitle,
+                            onClick = { showPlayerModeSheet = true }
+                        )
                         HorizontalDivider(color = MelodiaColors.Divider)
                         SettingsRow(
-                            title = settingsStrings.sidePlayerPositionTitle(sidePositionLabel),
-                            subtitle = settingsStrings.sidePlayerPositionSubtitle(sidePositionLabel),
-                            onClick = { showSidePositionSheet = true }
+                            title = settingsStrings.playerStyleTitle,
+                            subtitle = settingsStrings.playerStyleSummary(
+                                landscapeLabel = tabletLandscapeStyle.localizedLabel(settingsStrings),
+                                portraitLabel = tabletPortraitStyle.localizedLabel(settingsStrings)
+                            ),
+                            onClick = { showPlayerStyleSheet = true }
                         )
-                        HorizontalDivider(color = MelodiaColors.Divider)
-                        SettingsSwitchRow(
-                            title = settingsStrings.sidePlayerPinnedTitle,
-                            subtitle = settingsStrings.sidePlayerPinnedSubtitle,
-                            checked = sidePlayerPinned,
-                            onCheckedChange = { viewModel.updateSidePlayerPinned(it) }
-                        )
+                        if (playerPageMode != SettingsPreferences.PLAYER_PAGE_MODE_FULLSCREEN) {
+                            HorizontalDivider(color = MelodiaColors.Divider)
+                            SettingsRow(
+                                title = settingsStrings.sidePlayerPositionTitle(sidePositionLabel),
+                                subtitle = settingsStrings.sidePlayerPositionSubtitle(sidePositionLabel),
+                                onClick = { showSidePositionSheet = true }
+                            )
+                            HorizontalDivider(color = MelodiaColors.Divider)
+                            SettingsSwitchRow(
+                                title = settingsStrings.sidePlayerPinnedTitle,
+                                subtitle = settingsStrings.sidePlayerPinnedSubtitle,
+                                checked = sidePlayerPinned,
+                                onCheckedChange = { viewModel.updateSidePlayerPinned(it) }
+                            )
+                        }
                     }
                 }
             }
@@ -314,6 +332,14 @@ fun AppearanceSettingsView(viewModel: SettingsViewModel) {
                             onCheckedChange = { viewModel.updateSearchSuggestionEnabled(it) }
                         )
                     }
+                    if (SettingsPlatformFilter.isItemVisible(SettingsSubMenu.APPEARANCE, settingsStrings.blocklistTitle, localMode)) {
+                        HorizontalDivider(color = MelodiaColors.Divider)
+                        SettingsRow(
+                            title = settingsStrings.blocklistTitle,
+                            subtitle = settingsStrings.blocklistSubtitle(blockedCommenters.size),
+                            onClick = { showBlocklistSheet = true }
+                        )
+                    }
                 }
             }
     }
@@ -336,6 +362,16 @@ fun AppearanceSettingsView(viewModel: SettingsViewModel) {
             )
         }
 
+        if (showPlayerStyleSheet) {
+            TabletPlayerStyleSheet(
+                landscapeStyle = tabletLandscapeStyle,
+                portraitStyle = tabletPortraitStyle,
+                onSelectLandscape = viewModel::updateTabletLandscapeStyle,
+                onSelectPortrait = viewModel::updateTabletPortraitStyle,
+                onDismiss = { showPlayerStyleSheet = false }
+            )
+        }
+
         if (showSidePositionSheet) {
             OptionPickerSheet(
                 title = settingsStrings.sidePositionPickerTitle,
@@ -343,6 +379,14 @@ fun AppearanceSettingsView(viewModel: SettingsViewModel) {
                 selected = sidePlayerPosition,
                 onSelect = viewModel::updateSidePlayerPosition,
                 onDismiss = { showSidePositionSheet = false }
+            )
+        }
+
+        if (showBlocklistSheet) {
+            BlocklistSheet(
+                users = blockedCommenters,
+                onUnblock = viewModel::unblockCommenter,
+                onDismiss = { showBlocklistSheet = false }
             )
         }
 

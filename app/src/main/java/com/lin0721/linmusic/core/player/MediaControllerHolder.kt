@@ -39,6 +39,8 @@ class MediaControllerHolder(private val context: Context) {
 
     val duration: Long get() = commandPlayer?.duration ?: 0L
 
+    val currentMediaId: String? get() = commandPlayer?.currentMediaItem?.mediaId
+
     val playbackState: Int get() = commandPlayer?.playbackState ?: Player.STATE_IDLE
 
     val playWhenReady: Boolean get() = commandPlayer?.playWhenReady ?: false

@@ -32,7 +32,6 @@ import com.lin0721.linmusic.feature.podcast.ui.testResourceProvider
 import com.lin0721.linmusic.feature.search.data.SearchHistoryPreferences
 import com.lin0721.linmusic.feature.search.data.SearchRepository
 import com.lin0721.linmusic.feature.search.domain.HotSearch
-import com.lin0721.linmusic.feature.search.domain.PlaylistCategoryPage
 import com.lin0721.linmusic.feature.search.domain.PlaylistTag
 import com.lin0721.linmusic.feature.search.domain.SearchPageResult
 import com.lin0721.linmusic.feature.search.domain.SearchSuggestion
@@ -328,8 +327,6 @@ private class CountingSearchRepository : SearchRepository {
         return flowOf(Result.success(listOf(SearchSuggestion.Keyword("周杰伦"))))
     }
 
-    override fun getPlaylistsByCategory(category: String, cursor: Long, limit: Int): Flow<Result<PlaylistCategoryPage>> =
-        flowOf(Result.failure(IllegalStateException("未实现")))
 }
 
 private class StubPlatformSearchRepo : PlatformSearchRepository {

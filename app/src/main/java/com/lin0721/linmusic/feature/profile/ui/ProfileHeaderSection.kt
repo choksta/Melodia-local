@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,10 +30,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.lin0721.linmusic.core.i18n.S
+import com.lin0721.linmusic.core.ui.components.UnderlineTabRow
 import com.lin0721.linmusic.core.ui.icons.MelodiaIcons
 import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
@@ -200,41 +204,14 @@ fun ProfileTabBar(
     onTabSelected: (Int) -> Unit
 ) {
     val p = S.social.profile
-    val tabs = remember(p) { listOf(p.tabPlaylists, p.tabListenRank) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .paneBackdrop(MelodiaColors.Background)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(28.dp)
-    ) {
-        tabs.forEachIndexed { index, title ->
-            val isSelected = selectedTab == index
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .pressable(MelodiaPress.Tab) { onTabSelected(index) }
-                    .padding(vertical = MelodiaSpacing.xs)
-            ) {
-                Text(
-                    text = title,
-                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 15.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .height(2.dp)
-                        .width(28.dp)
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            shape = RoundedCornerShape(1.dp)
-                        )
-                )
-            }
-        }
-    }
+    UnderlineTabRow(
+        items = remember(p) { listOf(p.tabPlaylists, p.tabListenRank) },
+        selectedIndex = selectedTab,
+        onSelected = onTabSelected,
+        modifier = Modifier.paneBackdrop(MelodiaColors.Background),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        spacing = 28.dp
+    )
 }
 
 @Composable
@@ -243,7 +220,10 @@ internal fun ProfileUserIdentityRow(
     nickname: String,
     signature: String = "",
     badgeText: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    avatarSize: Dp = 60.dp,
+    nicknameSize: TextUnit = 20.sp,
+    footer: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -254,14 +234,14 @@ internal fun ProfileUserIdentityRow(
                 model = avatarUrl,
                 contentDescription = nickname,
                 modifier = Modifier
-                    .size(60.dp)
+                    .size(avatarSize)
                     .clip(CircleShape),
                 contentScale = ContentScale.Crop
             )
         } else {
             Box(
                 modifier = Modifier
-                    .size(60.dp)
+                    .size(avatarSize)
                     .clip(CircleShape)
                     .background(MelodiaColors.Overlay.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
@@ -282,7 +262,7 @@ internal fun ProfileUserIdentityRow(
                 Text(
                     text = nickname,
                     color = MelodiaColors.TextPrimary,
-                    fontSize = 20.sp,
+                    fontSize = nicknameSize,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -318,6 +298,7 @@ internal fun ProfileUserIdentityRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            footer?.invoke()
         }
     }
 }

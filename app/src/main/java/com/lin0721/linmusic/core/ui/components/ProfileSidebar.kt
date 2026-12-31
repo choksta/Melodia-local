@@ -34,6 +34,7 @@ import com.lin0721.linmusic.core.ui.interaction.pressable
 import com.lin0721.linmusic.core.ui.theme.ContentSwitchDurationMs
 import com.lin0721.linmusic.core.ui.theme.MelodiaColors
 import com.lin0721.linmusic.core.ui.theme.MelodiaPress
+import com.lin0721.linmusic.core.ui.theme.MelodiaShortSideInsets
 import com.lin0721.linmusic.core.ui.theme.MelodiaSpacing
 import com.lin0721.linmusic.core.ui.theme.uiTween
 import com.lin0721.linmusic.feature.message.domain.PrivateConversation
@@ -115,6 +116,7 @@ fun ProfileSidebar(
             .width(310.dp)
             .background(MelodiaColors.ShellFill)
             .statusBarsPadding() // 避开状态栏
+            .windowInsetsPadding(MelodiaShortSideInsets.only(WindowInsetsSides.Start))
             .verticalScroll(rememberScrollState())
             .padding(bottom = MelodiaSpacing.lg)
     ) {

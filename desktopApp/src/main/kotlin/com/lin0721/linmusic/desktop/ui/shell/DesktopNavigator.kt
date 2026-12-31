@@ -2,6 +2,7 @@ package com.lin0721.linmusic.desktop.ui.shell
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequest
 import com.lin0721.linmusic.core.model.Track
 import com.lin0721.linmusic.core.player.QueueSourceDestination
 import com.lin0721.linmusic.core.deeplink.SongLinkTarget
@@ -51,6 +52,7 @@ class DesktopNavigator(
     // 在右侧栏打开（或关闭已打开的）歌单评论
     val toggleCommentsPanel: (CommentsHost) -> Unit,
     val isCommentsPanelOpen: (CommentsHost) -> Boolean,
+    val openSongComments: (SongCommentRequest) -> Unit = {},
     // 为当前播放的歌曲打开分享卡片
     val openShareCard: (ShareCardKind) -> Unit,
     // 为指定歌曲打开分享卡片

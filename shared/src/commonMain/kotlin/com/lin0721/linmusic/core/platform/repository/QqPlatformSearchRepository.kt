@@ -7,6 +7,7 @@ import com.lin0721.linmusic.core.qq.QqSearchType
 import com.lin0721.linmusic.core.source.MusicPlatform
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 class QqPlatformSearchRepository(
     private val searchService: QqSearchService,
@@ -81,24 +82,32 @@ class QqPlatformSearchRepository(
         )
     }
 
-    override fun getHotSearches(platform: MusicPlatform): Flow<Result<List<UnifiedHotSearch>>> = flow {
+    override fun getHotSearchBoards(platform: MusicPlatform): Flow<Result<UnifiedHotSearchBoards>> = flow {
         if (!isEnabled()) {
             emit(Result.failure(IllegalStateException("QQ 音乐平台已关闭")))
             return@flow
         }
-        val res = searchService.getHotSearches().map { list ->
-            list.map { item ->
+        val res = searchService.getHotSearchBoards().map { data ->
+            val items = data.items.map { item ->
                 UnifiedHotSearch(
                     platform = MusicPlatform.QQ,
                     keyword = item.keyword,
                     score = item.score,
                     description = item.description,
-                    iconUrl = item.iconUrl
+                    iconUrl = null,
+                    coverUrl = item.coverUrl
                 )
             }
+            val boards = if (items.isEmpty()) emptyList() else listOf(UnifiedHotSearchBoard(name = "", items = items))
+            UnifiedHotSearchBoards(boards = boards, updatedAt = data.updatedAt)
         }
         emit(res)
     }
+
+    override fun getHotSearches(platform: MusicPlatform): Flow<Result<List<UnifiedHotSearch>>> =
+        getHotSearchBoards(platform).map { result ->
+            result.map { it.boards.firstOrNull()?.items.orEmpty() }
+        }
 
     override fun getSuggestions(
         platform: MusicPlatform,

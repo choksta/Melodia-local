@@ -118,9 +118,7 @@ class PlatformFollowNewViewModelTest {
         override fun getRecommendedPlaylists(
             platform: MusicPlatform,
             page: Int,
-            pageSize: Int,
-            categoryId: Int,
-            sort: Int
+            pageSize: Int
         ): Flow<Result<UnifiedDiscoverPlaylistPage>> = flowOf(Result.success(UnifiedDiscoverPlaylistPage(emptyList())))
 
         override fun getFollowNewAlbums(
@@ -135,7 +133,7 @@ class PlatformFollowNewViewModelTest {
         override fun getRankList(platform: MusicPlatform): Flow<Result<List<UnifiedRank>>> =
             flowOf(Result.success(emptyList()))
 
-        override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int): Flow<Result<UnifiedRankTracksPage>> =
+        override fun getRankTracks(rank: UnifiedRank, page: Int, pageSize: Int, query: com.lin0721.linmusic.core.platform.repository.UnifiedRankQuery): Flow<Result<UnifiedRankTracksPage>> =
             flowOf(Result.failure(UnsupportedOperationException()))
 
         override fun getDiscoverFeed(platform: MusicPlatform, refresh: Boolean): Flow<Result<UnifiedDiscoverFeed>> =

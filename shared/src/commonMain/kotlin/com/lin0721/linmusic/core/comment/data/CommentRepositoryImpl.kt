@@ -64,7 +64,11 @@ class CommentRepositoryImpl(
         },
         isSuccess = { it.isSuccess },
         code = { it.code },
-        transform = { it.data ?: CommentsV2Data() }
+        transform = { response ->
+            val data = response.data ?: CommentsV2Data()
+            // 官方 AI 评论会插在每首歌的推荐列表首位，且不计入总数
+            data.copy(comments = data.comments.filter { it.aiCommentLabel.isNullOrBlank() })
+        }
     )
 
     override fun getFloorComments(

@@ -1,6 +1,7 @@
 package com.lin0721.linmusic.desktop.ui.cloud
 
 import androidx.compose.animation.AnimatedVisibility
+import com.lin0721.linmusic.core.comment.domain.SongCommentRequests
 import com.lin0721.linmusic.core.download.CLOUD_ORIGINAL_LEVEL
 import com.lin0721.linmusic.core.i18n.AppI18n
 import com.lin0721.linmusic.core.i18n.S
@@ -338,6 +339,11 @@ private fun KugouCloudSongList(
             scope.launch {
                 songActions.collect.createAndAdd(name, songId, songActions.likes.likedSongIds.value) { navigator.showMessage(it) }
             }
+        },
+        resolveCommentRequest = { track ->
+            val row = itemsByTrack[track] ?: return@rememberTrackActions null
+            if (row.cloudTrack.isUnmatched) null
+            else SongCommentRequests.fromTrack(track, unified = row.cloudTrack.track)
         },
         extraMenuItems = { track, dismiss ->
             val row = itemsByTrack[track]
@@ -700,6 +706,11 @@ private fun CloudSongList(
             }
         },
         directDownloadLevel = CLOUD_ORIGINAL_LEVEL,
+        resolveCommentRequest = { track ->
+            val song = songsByTrack[track] ?: return@rememberTrackActions null
+            if (song.isUnmatched || song.playSongId <= 0L) null
+            else SongCommentRequests.fromTrack(track)
+        },
         extraMenuItems = { track, dismiss ->
             val song = songsByTrack[track]
             if (song != null) {

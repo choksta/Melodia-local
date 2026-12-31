@@ -85,7 +85,8 @@ fun Track.toUnified(): UnifiedTrack {
         publishTimeMs = publishTime,
         maxQuality = resolvedQuality,
         fee = fee,
-        playable = isPlayable
+        playable = isPlayable,
+        translatedName = translatedName
     )
 }
 
@@ -110,7 +111,8 @@ fun UnifiedTrack.toLegacyNeteaseTrackOrNull(): Track? {
         fee = fee,
         publishTime = publishTimeMs,
         dt = durationMs,
-        privilege = legacyPrivilege
+        privilege = legacyPrivilege,
+        tns = listOfNotNull(translatedName)
     )
 }
 
@@ -260,7 +262,7 @@ private fun BeRepliedComment.toUnified(platform: MusicPlatform): UnifiedRepliedC
 fun PlaySource.toUnified(platform: MusicPlatform = MusicPlatform.NETEASE): UnifiedPlaySource =
     UnifiedPlaySource(
         kind = when (kind) {
-            PlaySource.Kind.PLAYLIST, PlaySource.Kind.RANK, PlaySource.Kind.RADIO -> UnifiedPlaySource.Kind.PLAYLIST
+            PlaySource.Kind.PLAYLIST, PlaySource.Kind.RANK, PlaySource.Kind.RADIO, PlaySource.Kind.STATION -> UnifiedPlaySource.Kind.PLAYLIST
             PlaySource.Kind.ALBUM -> UnifiedPlaySource.Kind.ALBUM
         },
         platform = platform,

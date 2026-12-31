@@ -12,10 +12,12 @@ import com.lin0721.linmusic.desktop.ui.library.LibraryExtraFilter
 import com.lin0721.linmusic.desktop.ui.lyricsview.LyricsViewState
 import com.lin0721.linmusic.desktop.ui.navigation.DesktopRoute
 import com.lin0721.linmusic.desktop.ui.nowplaying.DockOverlay
+import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.feature.library.ui.LibraryFilter
 import com.lin0721.linmusic.feature.library.ui.LibraryItem
 import com.lin0721.linmusic.feature.library.ui.LibraryItemType
 import com.lin0721.linmusic.feature.library.ui.LibrarySortOrder
+import com.lin0721.linmusic.feature.music.ui.PlatformHomePage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -503,5 +505,52 @@ class DesktopAppStateTest {
         assertEquals(target, state.shareCardTarget)
         state.shareCardTarget = null
         assertNull(state.shareCardTarget)
+    }
+
+    @Test
+    fun externalPlatformFourTabsNavigateAndKeepHistory() {
+        val state = create()
+        state.syncHomePlatform(MusicPlatform.KUGOU)
+        assertEquals(HOME_TAB_ALL, state.homeTab)
+        assertTrue(state.isHomeAll)
+
+        state.selectHomeTab(PlatformHomePage.RANK.ordinal)
+        state.selectHomeTab(PlatformHomePage.NEW.ordinal)
+        state.selectHomeTab(PlatformHomePage.CATEGORY.ordinal)
+        assertEquals(PlatformHomePage.CATEGORY.ordinal, state.homeTab)
+        assertFalse(state.isHomeAll)
+
+        // 外部平台四个胶囊平级，重复点第二个胶囊不会回到全部也不会重复压栈
+        state.selectHomeTab(PlatformHomePage.RANK.ordinal)
+        state.selectHomeTab(PlatformHomePage.RANK.ordinal)
+        assertEquals(PlatformHomePage.RANK.ordinal, state.homeTab)
+
+        state.navigateBack()
+        assertEquals(PlatformHomePage.CATEGORY.ordinal, state.homeTab)
+        state.navigateBack()
+        assertEquals(PlatformHomePage.NEW.ordinal, state.homeTab)
+        state.navigateBack()
+        assertEquals(PlatformHomePage.RANK.ordinal, state.homeTab)
+        state.navigateBack()
+        assertEquals(PlatformHomePage.RECOMMEND.ordinal, state.homeTab)
+
+        state.navigateForward()
+        assertEquals(PlatformHomePage.RANK.ordinal, state.homeTab)
+    }
+
+    @Test
+    fun switchingPlatformResetsHomeTabAndClampsOutOfRange() {
+        val state = create()
+        state.syncHomePlatform(MusicPlatform.KUGOU)
+        state.selectHomeTab(PlatformHomePage.CATEGORY.ordinal)
+        assertEquals(PlatformHomePage.CATEGORY.ordinal, state.homeTab)
+
+        state.syncHomePlatform(MusicPlatform.QQ)
+        assertEquals(HOME_TAB_ALL, state.homeTab)
+        assertFalse(state.showNewWorks)
+
+        // 越界 tab 自动归零
+        state.selectHomeTab(99)
+        assertEquals(HOME_TAB_ALL, state.homeTab)
     }
 }

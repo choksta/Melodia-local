@@ -73,10 +73,11 @@ internal fun Workspace(
     val dockOverlay = state.dockOverlay
     BoxWithConstraints(modifier) {
         val available = maxWidth - DesktopDimens.PaneGap * 2
-        // 无曲目时下载面板、歌单评论与设备面板也要能打开，右侧栏只承载它们
+        // 无曲目时下载面板、歌单/单曲评论与设备面板也要能打开，右侧栏只承载它们
         val hasTrack = hasNowPlaying ||
             dockOverlay == DockOverlay.Downloads ||
             dockOverlay == DockOverlay.PlaylistComments ||
+            dockOverlay == DockOverlay.SongComments ||
             dockOverlay == DockOverlay.Devices
         val measure = pane.measure(available, hasTrack, dockOpen)
         val dockState = rememberNowPlayingDockState(hasTrack, dockOpen, measure.dockOpenWidth, pane.resizing)
@@ -167,6 +168,7 @@ internal fun Workspace(
                     onCloseOverlay = state::closeOverlay,
                     onOpenComments = { state.toggleOverlay(DockOverlay.Comments) },
                     playlistComments = state.playlistComments,
+                    songComments = state.songCommentsHost,
                     onOpenLyricsView = state::openLyricsView,
                     onOpenLyricsGuide = state::openLyricsGuide,
                     onOpenLyricsFullscreen = state::openLyricsFullscreen,
@@ -194,7 +196,8 @@ internal fun Workspace(
             desktopPreferences = deps.desktopPreferences,
             isFullscreen = isFullscreen,
             onClose = state::closeLyricsView,
-            aiGuideViewModel = deps.aiGuideViewModel
+            aiGuideViewModel = deps.aiGuideViewModel,
+            aiGuideConfigStore = deps.aiGuideConfigStore
         )
         // 全屏歌词盖住了右侧栏，队列、设备等面板在它之上浮出
         if (lyricsView.isOpen && dockOpen && dockOverlay != null) {
@@ -204,6 +207,7 @@ internal fun Workspace(
                 playerViewModel = deps.playerViewModel,
                 songActions = deps.songActions,
                 playlistComments = state.playlistComments,
+                songComments = state.songCommentsHost,
                 audioOutput = audioOutput,
                 downloader = deps.downloader,
                 onClose = state::closeOverlay,

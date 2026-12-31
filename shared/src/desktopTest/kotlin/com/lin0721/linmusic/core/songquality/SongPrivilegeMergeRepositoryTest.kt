@@ -25,6 +25,8 @@ import com.lin0721.linmusic.feature.player.data.SongDynamicCoverResponse
 import com.lin0721.linmusic.feature.player.data.SongWikiSummaryRequest
 import com.lin0721.linmusic.feature.player.data.SongWikiSummaryResponse
 import com.lin0721.linmusic.feature.playlist.data.AlbumDetailResponse
+import com.lin0721.linmusic.feature.playlist.data.AlbumDetailV3Request
+import com.lin0721.linmusic.feature.playlist.data.AlbumDetailV3Response
 import com.lin0721.linmusic.feature.playlist.data.AlbumSubscribeRequest
 import com.lin0721.linmusic.feature.playlist.data.AlbumSubscribeResponse
 import com.lin0721.linmusic.feature.playlist.data.PlaylistApi
@@ -84,6 +86,7 @@ private class StubPlaylistApi(
 ) : PlaylistApi {
     override suspend fun getPlaylistDetail(body: PlaylistDetailRequest): PlaylistDetailResponse = detailResponse
     override suspend fun getAlbumDetail(id: Long, body: EmptyBody): AlbumDetailResponse = error("unused")
+    override suspend fun getAlbumDetailV3(body: AlbumDetailV3Request): AlbumDetailV3Response = error("unused")
     override suspend fun manipulatePlaylistTracks(body: PlaylistTracksManipulateRequest): PlaylistTracksManipulateResponse = error("unused")
     override suspend fun subscribePlaylist(op: String, body: PlaylistSubscribeRequest): PlaylistSubscribeResponse = error("unused")
     override suspend fun subscribeAlbum(op: String, body: AlbumSubscribeRequest): AlbumSubscribeResponse = error("unused")

@@ -110,6 +110,90 @@ class QqCgiClient(
         preserveBool: Boolean = false,
         signed: Boolean = false
     ): QqCgiResponse {
+        val requests = mapOf(
+            "req_0" to buildJsonObject {
+                put("module", module)
+                put("method", method)
+                put("param", if (preserveBool) param else param.boolToInt())
+            }
+        )
+        val payload = sendCgiPayload(
+            requests = requests,
+            logLabel = "$module.$method",
+            commOverrides = commOverrides,
+            commReplacement = commReplacement,
+            userAgentOverride = userAgentOverride,
+            includeReferer = includeReferer,
+            credentialOverride = credentialOverride,
+            skipActiveAccountCookies = skipActiveAccountCookies,
+            notifyUnauthorized = notifyUnauthorized,
+            signed = signed
+        )
+        val req0 = payload["req_0"]?.jsonObject ?: throw AppError.ParseError
+        val code = req0["code"]?.jsonPrimitive?.intOrNull ?: 0
+        val data = (req0["data"] as? JsonObject) ?: buildJsonObject {}
+        if (code != 0 && code !in allowErrorCodes) {
+            val msg = data["msg"]?.jsonPrimitive?.contentOrNull
+                ?: data["err_msg"]?.jsonPrimitive?.contentOrNull
+            AppLogger.w(TAG, "$module.$method 请求失败 code=$code")
+            throw mapQqBizError(code, msg, notifyUnauthorized)
+        }
+        return QqCgiResponse(code = code, data = data, rawItem = req0)
+    }
+
+    // 批量发送同一 module/method 的 CGI 请求；单项失败或缺失返回 null，不影响其他项
+    suspend fun executeCgiBatch(
+        module: String,
+        method: String,
+        params: List<JsonObject>,
+        commOverrides: Map<String, JsonElement> = emptyMap(),
+        credentialOverride: QqCredential? = null,
+        skipActiveAccountCookies: Boolean = false,
+        notifyUnauthorized: Boolean = true,
+        preserveBool: Boolean = false
+    ): List<QqCgiResponse?> {
+        if (params.isEmpty()) return emptyList()
+        val requests = LinkedHashMap<String, JsonObject>(params.size)
+        params.forEachIndexed { index, param ->
+            requests["req_$index"] = buildJsonObject {
+                put("module", module)
+                put("method", method)
+                put("param", if (preserveBool) param else param.boolToInt())
+            }
+        }
+        val payload = sendCgiPayload(
+            requests = requests,
+            logLabel = "$module.$method[batch=${params.size}]",
+            commOverrides = commOverrides,
+            commReplacement = null,
+            userAgentOverride = null,
+            includeReferer = true,
+            credentialOverride = credentialOverride,
+            skipActiveAccountCookies = skipActiveAccountCookies,
+            notifyUnauthorized = notifyUnauthorized,
+            signed = false
+        )
+        return params.indices.map { index ->
+            val item = payload["req_$index"]?.jsonObject ?: return@map null
+            val code = item["code"]?.jsonPrimitive?.intOrNull ?: return@map null
+            if (code != 0) return@map null
+            val data = (item["data"] as? JsonObject) ?: buildJsonObject {}
+            QqCgiResponse(code = code, data = data, rawItem = item)
+        }
+    }
+
+    private suspend fun sendCgiPayload(
+        requests: Map<String, JsonObject>,
+        logLabel: String,
+        commOverrides: Map<String, JsonElement>,
+        commReplacement: JsonObject?,
+        userAgentOverride: String?,
+        includeReferer: Boolean,
+        credentialOverride: QqCredential?,
+        skipActiveAccountCookies: Boolean,
+        notifyUnauthorized: Boolean,
+        signed: Boolean
+    ): JsonObject {
         val credential = credentialOverride ?: if (skipActiveAccountCookies) {
             null
         } else {
@@ -141,11 +225,7 @@ class QqCgiClient(
         }
         val body = buildJsonObject {
             put("comm", comm)
-            put("req_0", buildJsonObject {
-                put("module", module)
-                put("method", method)
-                put("param", if (preserveBool) param else param.boolToInt())
-            })
+            requests.forEach { (k, v) -> put(k, v) }
         }.toString()
         val url = if (signed) {
             config.resolveUrl(config.signedCgiUrl).toHttpUrl().newBuilder()
@@ -184,19 +264,10 @@ class QqCgiClient(
 
         val outerCode = payload["code"]?.jsonPrimitive?.intOrNull ?: 0
         if (outerCode != 0) {
-            AppLogger.w(TAG, "$module.$method 请求失败 outerCode=$outerCode")
+            AppLogger.w(TAG, "$logLabel 请求失败 outerCode=$outerCode")
             throw mapQqBizError(outerCode, null, notifyUnauthorized)
         }
-        val req0 = payload["req_0"]?.jsonObject ?: throw AppError.ParseError
-        val code = req0["code"]?.jsonPrimitive?.intOrNull ?: 0
-        val data = (req0["data"] as? JsonObject) ?: buildJsonObject {}
-        if (code != 0 && code !in allowErrorCodes) {
-            val msg = data["msg"]?.jsonPrimitive?.contentOrNull
-                ?: data["err_msg"]?.jsonPrimitive?.contentOrNull
-            AppLogger.w(TAG, "$module.$method 请求失败 code=$code")
-            throw mapQqBizError(code, msg, notifyUnauthorized)
-        }
-        return QqCgiResponse(code = code, data = data, rawItem = req0)
+        return payload
     }
 
     // 扫码流程专用 HTTP 请求，支持关闭重定向、自定义 Cookie 与独立读超时

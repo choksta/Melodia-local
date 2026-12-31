@@ -68,7 +68,7 @@ interface SettingsStrings {
     val colorBrightness: String
     val invalidHexHint: String
     val lowContrastHint: String
-    val accentNeteaseRed: String
+    val accentFollowPlatform: String
     val accentCoral: String
     val accentAmber: String
     val accentGreen: String
@@ -163,6 +163,13 @@ interface SettingsStrings {
     val playerModeAutoSubtitle: String
     val playerModeFullscreenSubtitle: String
     val playerModePickerTitle: String
+    val playerStyleTitle: String
+    val playerStyleLandscapeLabel: String
+    val playerStylePortraitLabel: String
+    val playerStyleCover: String
+    val playerStyleSleeve: String
+    val playerStyleLyrics: String
+    val playerStyleFade: String
     val sidePositionRight: String
     val sidePositionLeft: String
     val sidePositionPickerTitle: String
@@ -185,6 +192,12 @@ interface SettingsStrings {
     val playlistTagsSubtitle: String
     val searchSuggestionTitle: String
     val searchSuggestionSubtitle: String
+    val blocklistTitle: String
+    val blocklistHint: String
+    val blocklistEmpty: String
+    val blocklistRemoveDesc: String
+    val blocklistManage: String
+    fun blocklistSubtitle(count: Int): String
 
     // 系统与集成
     val systemLockscreenTitle: String
@@ -214,6 +227,7 @@ interface SettingsStrings {
     fun bottomBarCustomizationSubtitle(enabledItems: String): String
     fun playerPageModeTitle(modeLabel: String): String
     fun playerModeSideSubtitle(positionLabel: String): String
+    fun playerStyleSummary(landscapeLabel: String, portraitLabel: String): String
     fun sidePlayerPositionTitle(positionLabel: String): String
     fun sidePlayerPositionSubtitle(positionLabel: String): String
 }

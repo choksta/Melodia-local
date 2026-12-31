@@ -46,6 +46,7 @@ import com.lin0721.linmusic.LocalBottomOverlayInset
 import com.lin0721.linmusic.core.i18n.S
 import com.lin0721.linmusic.core.i18n.strings.SearchStrings
 import com.lin0721.linmusic.core.model.Track
+import com.lin0721.linmusic.core.platform.usesPlatformRepository
 import com.lin0721.linmusic.core.source.MusicPlatform
 import com.lin0721.linmusic.core.ui.components.AdaptiveContentWidth
 import com.lin0721.linmusic.core.ui.components.CoverPlaceholder
@@ -124,6 +125,14 @@ internal fun SearchDiscoveryContent(
                 }
             }
             is DiscoveryUiState.Success -> {
+                if (selectedDiscoveryPlatform.usesPlatformRepository) {
+                    PlatformSearchDiscoveryBody(
+                        platform = selectedDiscoveryPlatform,
+                        state = state,
+                        onHotSearchClick = onHotSearchClick
+                    )
+                    return@Column
+                }
                 val hotSearches = state.hotSearches.take(HOT_LIST_SIZE)
                 val tagGroups = state.playlistTags.chunked(3)
                 AdaptiveContentWidth {
@@ -164,7 +173,7 @@ internal fun SearchDiscoveryContent(
                                 PlaylistTagGroup(
                                     tags = group,
                                     groupIndex = groupIndex,
-                                    onItemClick = { index, _ -> group.getOrNull(index)?.let { onPlaylistTagClick(it.name) } },
+                                    onItemClick = { index -> onPlaylistTagClick(group[index].name) },
                                     modifier = Modifier.padding(bottom = MelodiaSpacing.sm)
                                 )
                             }
@@ -363,7 +372,7 @@ private fun HotSearchRow(
 internal fun PlaylistTagGroup(
     tags: List<PlaylistTag>,
     groupIndex: Int,
-    onItemClick: (index: Int, colorIndex: Int) -> Unit,
+    onItemClick: (index: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val spacing = MelodiaSpacing.sm
@@ -377,7 +386,7 @@ internal fun PlaylistTagGroup(
                 PlaylistTagCard(
                     tag = tag,
                     fallbackColor = tagFallbackColors[colorIndex % tagFallbackColors.size],
-                    onClick = { onItemClick(index, colorIndex) },
+                    onClick = { onItemClick(index) },
                     modifier = Modifier.weight(1f).height(TagSmallHeight + 24.dp)
                 )
             }
@@ -394,7 +403,7 @@ internal fun PlaylistTagGroup(
             PlaylistTagCard(
                 tag = tags[0],
                 fallbackColor = tagFallbackColors[colorOffset % tagFallbackColors.size],
-                onClick = { onItemClick(0, colorOffset) },
+                onClick = { onItemClick(0) },
                 large = true,
                 modifier = m
             )
@@ -406,7 +415,7 @@ internal fun PlaylistTagGroup(
                     PlaylistTagCard(
                         tag = tags[i],
                         fallbackColor = tagFallbackColors[colorIndex % tagFallbackColors.size],
-                        onClick = { onItemClick(i, colorIndex) },
+                        onClick = { onItemClick(i) },
                         modifier = Modifier.fillMaxWidth().height(TagSmallHeight)
                     )
                 }
@@ -434,15 +443,14 @@ internal fun PlaylistTagCard(
         modifier = modifier
             .pressable(MelodiaPress.Card, onClick = onClick)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (tag.coverUrl.isBlank()) fallbackColor else MaterialTheme.colorScheme.surface)
+            .background(fallbackColor)
     ) {
         if (tag.coverUrl.isNotBlank()) {
-            SubcomposeAsyncImage(
+            // 封面加载前露出底色，后到的封面直接淡入
+            AsyncImage(
                 model = tag.coverUrl,
                 contentDescription = tag.name,
                 contentScale = ContentScale.Crop,
-                loading = { CoverPlaceholder() },
-                error = { CoverPlaceholder() },
                 modifier = Modifier.fillMaxSize()
             )
             Box(

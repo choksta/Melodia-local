@@ -320,7 +320,7 @@ object EnStrings : MelodiaStrings {
         override val colorBrightness = "Brightness"
         override val invalidHexHint = "Enter a valid color in #RRGGBB format"
         override val lowContrastHint = "Low contrast with background; buttons and icons may be hard to read"
-        override val accentNeteaseRed = "NetEase Red"
+        override val accentFollowPlatform = "Match Platform"
         override val accentCoral = "Coral"
         override val accentAmber = "Amber"
         override val accentGreen = "Emerald"
@@ -412,6 +412,13 @@ object EnStrings : MelodiaStrings {
         override val playerModeAutoSubtitle = "Auto: Full screen in portrait, side panel in landscape"
         override val playerModeFullscreenSubtitle = "Full Screen: Tap to expand, Back to collapse"
         override val playerModePickerTitle = "Player Page Mode"
+        override val playerStyleTitle = "Player Style"
+        override val playerStyleLandscapeLabel = "Landscape"
+        override val playerStylePortraitLabel = "Portrait"
+        override val playerStyleCover = "Full cover"
+        override val playerStyleSleeve = "Sleeve"
+        override val playerStyleLyrics = "Lyrics first"
+        override val playerStyleFade = "Fading cover"
         override val sidePositionRight = "Right"
         override val sidePositionLeft = "Left"
         override val sidePositionPickerTitle = "Side Panel Position"
@@ -434,6 +441,13 @@ object EnStrings : MelodiaStrings {
         override val playlistTagsSubtitle = "Show curated playlist categories on the Search page"
         override val searchSuggestionTitle = "Search Autocomplete"
         override val searchSuggestionSubtitle = "Show query suggestions and matching artists/albums while typing"
+        override val blocklistTitle = "Blocklist"
+        override val blocklistHint = "Comments from these people are hidden. Tap to unblock"
+        override val blocklistEmpty = "Nobody is blocked. Block someone from the comment menu"
+        override val blocklistRemoveDesc = "Unblock"
+        override val blocklistManage = "Manage"
+        override fun blocklistSubtitle(count: Int) =
+            if (count > 0) "Blocked people: $count" else "People you block from the comment menu appear here"
 
         override val systemLockscreenTitle = "Lock Screen Controls"
         override val systemLockscreenSubtitle = "Show playback controls and lyrics on the lock screen"
@@ -483,6 +497,7 @@ object EnStrings : MelodiaStrings {
             SettingsSearchEntryText("quality_show_playback_source", "QUALITY_SOURCES", 1, "Show Playback Source", "playback source platform netease kugou qq"),
             SettingsSearchEntryText("quality_show_max", "QUALITY_SOURCES", 1, "Show Max Song Quality", "badge list lossless hi-res master track"),
             SettingsSearchEntryText("quality_show_vip_badge", "QUALITY_SOURCES", 1, "Show VIP Badge", "vip badge member icon label"),
+            SettingsSearchEntryText("quality_show_song_translation", "QUALITY_SOURCES", 1, "Show Song Translation", "translation translated title song name"),
             SettingsSearchEntryText("source_search_aggregation", "QUALITY_SOURCES", 2, "Multi-platform Search", "kugou kuwo qq music"),
             SettingsSearchEntryText("source_fallback", "QUALITY_SOURCES", 2, "Auto Source Fallback", "unavailable vip match unlock"),
             SettingsSearchEntryText("source_community_priority", "QUALITY_SOURCES", 2, "Prefer Community Scripts", "lx unm priority sources"),
@@ -544,6 +559,7 @@ object EnStrings : MelodiaStrings {
             SettingsSearchEntryText("appearance_bottom_bar_gradient", "APPEARANCE", 1, "Gradient Bottom Bar", "bottom bar gradient transparent blur"),
             SettingsSearchEntryText("appearance_start_in_library", "APPEARANCE", 1, "Open Library on Launch", "cold start home"),
             SettingsSearchEntryText("appearance_player_mode", "APPEARANCE", 2, "Player Page Mode", "fullscreen side panel tablet landscape"),
+            SettingsSearchEntryText("appearance_player_style", "APPEARANCE", 2, "Player Style", "tablet landscape portrait full cover sleeve fading lyrics first"),
             SettingsSearchEntryText("appearance_side_position", "APPEARANCE", 2, "Side Panel Position", "left right"),
             SettingsSearchEntryText("appearance_side_pinned", "APPEARANCE", 2, "Pin Side Player", "back button"),
             SettingsSearchEntryText("appearance_home_recent_play", "APPEARANCE", 3, "Home Recently Played", "home declutter hide"),
@@ -554,6 +570,7 @@ object EnStrings : MelodiaStrings {
             SettingsSearchEntryText("appearance_hot_search", "APPEARANCE", 3, "Trending Searches", "search hot ranking declutter"),
             SettingsSearchEntryText("appearance_playlist_tags", "APPEARANCE", 3, "Playlist Categories", "search playlist tags declutter"),
             SettingsSearchEntryText("appearance_search_suggestion", "APPEARANCE", 3, "Search Autocomplete", "search suggestions autocomplete declutter"),
+            SettingsSearchEntryText("appearance_blocklist", "APPEARANCE", 3, "Blocklist", "comment block hide unblock"),
 
             SettingsSearchEntryText("system_lockscreen", "SYSTEM", 0, "Lock Screen Controls", "lockscreen controls"),
             SettingsSearchEntryText("system_car_mode", "SYSTEM", 1, "Car Mode Auto-Play", "bluetooth car auto play"),
@@ -607,6 +624,9 @@ object EnStrings : MelodiaStrings {
 
         override fun playerModeSideSubtitle(positionLabel: String) =
             "Side Panel: Docked on the ${positionLabel.lowercase()}, beside content"
+
+        override fun playerStyleSummary(landscapeLabel: String, portraitLabel: String) =
+            "Landscape: $landscapeLabel · Portrait: $portraitLabel"
 
         override fun sidePlayerPositionTitle(positionLabel: String) = "Side Panel Position: $positionLabel"
 

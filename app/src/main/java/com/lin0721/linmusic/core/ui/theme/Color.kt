@@ -16,26 +16,27 @@ fun Brush.Companion.smoothVerticalGradient(
     fadeEndFraction: Float = 1f,
     steps: Int = 24
 ): Brush {
-    val effectiveTo = if (to == Color.Transparent) from.copy(alpha = 0f) else to
-    val effectiveFrom = if (from == Color.Transparent) effectiveTo.copy(alpha = 0f) else from
     val clampedFadeEnd = fadeEndFraction.coerceIn(0f, 1f)
-
-    val stops = Array(if (clampedFadeEnd < 1f) steps + 1 else steps) { i ->
-        if (i < steps) {
-            val t = i.toFloat() / (steps - 1)
-            val factor = ((1.0 - cos(t * PI)) / 2.0).toFloat()
-            val color = lerp(effectiveFrom, effectiveTo, factor)
-            (t * clampedFadeEnd) to color
-        } else {
-            1f to effectiveTo
-        }
-    }
+    val stops = smoothColorStops(from, to, steps)
+        .map { (t, color) -> (t * clampedFadeEnd) to color }
+        .let { if (clampedFadeEnd < 1f) it + it.last().copy(first = 1f) else it }
+        .toTypedArray()
 
     return verticalGradient(
         colorStops = stops,
         startY = startY,
         endY = endY
     )
+}
+
+fun smoothColorStops(from: Color, to: Color, steps: Int = 24): Array<Pair<Float, Color>> {
+    val effectiveTo = if (to == Color.Transparent) from.copy(alpha = 0f) else to
+    val effectiveFrom = if (from == Color.Transparent) effectiveTo.copy(alpha = 0f) else from
+    return Array(steps) { i ->
+        val t = i.toFloat() / (steps - 1)
+        val factor = ((1.0 - cos(t * PI)) / 2.0).toFloat()
+        t to lerp(effectiveFrom, effectiveTo, factor)
+    }
 }
 
 // HSV 明度按比例偏移，供取色/背景渲染各处按需现算深浅变体，不落地成持久字段。
@@ -88,9 +89,6 @@ val TimerWarningRed = Color(0xFFFF5252)
 // 音乐库「听歌排行」几何封面：底色、由左到右三根柱子、右上角圆
 data class RankCoverColors(val background: Color, val bars: List<Color>, val circle: Color)
 
-// 音乐库「我喜欢的音乐」几何封面：底色、左上大圆、右下小圆，心形固定白色
-data class LikedCoverColors(val background: Color, val topCircle: Color, val bottomCircle: Color)
-
 val LibraryRankCoverLight = RankCoverColors(
     background = Color(0xFF2457B0),
     bars = listOf(Color(0xFF7FD3F0), Color(0xFFFFFFFF), Color(0xFF4FB3DE)),
@@ -101,18 +99,11 @@ val LibraryRankCoverDark = RankCoverColors(
     bars = listOf(Color(0xFF4FA9CF), Color(0xFFDDF3FB), Color(0xFF2E86B3)),
     circle = Color(0xFF1A7FA3)
 )
-val LibraryLikedCoverLight = LikedCoverColors(
-    background = Color(0xFFC2264C),
-    topCircle = Color(0xFFF0605A),
-    bottomCircle = Color(0xFFFFB3A8)
-)
-val LibraryLikedCoverDark = LikedCoverColors(
-    background = Color(0xFF821A38),
-    topCircle = Color(0xFFD63A3F),
-    bottomCircle = Color(0xFFB85A64)
-)
 
 // 首页「为你定制」卡片底色（中低饱和实色）
 val ForYouHotColor = Color(0xFFA8642C)
 val ForYouRadarColor = Color(0xFF2F7D73)
 val ForYouRoamingColor = Color(0xFF6A55A3)
+
+// 存储占用图例「AI 导听」
+val AiGuideCacheColor = Color(0xFFFFB3A8)

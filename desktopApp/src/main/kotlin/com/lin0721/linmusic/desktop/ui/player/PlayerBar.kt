@@ -123,6 +123,8 @@ import com.lin0721.linmusic.desktop.ui.icons.PlayerBarIcons
 import com.lin0721.linmusic.desktop.ui.nowplaying.NowPlayingArtists
 import com.lin0721.linmusic.desktop.ui.nowplaying.NowPlayingSongTitle
 import com.lin0721.linmusic.desktop.ui.nowplaying.SleepTimerMenuItems
+import com.lin0721.linmusic.feature.playlist.domain.formatPlayerBarWorkSubtitle
+import com.lin0721.linmusic.feature.playlist.domain.resolveTrackWork
 import com.lin0721.linmusic.desktop.ui.shell.LocalDesktopNavigator
 import com.lin0721.linmusic.desktop.ui.theme.DesktopColors
 import com.lin0721.linmusic.desktop.ui.theme.numericTextStyle
@@ -160,6 +162,7 @@ import com.lin0721.linmusic.core.ui.icons.Tune
 internal const val DESKTOP_CONTROL_FM_MODE = "fmMode"
 internal const val DESKTOP_CONTROL_FM_DISLIKE = "fmDislike"
 private const val HEART_MODE_ANIM_MS = 200
+private const val ACCENT_COLOR_ANIM_MS = 200
 private const val PREVIEW_ICON_ANIM_MS = 180
 private const val PREVIEW_HIGHLIGHT_ANIM_MS = 200
 
@@ -275,6 +278,7 @@ fun PlayerBar(
     val podcast by playerViewModel.podcastState.collectAsState()
     val playContext by controller.playContext.collectAsState()
     val personalFmMode by playerViewModel.personalFmMode.collectAsState()
+    val personalFmModes by playerViewModel.personalFmModes.collectAsState()
     val playerButtonLayout by playerViewModel.playerButtonLayout.collectAsState()
     val sleepTimerRemaining by controller.sleepTimerRemaining.collectAsState()
     val currentQueueItem by controller.currentQueueItem.collectAsState()
@@ -292,6 +296,7 @@ fun PlayerBar(
         isPodcast = podcast.isPodcast,
         isPersonalFm = playContext == PlaybackController.CONTEXT_PERSONAL_FM,
         personalFmMode = personalFmMode,
+        personalFmModes = personalFmModes,
         playerButtonLayout = playerButtonLayout,
         isHeartModeActive = playContext == PlaybackController.CONTEXT_INTELLIGENCE,
         isHeartModeAvailable = isHeartModeAvailable,
@@ -375,12 +380,13 @@ fun PlayerBar(
 @Composable
 private fun RemotePlaybackStrip(deviceName: String, onClick: (() -> Unit)?) {
     val shape = RoundedCornerShape(8.dp)
+    val accentBg by animateColorAsState(DesktopColors.Accent, uiTween(ACCENT_COLOR_ANIM_MS), label = "remoteStripBg")
     Row(
         Modifier
             .fillMaxWidth()
             .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
             .shadow(6.dp, shape)
-            .background(DesktopColors.Accent, shape)
+            .background(accentBg, shape)
             .height(28.dp)
             .padding(horizontal = 3.dp),
         horizontalArrangement = Arrangement.End,
@@ -474,6 +480,7 @@ internal class PlayerBarParts(
     val isPodcast: Boolean,
     val isPersonalFm: Boolean,
     val personalFmMode: PersonalFmMode,
+    val personalFmModes: List<PersonalFmMode>,
     val playerButtonLayout: PlayerButtonLayoutConfig = PlayerButtonLayout.DEFAULT,
     val isHeartModeActive: Boolean = false,
     val isHeartModeAvailable: Boolean = true,
@@ -639,7 +646,19 @@ internal class PlayerBarParts(
     @Composable
     fun Artists(fontSize: TextUnit) {
         val track = nowPlaying ?: return
-        NowPlayingArtists(track, playerViewModel, fontSize)
+        val currentWork by playerViewModel.currentTrackWork.collectAsState()
+        val activeWork = resolveTrackWork(currentWork, track.songId)
+        if (activeWork != null) {
+            Text(
+                formatPlayerBarWorkSubtitle(activeWork),
+                color = DesktopColors.TextGray,
+                fontSize = fontSize,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            NowPlayingArtists(track, playerViewModel, fontSize)
+        }
     }
 
     // 歌曲为收藏到歌单，播客为订阅所属电台
@@ -748,7 +767,7 @@ internal class PlayerBarParts(
             val transportOutline = if (outlined) Modifier.border(1.dp, DesktopColors.Outline, CircleShape) else Modifier
             resolvedButtons.forEach { button ->
                 when (button) {
-                    DESKTOP_CONTROL_FM_MODE -> FmModeButton(size = transportSize)
+                    DESKTOP_CONTROL_FM_MODE -> if (personalFmModes.isNotEmpty()) FmModeButton(size = transportSize)
                     DESKTOP_CONTROL_FM_DISLIKE -> BarIconButton(
                         MelodiaIcons.Delete,
                         S.player.core.dislikeActionDesc,
@@ -897,7 +916,7 @@ internal class PlayerBarParts(
         Box {
             BarIconButton(
                 MelodiaIcons.Tune,
-                S.desktop.personalFmMode(personalFmMode.displayName),
+                S.desktop.personalFmMode(S.home.fmModeName(personalFmMode)),
                 enabled = hasTrack,
                 highlighted = true,
                 size = size,
@@ -906,6 +925,7 @@ internal class PlayerBarParts(
             PersonalFmModePopup(
                 expanded = menuOpen,
                 onDismiss = { menuOpen = false },
+                modes = personalFmModes,
                 currentMode = personalFmMode,
                 onSelectMode = { mode ->
                     if (mode != personalFmMode) playerViewModel.switchPersonalFmMode(mode)
@@ -1052,9 +1072,10 @@ private fun OutputDeviceButton(
                 label = "outputDeviceName"
             ) { target ->
                 if (target != null) {
+                    val accentText by animateColorAsState(DesktopColors.AccentText, uiTween(ACCENT_COLOR_ANIM_MS), label = "outputDeviceTextColor")
                     Text(
                         target,
-                        color = DesktopColors.AccentText,
+                        color = accentText,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1138,6 +1159,11 @@ internal fun BarIconButton(
         if (animateTint) uiTween(tintAnimMs) else snap(),
         label = "barIconTint"
     )
+    val dotColor by animateColorAsState(
+        DesktopColors.Accent,
+        uiTween(ACCENT_COLOR_ANIM_MS),
+        label = "barIconDotColor"
+    )
     DesktopTooltip(description) {
         Box(modifier.size(size), contentAlignment = Alignment.Center) {
             IconButton(
@@ -1155,7 +1181,7 @@ internal fun BarIconButton(
                 }
             }
             if (showDot && active && enabled) {
-                Box(Modifier.align(Alignment.BottomCenter).size(4.dp).clip(CircleShape).background(DesktopColors.Accent))
+                Box(Modifier.align(Alignment.BottomCenter).size(4.dp).clip(CircleShape).background(dotColor))
             }
         }
     }
@@ -1307,6 +1333,7 @@ internal fun rememberPlaybackParts(controller: PlaybackController, playerViewMod
     val podcast by playerViewModel.podcastState.collectAsState()
     val playContext by controller.playContext.collectAsState()
     val personalFmMode by playerViewModel.personalFmMode.collectAsState()
+    val personalFmModes by playerViewModel.personalFmModes.collectAsState()
     val playerButtonLayout by playerViewModel.playerButtonLayout.collectAsState()
     val sleepTimerRemaining by controller.sleepTimerRemaining.collectAsState()
     val currentQueueItem by controller.currentQueueItem.collectAsState()
@@ -1324,6 +1351,7 @@ internal fun rememberPlaybackParts(controller: PlaybackController, playerViewMod
         isPodcast = podcast.isPodcast,
         isPersonalFm = playContext == PlaybackController.CONTEXT_PERSONAL_FM,
         personalFmMode = personalFmMode,
+        personalFmModes = personalFmModes,
         playerButtonLayout = playerButtonLayout,
         isHeartModeActive = playContext == PlaybackController.CONTEXT_INTELLIGENCE,
         isHeartModeAvailable = isHeartModeAvailable,
