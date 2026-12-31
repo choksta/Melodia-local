@@ -71,13 +71,19 @@ Kotlin Multiplatform + Compose；播放层 media3/ExoPlayer（自研 PCM 均衡�
 
 ## 上游
 
-`ef929856`（v2.7.2）→ `4749148c`（`main`，v2.7.2 之后 25 个提交，无新正式 tag）已同步（2026-12-28，发版 2.1.80）。
+`4749148c` → `a5d6996f`（`main`，含正式版 **v2.8.0** + 其后 17 个提交，共 66 提交）已同步（2026-12-31，发版 2.1.81）。
 上游 2026-12 改名 `rinchao0721` → `ShuiGongYU`，许可证由 MIT 改为 **GPL v3**（本仓库同步采用）。
 
-- **合并后若 `FullPlayerScreenContent` 报 `MethodTooLargeException`（>64KB）**：评论面板 + 评论楼层弹层已抽为
-  `FullPlayerScreen.kt` 里的 `FullPlayerCommentsHost`。再超就继续把该函数内的弹层/弹窗块往外拆，别删功能。
+- **播放页/底栏/歌曲信息在 v2.8.0 被大幅重构**：`FullPlayerScreen.kt` 已从上游整份取用后重贴本地定制
+  （音效调节弹层走 `FullPlayerOverlayState.showAudioEffectSheet`、`FullPlayerSheetsHost` 传 `onAudioEffectClick`；
+  缓冲环 `isBuffering` 在 `FullPlayerPlaybackSection` / `FullPlayerShortLayout` / `FullPlayerTabletParts` / `FullPlayerScreen` WideHost 四处都要传）。
+  底栏改用 `buildNavItems` + `NavBarItemButton`，`PRIVATE_FM` 返回 `targetScreen=null`，`MelodiaNavigationRail` 也已接入 `onOpenPersonalFm`。
+- 歌曲信息切歌过渡（本地 `AnimatedContent`）与上游译名/作品名合并为 `SongInfoTextState` 整组过渡，别丢任意一边。
+- 上游 v2.8.0 给设置页加了 `SettingsPage.Equalizer` + `onOpenEqualizer`，本地策略是**只拆入口**：这些接线已移除，
+  `EqualizerScreen`/`EqualizerDsp` 代码保留但 `eq_enabled=false` 旁路。
 - `AppErrorMessages.kt` 的 `AppError.BizError` 有本地+上游双改动：本地「`rawMsg` 非空优先显示」，上游「兜底文案附带业务码」。
   当前合并形态是二者叠加（`rawMsg?.takeIf{...} ?: run { ...code suffix... }`），再冲突别只取一边。
+- v2.8.0 起 release 包默认只含 `arm64-v8a`（`-PreleaseAbi=armeabi-v7a` 可打 32 位），`publish_local.py` 仍只发默认 arm64 单包。
 
 - issue [#417](https://github.com/ShuiGongYU/Melodia/issues/417)（首页雷达扫光常驻掉 CPU）已被上游以 `not_planned` 关闭
   （2026-12-25，0 评论），upstream `main` 530 行仍是 `infiniteRepeatable`。本仓库永久保住一次性扫光
